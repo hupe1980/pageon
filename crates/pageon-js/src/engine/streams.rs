@@ -80,9 +80,20 @@ impl Engine {
     /// Runs the messages that arrived as tasks, in arrival order (a live environment waits
     /// up to `wait_ms` of real time for the first); the number of tasks run.
     pub(super) fn stream_poll(&mut self, env: &dyn pageon_env::Env, wait_ms: u64) -> usize {
+        self.stream_listen(env, wait_ms, false)
+    }
+
+    /// Lets `ms` of real time pass, or less if a message arrives, while the page's clock
+    /// stands still: a server gets time to change. None passes in a replay.
+    pub fn rest(&mut self, ms: u64, env: &dyn pageon_env::Env) {
+        self.stream_listen(env, ms, true);
+    }
+
+    fn stream_listen(&mut self, env: &dyn pageon_env::Env, wait_ms: u64, idle: bool) -> usize {
         use pageon_env::{StreamCall, StreamEvent, StreamReply};
         let now = self.shared.borrow().now as u64;
-        let Ok(StreamReply::Events(events)) = env.stream(&StreamCall::Poll { now, wait_ms }) else {
+        let Ok(StreamReply::Events(events)) = env.stream(&StreamCall::Poll { now, wait_ms, idle })
+        else {
             return 0;
         };
         let mut n = 0;

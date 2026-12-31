@@ -65,6 +65,9 @@ pub enum StreamCall {
         now: u64,
         /// Real time to wait for a first message (0: do not wait).
         wait_ms: u64,
+        /// Wait also when no connection is open: the world gets time.
+        #[serde(default)]
+        idle: bool,
     },
 }
 
@@ -231,12 +234,14 @@ impl Streams {
                 }
                 Ok(StreamReply::Done)
             }
-            StreamCall::Poll { wait_ms, .. } => Ok(StreamReply::Events(self.poll(*wait_ms))),
+            StreamCall::Poll { wait_ms, idle, .. } => {
+                Ok(StreamReply::Events(self.poll(*wait_ms, *idle)))
+            }
         }
     }
 
     #[allow(clippy::disallowed_methods)] // waiting for the network is real time
-    fn poll(&mut self, wait_ms: u64) -> Vec<(u64, StreamEvent)> {
+    fn poll(&mut self, wait_ms: u64, idle: bool) -> Vec<(u64, StreamEvent)> {
         let start = Instant::now();
         let wait =
             Duration::from_millis(wait_ms).min(crate::command_remaining().unwrap_or(Duration::MAX));
@@ -285,7 +290,8 @@ impl Streams {
                 }
             }
             self.conns.retain(|_, c| c.open);
-            if !out.is_empty() || start.elapsed() >= wait || !self.conns.values().any(|c| c.open) {
+            let hopeless = !idle && !self.conns.values().any(|c| c.open);
+            if !out.is_empty() || start.elapsed() >= wait || hopeless {
                 return out;
             }
             std::thread::sleep(Duration::from_millis(5).min(wait.saturating_sub(start.elapsed())));

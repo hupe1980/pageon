@@ -54,7 +54,8 @@ after the step:
  "check": ["request POST /orders 2xx", "see \"Order confirmed\""]}
 ```
 
-Expectations an agent gave while acting (`expect`) are saved into the workflow. A check that
+Expectations an agent gave while acting (`expect`) are saved into the workflow. A `wait` with a
+check ends as soon as that holds, after at most its `ms`. A check that
 fails stops the run at that step as `drifted`, with the evidence: `check failed: ✗ request POST
 /orders 2xx: POST https://shop.example/orders → 500`.
 

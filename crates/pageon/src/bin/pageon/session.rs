@@ -230,7 +230,7 @@ pub enum SessionCommand {
         #[command(flatten)]
         checks: Checks,
     },
-    /// Let time pass on the page (milliseconds).
+    /// Let up to MS milliseconds pass on the page; with --expect, until that holds.
     Wait {
         /// Milliseconds (at most 60000).
         ms: u64,

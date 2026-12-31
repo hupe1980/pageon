@@ -55,7 +55,7 @@ machine stops at the same one.
 
 ## When real time passes
 
-Three things depend on the world rather than the page:
+Four things depend on the world rather than the page:
 
 - **Network answers.** Requests go out side by side, each write exactly once, and answers arrive in
   their own order. While the page only waits for the network, its clock moves in real time. After
@@ -67,6 +67,10 @@ Three things depend on the world rather than the page:
   waits up to one real second for the first reply, and `wait` lets real time pass until a message
   arrives. Messages are delivered at the virtual time they arrived, so a replay delivers them at
   the same points.
+- **A page that asks its server.** While an [expectation](@/docs/actions.md#expectations) is
+  waited for, and the page has sent a request and has a timer set, page time runs no faster than
+  real time: a page that checks an order every second does so once a second. A replay does not
+  wait.
 - **Protocol clients that poll.** A Puppeteer or Playwright client that polls sees page time pass
   as the wall clock does; one that awaits a promise lets the page's time run ahead.
 

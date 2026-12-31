@@ -215,7 +215,9 @@ agent with `history.pushState`.
 An action can say what it should do. pageon checks each expectation after the action, against
 what the engine knows, and answers with evidence. One that does not hold yet gets up to 5 s on
 the [page's clock](@/docs/time.md), so there is no need to wait first. `wait` takes one too: `pageon wait 20000
---expect 'see "Ready"'` ends as soon as it holds.
+--expect 'see "Paid"'` ends as soon as it holds. Use it for what the server decides: when the
+page asks its server meanwhile, the wait gives it [real time](@/docs/time.md#when-real-time-passes).
+A `wait` without an expectation is page time only.
 
 ```text
 ✓ request POST /orders 2xx: POST https://shop.example/orders → 201

@@ -132,7 +132,8 @@ impl<P: OpenPage> Facts for P {
     }
 }
 
-/// Lets the page's clock run, at most `patience` ms, until `expects` hold. What the page does
+/// Lets the page's clock run, at most `patience` ms, until `expects` hold; no faster than real
+/// time once the page asked a server and has a timer set ([`crate::Action::Await`]). What the page does
 /// meanwhile is added to `outcome`. A page that has nothing left to do is not waited for, nor is
 /// one that showed what it must not. A text that was seen once stays seen.
 pub fn wait_for(expects: &[Expect], outcome: &mut Outcome, patience: u64, facts: &mut dyn Facts) {

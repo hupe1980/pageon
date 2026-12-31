@@ -238,6 +238,7 @@ impl<'s, E: Env> Tab<'s, E> {
     pub fn observe(&mut self) -> String {
         self.catch_up();
         self.observed += 1;
+        self.waited = None;
         let capture = self.doc.capture();
         let mut text = self.episode.observe(&capture);
         // Declared tools rank above elements: all of them on a new page, then what changed.

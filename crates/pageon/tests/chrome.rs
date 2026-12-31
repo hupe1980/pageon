@@ -459,6 +459,7 @@ fn first_event(live: &Live) -> pageon_env::StreamEvent {
         if let Ok(pageon_env::StreamReply::Events(e)) = live.stream(&pageon_env::StreamCall::Poll {
             now: 0,
             wait_ms: 100,
+            idle: false,
         }) && let Some((_, event)) = e.into_iter().next()
         {
             return event;

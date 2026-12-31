@@ -18,11 +18,14 @@ struct Server {
 
 impl Server {
     fn start(rec: &std::path::Path, extra: &[&str], env: &[(&str, &str)]) -> Self {
+        let rec = rec.to_string_lossy();
+        Self::launch(&[&["--replay", &rec], extra].concat(), env)
+    }
+
+    fn launch(args: &[&str], env: &[(&str, &str)]) -> Self {
         let mut cmd = Command::new(env!("CARGO_BIN_EXE_pageon"));
         cmd.args(["mcp", "--structured"])
-            .arg("--replay")
-            .arg(rec)
-            .args(extra)
+            .args(args)
             .envs(env.iter().copied())
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
@@ -541,6 +544,165 @@ fn back_returns_to_the_page_opened_before() {
         let forward = text(&s.call("browser_forward", json!({})));
         assert!(forward.contains("Page b"), "{forward}");
     }
+}
+
+/// A shop whose server needs `takes` to finish an order; its page asks each `every` ms.
+/// Returns the address and how often it was asked.
+#[allow(clippy::disallowed_methods)] // a server in real time
+fn slow_shop(
+    takes: std::time::Duration,
+    every: u32,
+) -> (String, std::sync::Arc<std::sync::atomic::AtomicUsize>) {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap_or_else(|e| panic!("{e}"));
+    let port = l.local_addr().map_or(0, |a| a.port());
+    let asked = std::sync::Arc::new(AtomicUsize::new(0));
+    let count = asked.clone();
+    std::thread::spawn(move || {
+        let mut ordered = None;
+        for stream in l.incoming() {
+            let Ok(mut c) = stream else { continue };
+            let mut head = String::new();
+            let mut lines = BufReader::new(&mut c);
+            let mut line = String::new();
+            while lines.read_line(&mut line).is_ok_and(|n| n > 2) {
+                head.push_str(&std::mem::take(&mut line));
+            }
+            let body = if head.starts_with("POST /order") {
+                ordered = Some(std::time::Instant::now());
+                "ok".to_string()
+            } else if head.starts_with("GET /state") {
+                count.fetch_add(1, Ordering::Relaxed);
+                let done = ordered.is_some_and(|t| t.elapsed() >= takes);
+                (if done { "Paid" } else { "Pending" }).to_string()
+            } else if head.starts_with("GET /timer") {
+                "<p id=s>Wait</p><script>setTimeout(() => s.textContent = 'Ready', 20000)</script>"
+                    .to_string()
+            } else {
+                format!(
+                    "<p id=s>New</p><button onclick=\"fetch('/order', {{method: 'POST'}}).then(ask)\">Pay</button>
+                    <script>async function ask() {{
+                        s.textContent = await (await fetch('/state')).text();
+                        if (s.textContent != 'Paid') setTimeout(ask, {every});
+                    }}</script>"
+                )
+            };
+            let _ = write!(
+                c,
+                "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}",
+                body.len()
+            );
+        }
+    });
+    (format!("http://127.0.0.1:{port}"), asked)
+}
+
+/// The page asks its server each second; the server needs two. The page's clock must not run
+/// ahead of it, and a replay takes no time.
+#[test]
+#[allow(clippy::disallowed_methods)] // real time is what it is about
+fn a_wait_gives_the_server_time() {
+    use std::sync::atomic::Ordering;
+    let secs = std::time::Duration::from_secs;
+    for sandbox in [&[][..], &["--no-sandbox"][..]] {
+        let (url, asked) = slow_shop(secs(2), 1000);
+        let rec = std::env::temp_dir().join(format!("pageon-wait-{}.json", std::process::id()));
+        let _ = std::fs::remove_file(&rec);
+        let rec_arg = rec.to_string_lossy();
+        let writes = format!("--allow-writes={url}");
+        let live = [
+            "--private-network",
+            "loopback",
+            &writes,
+            "--record",
+            &rec_arg,
+        ];
+        let mut s = Server::launch(
+            &[&live, &["--tools", "core,workflow"][..], sandbox].concat(),
+            &[],
+        );
+        s.init("2025-06-18");
+        s.call("browser_open", json!({"url": url}));
+        s.call("browser_click", json!({"ref": "button \"Pay\""}));
+        let began = std::time::Instant::now();
+        let r = s.call(
+            "browser_wait",
+            json!({"ms": 20000, "expect": ["see \"Paid\""]}),
+        );
+        let took = began.elapsed();
+        let t = text(&r);
+        assert!(t.starts_with("✓ see \"Paid\""), "{t}");
+        assert!(took < secs(8), "{took:?}");
+        assert!(asked.load(Ordering::Relaxed) <= 6, "{asked:?} times");
+        // The steps of the wait are one line.
+        let before = t.lines().take_while(|l| !l.starts_with('@')).count();
+        assert!(before <= 3, "{t}");
+        assert!(t.contains("\nok wait "), "{t}");
+        // A saved workflow has the wait as one step, with time to spare.
+        let wf = &s.call("browser_workflow_save", json!({}))["structuredContent"]["workflow"];
+        let steps = wf["steps"].as_array().cloned().unwrap_or_default();
+        assert_eq!(steps.len(), 2, "{wf}");
+        assert!(steps[1].to_string().contains("30000"), "{wf}");
+        assert!(steps[1].to_string().contains("Paid"), "{wf}");
+        // Only a timer: the page's clock runs ahead, as it always did.
+        s.call("browser_open", json!({"url": format!("{url}/timer")}));
+        let began = std::time::Instant::now();
+        let r = s.call(
+            "browser_wait",
+            json!({"ms": 30000, "expect": ["see \"Ready\""]}),
+        );
+        assert!(text(&r).starts_with("✓"), "{r}");
+        assert!(began.elapsed() < secs(5), "{:?}", began.elapsed());
+        // Nothing is left to do: it says so at once.
+        let r = s.call(
+            "browser_wait",
+            json!({"ms": 30000, "expect": ["see \"Sold\""]}),
+        );
+        assert!(
+            text(&r).contains("no timer left") && text(&r).contains("browser_open"),
+            "{r}"
+        );
+        assert!(began.elapsed() < secs(5), "{:?}", began.elapsed());
+        drop(s);
+        let _ = std::fs::remove_file(&rec);
+    }
+}
+
+/// A page that asks without end holds the agent no longer than it said; the replay of that wait
+/// takes no real time.
+#[test]
+#[allow(clippy::disallowed_methods)] // real time is what it is about
+fn a_wait_ends_when_the_agent_said() {
+    let secs = std::time::Duration::from_secs_f64;
+    let (url, _) = slow_shop(secs(1000.0), 200);
+    let rec = std::env::temp_dir().join(format!("pageon-endless-{}.json", std::process::id()));
+    let _ = std::fs::remove_file(&rec);
+    let rec_arg = rec.to_string_lossy();
+    let writes = format!("--allow-writes={url}");
+    let live = ["--private-network", "loopback", &writes];
+    let run = |args: &[&str]| {
+        let mut s = Server::launch(args, &[]);
+        s.init("2025-06-18");
+        s.call("browser_open", json!({"url": url}));
+        s.call("browser_click", json!({"ref": "button \"Pay\""}));
+        let began = std::time::Instant::now();
+        let r = s.call(
+            "browser_wait",
+            json!({"ms": 4000, "expect": ["see \"Paid\""]}),
+        );
+        let took = began.elapsed();
+        // The recording is complete once the session has ended.
+        drop(std::mem::replace(&mut s.input, spare_input()));
+        let _ = s.child.wait();
+        (text(&r), took)
+    };
+    let (seen, took) = run(&[&live[..], &["--record", &rec_arg]].concat());
+    assert!(seen.starts_with("✗ see \"Paid\""), "{seen}");
+    assert!(took >= secs(3.0) && took < secs(12.0), "{took:?}");
+    let (again, took) = run(&[&live[..], &["--replay", &rec_arg]].concat());
+    assert_eq!(again, seen);
+    assert!(took < secs(2.5), "{took:?}");
+    let _ = std::fs::remove_file(&rec);
 }
 
 /// What the operator set holds for an address opened later, too.

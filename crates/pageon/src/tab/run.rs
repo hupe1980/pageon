@@ -116,6 +116,9 @@ impl<'s, E: Env> Tab<'s, E> {
         let focus = self.focus();
         self.push_clipboard();
         self.last_step = None;
+        if !matches!(action, Action::Await(_)) {
+            self.waited = None;
+        }
         let empty = if person {
             Vec::new()
         } else {
@@ -194,8 +197,13 @@ impl<'s, E: Env> Tab<'s, E> {
                     w.tell_opener(self.place.id, out.to_string());
                 }
                 if !person {
-                    if !(out.no_effect && matches!(action, Action::Await(_))) {
+                    if matches!(action, Action::Await(_)) {
+                        self.note_wait(&out);
+                    } else {
                         self.episode.note(out.to_string());
+                        if matches!(action, Action::Wait(_)) {
+                            self.waited = Some((out.clone(), true));
+                        }
                     }
                     if let Some(p) = &mut self.pending {
                         p.outcome = Some(out.clone());
@@ -287,7 +295,20 @@ impl<'s, E: Env> Tab<'s, E> {
                 live.engine.borrow_mut().resize(live.realm, *window);
                 self.after(0, &live, errors, out)
             }
-            Action::Wait(ms) | Action::Await(ms) => self.pass(*ms, out),
+            Action::Wait(ms) => self.pass(*ms, out),
+            Action::Await(ms) => {
+                // The page asks its server and will do it again: the server needs real time.
+                let asked = |(o, _): &(Outcome, bool)| !o.requests.is_empty();
+                if self.waited.as_ref().is_some_and(asked) {
+                    let live = self.live(0)?;
+                    let mut engine = live.engine.borrow_mut();
+                    // With a connection open, the wait itself takes real time.
+                    if engine.pending_timers() > 0 && !engine.has_streams() {
+                        engine.rest(*ms, self.session.env());
+                    }
+                }
+                self.pass(*ms, out)
+            }
             Action::Press(spec) => {
                 // Keys go to the frame that holds focus.
                 let keys = key_sequence(spec).map_err(ActionError::InvalidKey)?;
@@ -1018,6 +1039,34 @@ impl<'s, E: Env> Tab<'s, E> {
         };
         out.value = Some(self.redact(cut_chars(&text, 50_000)));
         Ok(())
+    }
+
+    /// Adds a step to the wait that goes on, which is one line of the next observation.
+    fn note_wait(&mut self, step: &Outcome) {
+        let (all, mut told) = match self.waited.take() {
+            None => (step.clone(), false),
+            Some((mut all, told)) => {
+                let is_wait = all.action.starts_with("wait ");
+                all.absorb(step.clone());
+                let ms = all.settled.virtual_ms;
+                let action = if is_wait {
+                    Action::Wait(ms)
+                } else {
+                    Action::Await(ms)
+                };
+                all.action = action.to_string();
+                (all, told)
+            }
+        };
+        let line = all.to_string();
+        if told {
+            self.episode.note_again(line);
+        } else if !all.no_effect {
+            // What an action's expectations waited for has a line once something happened.
+            self.episode.note(line);
+            told = true;
+        }
+        self.waited = Some((all, told));
     }
 
     /// Lets `ms` of the page's time pass in every document.

@@ -55,7 +55,11 @@ fn open(env: &dyn Env, url: &str, allow_private: bool, kind: StreamKind) -> Resu
 }
 
 fn poll(env: &dyn Env, now: u64, wait_ms: u64) -> Vec<(u64, StreamEvent)> {
-    match env.stream(&StreamCall::Poll { now, wait_ms }) {
+    match env.stream(&StreamCall::Poll {
+        now,
+        wait_ms,
+        idle: false,
+    }) {
         Ok(StreamReply::Events(e)) => e,
         r => panic!("{r:?}"),
     }

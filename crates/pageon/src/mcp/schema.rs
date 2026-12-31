@@ -212,7 +212,7 @@ pub(super) fn tool_list() -> Vec<Value> {
         tool(
             "browser_wait",
             "Wait",
-            "Let time pass on the page (milliseconds), e.g. for late content.",
+            "Let up to ms pass on the page; with expect, until it holds.",
             json!({"ms": {"type": "integer", "minimum": 0, "maximum": 60000}}),
             &["ms"],
             json!({"readOnlyHint": false, "destructiveHint": false, "idempotentHint": false, "openWorldHint": true}),

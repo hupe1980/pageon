@@ -28,10 +28,12 @@ All notable changes to this project are documented here. The format follows
 - In a diff, an added line that follows the line above it has no `after:` (was `after:·`), and refs that went share a line.
 
 - The error of `select` quotes the options it names, at most 100.
+- A wait and its steps are one line of the reply: `ok wait 4500 · 4 request(s)`. They were one line each.
 - `browser_open`, `pageon open` in a session and `browser.open` load the address in the current tab as its next step: `back` returns to the page before, and refs go on counting instead of starting at `e1`. An address that is a download leaves the page where it is.
 
 ### Added
 
+- A wait for something on a page that has no timer left says so, and that the address can be opened again.
 - A list of up to 12 options is named whole in the view, and a longer one when it is observed alone, up to 300. A click on a `<select>` says to choose with `select`.
 - `type` writes into a cell of a sheet (`role="gridcell"`): it selects the cell and types with the keys, or in the editor that opens, and presses Enter.
 - An outcome names the text fields that a form was sent without: `sent with empty "User"` (`outcome.sent_empty`).
@@ -76,6 +78,8 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
+- A page that polls its server gets real time while an expectation is waited for. Its clock ran ahead before: 20 requests went out in one burst, and the wait gave up after some milliseconds.
+- A saved workflow has a wait as one step, with at least 30 s for what it waits for. It had a step for each part, and 5 s.
 - Cookies without a name cannot pass as `__Host-` or `__Secure-` ones, and a script cannot shadow an `HttpOnly` cookie because another site has a readable one of its name.
 - Answers with several content codings are decoded.
 - Every IPv6 address outside the public ranges is refused as private.

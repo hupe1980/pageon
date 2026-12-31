@@ -548,7 +548,7 @@ impl Server {
             && !interim
             && let Ok(result) = &mut reply
         {
-            verify(b, &expects, &written, result);
+            verify(self.surface, b, &expects, &written, result);
         }
         if method == "tools/call"
             && !interim

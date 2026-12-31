@@ -6,6 +6,7 @@ use super::*;
 /// (`structuredContent.expectations`), makes the reply an error when one failed, and keeps
 /// them on the recorded step for workflows.
 pub(super) fn verify(
+    surface: Surface,
     b: &mut dyn Backend,
     expects: &[crate::verify::Expect],
     written: &[String],
@@ -25,7 +26,14 @@ pub(super) fn verify(
         rec.checks(written.to_vec());
     }
     let failed = checks.iter().filter(|c| !c.ok).count();
-    let lines: Vec<String> = checks.iter().map(ToString::to_string).collect();
+    let mut lines: Vec<String> = checks.iter().map(ToString::to_string).collect();
+    let at_rest = |o: &Outcome| o.action.starts_with("wait ") && o.settled.pending_timers == 0;
+    if failed > 0 && outcome.as_ref().is_some_and(at_rest) {
+        lines.push(format!(
+            "The page has no timer left and may stay as it is. To ask the server again, {}",
+            Fix::Open.render(surface)
+        ));
+    }
     let text = result["content"][0]["text"].as_str().unwrap_or_default();
     result["content"][0]["text"] = json!(format!("{}\n{text}", lines.join("\n")));
     result["structuredContent"]["expectations"] = json!(checks);

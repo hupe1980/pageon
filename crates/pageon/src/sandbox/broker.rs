@@ -443,7 +443,7 @@ pub(super) fn stream<E: Env>(
             jar.streams.remove(&id);
             env.stream(&StreamCall::Close { id, code, reason })
         }
-        StreamCall::Poll { now, wait_ms } => env.stream(&StreamCall::Poll { now, wait_ms }),
+        poll @ StreamCall::Poll { .. } => env.stream(&poll),
     }
 }
 

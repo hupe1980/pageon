@@ -31,6 +31,9 @@ use crate::{Action, ActionError, Dump, LoadOptions};
 /// The format version.
 pub const VERSION: u32 = 1;
 
+/// The least time a saved wait has for what it waits for: it ends as soon as that holds.
+const CHECKED_WAIT_MS: u64 = 30_000;
+
 /// A compiled workflow (a file the user owns).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Workflow {
@@ -417,6 +420,19 @@ pub fn compile(steps: &[Step]) -> Result<Workflow, String> {
         if opened.is_some() || action.reads_download() {
             tab = i;
         }
+        let now = view_url(&step.view).map(|u| place(&u));
+        // The time an expectation took belongs to the step before it.
+        if let (Action::Await(more), Some(last)) = (&action, wf.steps.last_mut()) {
+            if let Do::Wait { ms } = &mut last.action {
+                *ms += more;
+            }
+            last.check.extend(step.checks.iter().cloned());
+            if now.is_some() && now != at {
+                last.action.set_expect(now.clone().unwrap_or_default());
+            }
+            at = now;
+            continue;
+        }
         let locator = |r: &str| match &step.target {
             Some(t) => Locator::Element(t.clone()),
             None => Locator::Ref {
@@ -528,7 +544,6 @@ pub fn compile(steps: &[Step]) -> Result<Workflow, String> {
                 ));
             }
         };
-        let now = view_url(&step.view).map(|u| place(&u));
         if now.is_some() && now != at {
             w.set_expect(now.clone().unwrap_or_default());
         }
@@ -537,6 +552,12 @@ pub fn compile(steps: &[Step]) -> Result<Workflow, String> {
             action: w,
             check: step.checks.clone(),
         });
+    }
+    // How long the server takes differs from run to run.
+    for step in wf.steps.iter_mut().filter(|s| !s.check.is_empty()) {
+        if let Do::Wait { ms } = &mut step.action {
+            *ms = (*ms).max(CHECKED_WAIT_MS);
+        }
     }
     Ok(wf)
 }
@@ -887,6 +908,11 @@ pub fn run(
                 input: input.clone(),
             },
         };
+        // A wait with a check ends as soon as that holds.
+        let (action, patience) = match action {
+            Action::Wait(ms) if !step.check.is_empty() => (Action::Wait(0), ms),
+            action => (action, crate::verify::PATIENCE_MS),
+        };
         let mut outcome = match driver.act(action) {
             Ok(o) => o,
             Err(e) => {
@@ -905,7 +931,6 @@ pub fn run(
             Err(e) => return Err(format!("step {n}: {e}")),
         };
         let mut facts = ViewFacts { view, driver };
-        let patience = crate::verify::PATIENCE_MS;
         crate::verify::wait_for(&expects, &mut outcome, patience, &mut facts);
         let checks: Vec<_> = expects
             .iter()

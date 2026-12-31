@@ -103,6 +103,9 @@ pub struct Tab<'s, E: Env> {
     pub(crate) images: Option<Rc<pageon_layout::Images>>,
     /// Report steps to a recording; off for protocol tabs (CDP).
     pub(crate) record_steps: bool,
+    /// The steps of the wait that goes on ([`Action::Await`]), and whether it has a line in the
+    /// next observation.
+    waited: Option<(Outcome, bool)>,
     /// The recorded step that opened this tab, which names it.
     born: Option<usize>,
     /// The last recorded step here: a window that opens now is its.
@@ -430,6 +433,7 @@ impl<'s, E: Env> Tab<'s, E> {
             last_step: None,
             observed: 0,
             pressed_frame: None,
+            waited: None,
             console_seen: (0, 0),
             intercept_drags: false,
             refused_vendors: Vec::new(),
