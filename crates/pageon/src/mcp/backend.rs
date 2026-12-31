@@ -353,8 +353,10 @@ impl<E: Env> Backend for Caged<E> {
             .current()
             .copied()
             .ok_or_else(|| ActionError::Unsupported(no_page()))?;
+        let reads = self.tabs.reads(&action)?;
         let mut o = self.sandbox.act_tab(t, action)?;
-        self.follow(&mut o);
+        let opened = self.follow(&mut o);
+        self.tabs.read(reads, opened, &o)?;
         Ok(o)
     }
 
@@ -365,7 +367,7 @@ impl<E: Env> Backend for Caged<E> {
             .copied()
             .ok_or_else(|| ActionError::Unsupported(no_page()))?;
         let mut o = self.sandbox.act_tab_as_person(t, action)?;
-        self.follow(&mut o);
+        let _ = self.follow(&mut o);
         // A person looks at the window they opened.
         if let Some(h) = o.opened.as_ref().and_then(OpenedTab::handle) {
             self.select(h);
@@ -505,8 +507,10 @@ impl<E: Env> Backend for Caged<E> {
 }
 
 impl<E: Env> Caged<E> {
-    /// After an action: closes the tab whose page closed it, and opens the window it opened.
-    pub(super) fn follow(&mut self, o: &mut Outcome) {
+    /// After an action: closes the tab whose page closed it, and opens the window it opened;
+    /// `Err`: it did not load.
+    pub(super) fn follow(&mut self, o: &mut Outcome) -> Result<(), LoadError> {
+        let mut opened = Ok(());
         if o.closed {
             if let Some(t) = self.tabs.take_closed() {
                 self.sandbox.close_tab(t);
@@ -523,10 +527,12 @@ impl<E: Env> Caged<E> {
                     o.popup_opened(tab, &opened);
                 }
                 Some(Ok(PopupLoaded::File(d))) => o.popup_file(d),
-                Some(Err(_)) | None => {}
+                Some(Err(e)) => opened = Err(e),
+                None => {}
             }
         }
         self.keep.take(o);
+        opened
     }
 }
 
@@ -587,12 +593,14 @@ impl<E: Env> Backend for Local<'_, E> {
     }
 
     fn act(&mut self, action: Action) -> Result<Outcome, ActionError> {
+        let reads = self.tabs.reads(&action)?;
         let t = self
             .tabs
             .current_mut()
             .ok_or_else(|| ActionError::Unsupported(no_page()))?;
         let mut o = t.act(action)?;
-        self.follow(&mut o);
+        let opened = self.follow(&mut o);
+        self.tabs.read(reads, opened, &o)?;
         Ok(o)
     }
 
@@ -602,7 +610,7 @@ impl<E: Env> Backend for Local<'_, E> {
             .current_mut()
             .ok_or_else(|| ActionError::Unsupported(no_page()))?;
         let mut o = t.act_as_person(action)?;
-        self.follow(&mut o);
+        let _ = self.follow(&mut o);
         if let Some(h) = o.opened.as_ref().and_then(OpenedTab::handle) {
             self.select(h);
         }
@@ -707,8 +715,10 @@ impl<E: Env> Backend for Local<'_, E> {
 }
 
 impl<E: Env> Local<'_, E> {
-    /// After an action: closes the tab whose page closed it, and opens the window it opened.
-    pub(super) fn follow(&mut self, o: &mut Outcome) {
+    /// After an action: closes the tab whose page closed it, and opens the window it opened;
+    /// `Err`: it did not load.
+    pub(super) fn follow(&mut self, o: &mut Outcome) -> Result<(), LoadError> {
+        let mut opened = Ok(());
         if o.closed {
             self.tabs.take_closed();
         } else if self.tabs.count() < MAX_TABS
@@ -723,10 +733,12 @@ impl<E: Env> Local<'_, E> {
                     o.popup_opened(tab, &opened);
                 }
                 Some(Ok(crate::Popup::File(d))) => o.popup_file(d),
-                Some(Err(_)) | None => {}
+                Some(Err(e)) => opened = Err(e),
+                None => {}
             }
         }
         self.keep.take(o);
+        opened
     }
 }
 

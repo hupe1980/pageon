@@ -8,6 +8,8 @@ All notable changes to this project are documented here. The format follows
 
 ### Breaking changes
 
+- `goto download:N` (`browser_open` with `download:N`) opens the file in a new tab and goes there. The page it came from stays as it was. In Rust, `Tab::popup` gives the new tab.
+- `select` compares with the label an option shows before its value, and refuses a label that several options have.
 - The view names a file field `file` (was `button`) with the names of its files, a time field `time` and a date with a time `datetime` (both were `date`).
 - MCP over HTTP answers a message that is no JSON-RPC request, notification or response with status 400, a batch too. It was 202.
 - Rust: `mcp::serve` and `mcp::serve_with` own their input and output (`Send + 'static`): give `BufReader::new(std::io::stdin())`. `McpOptions::on_stdin` is gone.
@@ -21,9 +23,12 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- Cells of a sheet (`role="grid"`), also empty ones, are lines with a ref, and so are elements that the Tab key reaches (but not paragraphs and headings) or that can be dragged.
+- A `clickable` line is named by the pictures in it too (`clickable e4 "Red shoe 29 €"`), and no longer by text that nobody sees.
 - `--downloads DIR` (Python and TypeScript `downloads`) saves what pages download, and the outcome names each file. `pageon save download:1 [PATH]` and `tab.save("download:1", path)` write a single one. No file is ever replaced.
 - Python and TypeScript: `outcome.downloads`.
 - Actions take an element's exact name in place of a ref: `click "Add to cart"`, `click button "Pay"`. A name that no element or more than one has is an error with the candidates.
+- `drag` also drops on a region, group, list or heading by its name: `drag e7 region "Done"`.
 - `select` chooses in dropdowns and lists that a page made itself.
 - `pageon observe REF`, `browser_observe {"ref"}` and `observe(ref=…)` read one part of the page.
 - `find` finds plain text, with its heading and the next ref.
@@ -32,6 +37,8 @@ All notable changes to this project are documented here. The format follows
 - Plugins handle `approve` and `handoff` too, and an `action` handler may answer `{ ask: true }`.
 - Rust: plugins and extensions take part in tabs of this process (`Session`) and with a network of your own (`Config::run_on`), as they do in the sandbox.
 - The live view of a handoff works on phones, can be reached through a proxy of yours (`--live-port`, `--live-url`) and shown in your app (`--live-embed`). A person can say that they cannot help.
+- An action waits up to 3 seconds of the page's time for what covers its target to go by itself, such as a toast. The outcome says how long.
+- `--secret NAME@ORIGIN,ORIGIN` binds a secret to several origins. A name given twice is an error; it was the last one that counted.
 
 ### Changed
 

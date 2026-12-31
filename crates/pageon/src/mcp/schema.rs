@@ -197,7 +197,7 @@ pub(super) fn tool_list() -> Vec<Value> {
             "browser_drag",
             "Drag",
             "Drag ref onto to. Reports acceptance. Use browser_upload for files.",
-            json!({"ref": r, "to": {"type": "string", "description": "The ref to drop onto, e.g. e9"}}),
+            json!({"ref": r, "to": {"type": "string", "description": "A ref, or a name: region \"Done\""}}),
             &["ref", "to"],
             act.clone(),
         ),

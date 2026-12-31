@@ -320,7 +320,7 @@ impl Config {
         self
     }
 
-    /// A secret as the CLI writes it: `NAME@ORIGIN`, or `NAME:totp@ORIGIN` for a TOTP seed; the
+    /// A secret as the CLI writes it: `NAME@ORIGIN[,ORIGIN…]`, or `NAME:totp@ORIGIN` for a TOTP seed; the
     /// value is read from `PAGEON_SECRET_<NAME>` when checked.
     pub fn secret_spec(mut self, spec: impl Into<String>) -> Self {
         self.secret_specs.push(spec.into());
@@ -862,6 +862,14 @@ impl Config {
         for spec in &self.secret_specs {
             out.push(parse_secret(spec).map_err(ConfigError::Secret)?);
         }
+        let mut names = std::collections::BTreeSet::new();
+        for (name, _) in &out {
+            if !names.insert(name) {
+                return Err(ConfigError::Secret(format!(
+                    "secret {name} is given twice: name every origin at once, {name}@ORIGIN,ORIGIN"
+                )));
+            }
+        }
         Ok(out)
     }
 
@@ -881,16 +889,19 @@ impl Config {
 /// Early cap on retained response bodies. File output separately caps all encoded bytes.
 const KEEP_LIMIT: usize = 64 << 20;
 
-/// `NAME@ORIGIN` (or `NAME:totp@ORIGIN`), its value from `PAGEON_SECRET_<NAME>`.
+/// `NAME@ORIGIN[,ORIGIN…]` (or `NAME:totp@ORIGIN`), its value from `PAGEON_SECRET_<NAME>`.
 fn parse_secret(spec: &str) -> Result<(String, Secret), String> {
-    let (name, origin) = spec
+    let (name, origins) = spec
         .split_once('@')
         .ok_or_else(|| format!("{spec:?}: expected NAME@ORIGIN, e.g. shop@https://shop.example"))?;
     let (name, totp) = match name.strip_suffix(":totp") {
         Some(n) => (n, true),
         None => (name, false),
     };
-    crate::check_origin(origin).map_err(|e| format!("secret {name}: {e}"))?;
+    let origins: Vec<String> = origins.split(',').map(|o| o.trim().to_string()).collect();
+    for o in &origins {
+        crate::check_origin(o).map_err(|e| format!("secret {name}: {e}"))?;
+    }
     let var = format!(
         "PAGEON_SECRET_{}",
         name.to_ascii_uppercase().replace(['-', '.'], "_")
@@ -903,7 +914,7 @@ fn parse_secret(spec: &str) -> Result<(String, Secret), String> {
     } else {
         Secret::value(value)
     };
-    Ok((name.to_string(), secret.origins([origin.to_string()])))
+    Ok((name.to_string(), secret.origins(origins)))
 }
 
 /// `NAME@ORIGIN[,ORIGIN…]=PATH`.
@@ -952,6 +963,18 @@ mod tests {
         );
         let e = Config::new().record("a").replay("b").check().unwrap_err();
         assert!(e.is_io());
+    }
+
+    #[test]
+    fn a_secret_given_twice_is_refused() {
+        let secret = |origin: &str| Secret::value("hunter2-value").origins([origin]);
+        let e = Config::new()
+            .secret("shop", secret("https://shop.test"))
+            .secret("shop", secret("https://pay.test"))
+            .check()
+            .unwrap_err()
+            .to_string();
+        assert!(e.contains("shop@ORIGIN,ORIGIN"), "{e}");
     }
 
     #[test]

@@ -934,7 +934,7 @@ fn aria_grids_are_tables() {
     );
     let md = markdown_of(&body);
     assert!(
-        md.contains("| Id | Name | Mail |\n| --- | --- | --- |\n| 1 | [Al][e2] | a@x |\n| 2 | Bo | b@x |\n\nAfter"),
+        md.contains("| Id | Name | Mail |\n| --- | --- | --- |\n| 1 | [Al][e5] | a@x |\n| 2 | Bo | b@x |\n\nAfter"),
         "{md}"
     );
     // Hidden cells stay out; a grid that shows more than its cells keeps its blocks.

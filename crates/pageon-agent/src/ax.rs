@@ -183,6 +183,8 @@ pub struct Line {
     chrome: bool,
     /// An open layer is over it.
     behind: bool,
+    /// One of many empty cells: one line stands for them ([`fold_spare`]).
+    spare: bool,
 }
 
 // Where a line came from and whether it is in view do not make it another line: the diff
@@ -216,6 +218,7 @@ impl Line {
             landmark: None,
             chrome: false,
             behind: false,
+            spare: false,
         }
     }
 
@@ -548,7 +551,41 @@ fn name_regions(lines: Vec<Line>, regions: &Regions) -> Vec<Line> {
 /// Fits lines into the budget (the header counts against it), names the region where it
 /// changes and appends the omission line.
 pub fn fit_lines(lines: &[Line], header: &str, budget: Budget) -> Vec<Line> {
+    if lines.iter().any(|l| l.spare) {
+        let lines = fold_spare(lines);
+        return fit_among(&lines, &regions(&lines), header, budget);
+    }
     fit_among(lines, &regions(lines), header, budget)
+}
+
+/// One line in the place of the empty cells that follow each other: what is written in between
+/// stays. A name reaches each of them.
+fn fold_spare(lines: &[Line]) -> Vec<Line> {
+    let mut out: Vec<Line> = Vec::with_capacity(lines.len());
+    let mut n = 0;
+    for (i, line) in lines.iter().enumerate() {
+        if !line.spare {
+            out.push(line.clone());
+            continue;
+        }
+        n += 1;
+        if lines.get(i + 1).is_some_and(|l| l.spare) {
+            continue;
+        }
+        let mut fold = line.clone();
+        fold.key = format!("spare:{}", line.key);
+        fold.kind = LineKind::Text;
+        fold.spare = false;
+        // The last one, as a person would write it.
+        let name = line.text.split_once(" \"").map(|(_, name)| name);
+        fold.text = match name {
+            Some(name) => format!("… {n} empty cells, each by its name, to \"{name}"),
+            None => format!("… {n} empty cells"),
+        };
+        out.push(fold);
+        n = 0;
+    }
+    out
 }
 
 /// [`fit_lines`] of some lines of a page with these `regions`.
@@ -754,6 +791,103 @@ struct Walker<'a, 'b> {
     chosen: HashMap<usize, HashMap<usize, &'static str>>,
     /// Something nested deeper than [`MOST_NESTED`] was left out.
     cut: bool,
+    /// The grid being walked.
+    grid: Option<Grid>,
+    /// The next line is one of many empty cells.
+    spare: bool,
+}
+
+/// A grid whose cells a person can use, unlike those of a table.
+struct Grid {
+    /// It says that nothing can be entered.
+    readonly: bool,
+    /// What its column headers say, by position.
+    columns: Vec<String>,
+    /// How many empty cells it had so far.
+    empty: usize,
+    /// The row looked at last: its node, its cells and its header.
+    row: (usize, Vec<usize>, String),
+}
+
+/// Empty cells of a grid that are lines of their own.
+const MAX_EMPTY: usize = 30;
+
+impl Grid {
+    fn of(frame: &crate::page::FramePage, ax: usize) -> Self {
+        let node = &frame.ax[ax];
+        let readonly = node
+            .backend_dom_node_id
+            .and_then(|b| frame.by_backend.get(&b))
+            .is_some_and(|&d| frame.dom[d].attr("aria-readonly") == Some("true"));
+        let mut rows = Vec::new();
+        below(frame, ax, &["row"], &mut rows, 1);
+        let mut cells = Vec::new();
+        if let Some(&row) = rows.first() {
+            below(frame, row, &CELLS, &mut cells, usize::MAX);
+        }
+        let head = cells
+            .iter()
+            .any(|&c| role_of(&frame.ax[c]) == "columnheader");
+        let columns = cells.iter().filter(|_| head);
+        Self {
+            readonly,
+            columns: columns
+                .map(|&c| normalize(&name_of(&frame.ax[c])))
+                .collect(),
+            empty: 0,
+            row: (usize::MAX, Vec::new(), String::new()),
+        }
+    }
+
+    /// What a person calls the cell at `ax`: its column and its row (`"B 2"`).
+    fn place(&mut self, frame: &crate::page::FramePage, ax: usize) -> String {
+        let Some(row) = entry_around(frame, ax) else {
+            return String::new();
+        };
+        if self.row.0 != row {
+            let mut cells = Vec::new();
+            below(frame, row, &CELLS, &mut cells, usize::MAX);
+            let head = cells
+                .iter()
+                .find(|&&c| role_of(&frame.ax[c]) == "rowheader")
+                .map(|&c| normalize(&name_of(&frame.ax[c])));
+            self.row = (row, cells, head.unwrap_or_default());
+        }
+        let (_, cells, head) = &self.row;
+        let column = cells.iter().position(|&c| c == ax);
+        let column = column.and_then(|i| self.columns.get(i));
+        let words = [column.map_or("", String::as_str), head.as_str()];
+        let words: Vec<_> = words.into_iter().filter(|w| !w.is_empty()).collect();
+        clip(&words.join(" "), MAX_NAME)
+    }
+}
+
+/// Roles of what a row holds.
+const CELLS: [&str; 4] = ["gridcell", "cell", "columnheader", "rowheader"];
+
+/// The nearest nodes with one of `roles` below `ax`, in order, at most `most`.
+fn below(
+    frame: &crate::page::FramePage,
+    ax: usize,
+    roles: &[&str],
+    out: &mut Vec<usize>,
+    most: usize,
+) {
+    let kids = |i: usize| {
+        let ids = frame.ax[i].child_ids.iter().rev();
+        ids.filter_map(|k| frame.ax_by_id.get(k.as_str()).copied())
+    };
+    let mut open: Vec<usize> = kids(ax).collect();
+    while let Some(i) = open.pop() {
+        if out.len() >= most {
+            return;
+        }
+        if !ignored(&frame.ax[i]) && roles.contains(&role_of(&frame.ax[i]).as_str()) {
+            out.push(i);
+        } else {
+            open.extend(kids(i));
+        }
+    }
 }
 
 /// Both inputs are normalized, JSON-quoted text lines from the same block. `runs_on`: nothing
@@ -825,6 +959,8 @@ impl<'a, 'b> Walker<'a, 'b> {
             chrome: false,
             chosen: HashMap::new(),
             cut: false,
+            grid: None,
+            spare: false,
         }
     }
 
@@ -951,6 +1087,7 @@ impl<'a, 'b> Walker<'a, 'b> {
             landmark: self.landmark,
             chrome: self.chrome,
             behind: ctx.behind,
+            spare: self.spare,
         }
     }
 
@@ -1001,9 +1138,15 @@ impl<'a, 'b> Walker<'a, 'b> {
             return;
         }
         let outer = self.current.replace((f, ax));
+        let frame = &self.page.frames[f];
+        let grid = matches!(role_of(&frame.ax[ax]).as_str(), "grid" | "treegrid")
+            .then(|| self.grid.replace(Grid::of(frame, ax)));
         self.generated(f, ax, ctx, GENERATED[0]);
         self.walk_node(f, ax, ctx, guard);
         self.generated(f, ax, ctx, GENERATED[1]);
+        if let Some(around) = grid {
+            self.grid = around;
+        }
         self.current = outer;
     }
 
@@ -1096,7 +1239,7 @@ impl<'a, 'b> Walker<'a, 'b> {
                     f,
                     node,
                     "clickable",
-                    &normalize(&descendant_text(frame, &children)),
+                    &content_name(frame, &children),
                     key.as_ref(),
                     dom,
                     ctx,
@@ -1151,6 +1294,9 @@ impl<'a, 'b> Walker<'a, 'b> {
         } else {
             ctx.block
         };
+        if role == "gridcell" && self.cell(f, ax, &name, &children, ctx, in_view) {
+            return;
+        }
         // Its content follows one level deeper, so that a card's heading stays a heading.
         let around = takes == Takes::Around
             && self.element(
@@ -1375,7 +1521,7 @@ impl<'a, 'b> Walker<'a, 'b> {
             r => {
                 if takes == Takes::Whole {
                     let text = if name.is_empty() {
-                        descendant_text(frame, &children)
+                        content_name(frame, &children)
                     } else {
                         name.clone()
                     };
@@ -1404,6 +1550,52 @@ impl<'a, 'b> Walker<'a, 'b> {
         }
     }
 
+    /// The line of a cell a person can click and type in, an empty one too; `false`: it is only
+    /// read, or what is in it is used instead.
+    fn cell(
+        &mut self,
+        f: usize,
+        ax: usize,
+        name: &str,
+        children: &[usize],
+        ctx: &Ctx,
+        in_view: bool,
+    ) -> bool {
+        let frame = &self.page.frames[f];
+        let node = &frame.ax[ax];
+        let (Some(grid), Some(backend)) = (&mut self.grid, node.backend_dom_node_id) else {
+            return false;
+        };
+        let mut inside = Inside::default();
+        look_inside(frame, children, 0, &mut inside);
+        let long = |s: &str| s.chars().count() > MAX_NAME;
+        let text = normalize(&descendant_text(frame, children));
+        if grid.readonly
+            || ctx.suppress_text
+            || inside.controls
+            || inside.region
+            || inside.heading
+            || long(&text)
+            || long(name)
+        {
+            return false;
+        }
+        let name = match name {
+            "" => grid.place(frame, ax),
+            n => n.to_string(),
+        };
+        let key = self.page.key(f, backend);
+        let dom = frame.by_backend.get(&backend).copied();
+        let empty = text.is_empty();
+        self.spare = empty && grid.empty >= MAX_EMPTY;
+        let shown = self.element(f, node, "cell", &name, Some(&key), dom, ctx, in_view, false);
+        self.spare = false;
+        if let (Some(grid), true) = (&mut self.grid, shown && empty) {
+            grid.empty += 1;
+        }
+        shown
+    }
+
     /// A `droptarget` line for an element that listens for `drop` (a board's column, a file
     /// drop zone): a ref to drag or drop onto. Its content follows as usual. A wrapper of the
     /// page's regions is none: it listens for all of them.
@@ -1425,7 +1617,7 @@ impl<'a, 'b> Walker<'a, 'b> {
             return;
         }
         let text = if name.is_empty() {
-            text_below(frame, children, true)
+            text_below(frame, children, Read::Shown)
         } else {
             name.to_string()
         };
@@ -1524,7 +1716,17 @@ impl<'a, 'b> Walker<'a, 'b> {
                 text.push_str(&format!(" captions:{}", languages.join(",")));
             }
         }
-        if let Some(v) = displayed_value(node, role, name) {
+        let written = match role {
+            // What is in it, when its name is another.
+            "cell" => {
+                let kids = node.child_ids.iter();
+                let kids = kids.filter_map(|k| frame.ax_by_id.get(k.as_str()).copied());
+                let v = normalize(&descendant_text(frame, &kids.collect::<Vec<_>>()));
+                (!v.is_empty() && v != name).then(|| clip(&v, MAX_NAME))
+            }
+            _ => displayed_value(node, role, name),
+        };
+        if let Some(v) = written {
             text.push_str(" =");
             text.push_str(&quote(&v));
         }
@@ -1972,7 +2174,29 @@ fn hand_starts(frame: &crate::page::FramePage, d: usize) -> bool {
     true
 }
 
-/// Whether `d` listens for clicks itself, and whether the hand cursor starts there.
+/// Whether a person reaches `d` with the Tab key to use it: not to scroll it, and not to have a
+/// paragraph read aloud, as consent banners do.
+fn takes_focus(n: &crate::page::DomNode) -> bool {
+    let prose = matches!(
+        n.name.as_str(),
+        "p" | "h1" | "h2" | "h3" | "h4" | "h5" | "h6"
+    );
+    !prose
+        && n.attr("tabindex")
+            .and_then(|t| t.trim().parse::<i32>().ok())
+            .is_some_and(|t| t >= 0)
+        && n.layout.as_ref().is_some_and(|l| !l.scrolls)
+}
+
+/// Whether a person can drag `n`.
+fn dragged(n: &crate::page::DomNode) -> bool {
+    n.attr("draggable")
+        .is_some_and(|v| v.eq_ignore_ascii_case("true"))
+        || n.layout.as_ref().is_some_and(|l| l.cursor == "grab")
+}
+
+/// Whether `d` takes clicks, the focus or a drag itself, and whether a person sees that it
+/// starts there (the hand cursor, something to drag).
 fn signals(frame: &crate::page::FramePage, role: &str, d: usize) -> (bool, bool) {
     let n = &frame.dom[d];
     if !GENERIC.contains(&role)
@@ -1981,7 +2205,15 @@ fn signals(frame: &crate::page::FramePage, role: &str, d: usize) -> (bool, bool)
     {
         return (false, false);
     }
-    (n.clickable, !is_list(n) && hand_starts(frame, d))
+    // The cursor is inherited: what is in a card to drag is no card.
+    let drag = dragged(n)
+        && !n
+            .parent
+            .is_some_and(|p| dragged(&frame.dom[p]) && n.attr("draggable").is_none());
+    (
+        n.clickable || drag || takes_focus(n),
+        drag || (!is_list(n) && hand_starts(frame, d)),
+    )
 }
 
 fn takes_clicks(
@@ -2130,7 +2362,8 @@ fn media(
         _ => return None,
     };
     let bounds = n.layout.as_ref()?.bounds;
-    if n.attr("aria-hidden") == Some("true") || !text_below(frame, children, true).is_empty() {
+    if n.attr("aria-hidden") == Some("true") || !text_below(frame, children, Read::Shown).is_empty()
+    {
         return None;
     }
     // A drawing in the page without a name is mostly a logo or an ornament.
@@ -2339,17 +2572,45 @@ pub(crate) fn entry_text(frame: &crate::page::FramePage, ax: usize) -> String {
 }
 
 fn descendant_text(frame: &crate::page::FramePage, children: &[usize]) -> String {
-    text_below(frame, children, false)
+    text_below(frame, children, Read::Text)
 }
 
-/// [`descendant_text`]; with `shown`, without what is not rendered (the `<title>` of a shape).
-fn text_below(frame: &crate::page::FramePage, children: &[usize], shown: bool) -> String {
+/// What a clickable element is called without a name of its own: the text and the names of the
+/// pictures that a person sees in it, else, for an icon, the text for screen readers.
+fn content_name(frame: &crate::page::FramePage, children: &[usize]) -> String {
+    let seen = text_below(frame, children, Read::Seen);
+    if seen.is_empty() {
+        return descendant_text(frame, children);
+    }
+    seen
+}
+
+/// What [`text_below`] reads.
+#[derive(Clone, Copy, PartialEq)]
+enum Read {
+    /// All text.
+    Text,
+    /// Text without what is not rendered (the `<title>` of a shape).
+    Shown,
+    /// Text and the names of pictures, each where a person sees it.
+    Seen,
+}
+
+fn text_below(frame: &crate::page::FramePage, children: &[usize], read: Read) -> String {
     let mut out = String::new();
     let generated = |out: &mut String, n: &AxNode, side: &str| {
         if let Some(t) = prop(n, side).and_then(|v| v.as_str()) {
             out.push(' ');
             out.push_str(t);
         }
+    };
+    let picture = |n: &AxNode| {
+        read == Read::Seen && role_of(n) == "image" && !ignored(n) && !name_of(n).is_empty()
+    };
+    let seen = |n: &AxNode| {
+        n.backend_dom_node_id
+            .and_then(|b| frame.by_backend.get(&b))
+            .is_none_or(|&d| visibility(frame, d) == Visibility::Visible)
     };
     // The nodes to read. One with `true` was read: what a stylesheet puts after it is next.
     let start = children.iter().rev();
@@ -2358,7 +2619,10 @@ fn text_below(frame: &crate::page::FramePage, children: &[usize], shown: bool) -
         let n = &frame.ax[c];
         if end {
             generated(&mut out, n, GENERATED[1]);
-        } else if role_of(n) == "StaticText" {
+        } else if role_of(n) == "StaticText" || picture(n) {
+            if read == Read::Seen && !seen(n) {
+                continue;
+            }
             if !out.is_empty() && !prop_true(n, RUNS_ON) {
                 out.push(' ');
             }
@@ -2367,7 +2631,7 @@ fn text_below(frame: &crate::page::FramePage, children: &[usize], shown: bool) -
             if out.len() > 4 * MAX_NAME {
                 break;
             }
-        } else if depth < 8 && !(shown && not_rendered(n)) {
+        } else if depth < 8 && !(read == Read::Shown && not_rendered(n)) {
             generated(&mut out, n, GENERATED[0]);
             open.push((c, depth, true));
             let kids = n.child_ids.iter().rev();
@@ -2396,6 +2660,7 @@ impl Line {
             landmark: None,
             chrome: false,
             behind: false,
+            spare: false,
         }
     }
 }

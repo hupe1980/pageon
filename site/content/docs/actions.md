@@ -22,10 +22,10 @@ toggling labels).
 | Upload staged files into a file input, the chooser a button opens, or a drop zone | `upload e9 cv` · `upload e9 cv,photo` · `upload e9 download:1` |
 | Press a key, a chord or a sequence on the focused element | `press Enter` · `press ctrl+a` · `press shift+Tab` · `press Down Down Enter` · `press Tab x3` |
 | Hold a key (ms of virtual time, with key repeat) | `hold shift 2000` |
-| Select options by value or label, or text in any element | `select e7 Germany` · `select e5 quick brown` |
+| Select options by label or value, or text in any element | `select e7 Germany` · `select e5 quick brown` |
 | Paste text into an element, or at the focused caret | `paste e9 Thanks for the review` · `paste "text"` |
 | Hover, which also opens menus that a stylesheet opens (`:hover`) | `hover e2` · `hover 120,40` |
-| Drag an element onto another | `drag e3 e7` |
+| Drag an element onto another, or onto a named region, group, list or heading | `drag e3 e7` · `drag e3 region "Done"` |
 | Scroll the page, a container, what is at a point, or to an element | `scroll down` · `scroll down 300` · `scroll e5 down` · `scroll 640,380 down 300` · `scroll e12` |
 | Let time pass | `wait 500` |
 | Give the window [another size](#window-size) | `resize 390x844` |
@@ -108,7 +108,9 @@ covered by another element, `inert` or outside an open modal dialog, without cli
 or not editable is not acted on; the error says which and what to do instead. A hidden control
 with a visible label can be used, such as a checkbox drawn by its label.
 
-When a banner or dialog lies over the target, the error names its buttons:
+What covers the target may go by itself, such as a toast or a spinner. pageon waits up to 3 seconds of the
+page's time for that, and the outcome says `waited 2250 ms until nothing covered it`. When a banner or
+dialog stays, the error names its buttons:
 
 ```text
 error: e31 is not actionable: covered by e40

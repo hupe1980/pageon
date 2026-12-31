@@ -244,6 +244,12 @@ impl<'s, E: Env> Tab<'s, E> {
                         Err(pageon_js::NotSelected::Disabled(o)) => {
                             return Err(fail(format!("{key}: the option {o} is disabled")));
                         }
+                        Err(pageon_js::NotSelected::Several(o, values)) => {
+                            let values = values.join(", ");
+                            return Err(fail(format!(
+                                "{key}: several options are {o}; give a value: {values}"
+                            )));
+                        }
                     }
                 }
                 ("input", "checkbox") => {

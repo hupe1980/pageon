@@ -168,6 +168,9 @@ pub struct Outcome {
     /// With `no_effect`: the focus moved to another element.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub refocused: bool,
+    /// How long the action waited, on the page's clock, until nothing covered its target.
+    #[serde(default, skip_serializing_if = "no_wait")]
+    pub uncovered_ms: u64,
     /// Challenge widgets (CAPTCHAs) on the page afterwards, by vendor: a person clears one in
     /// takeover; pageon never operates it.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -277,6 +280,7 @@ impl Outcome {
         self.refusal = more.refusal.or(self.refusal.take());
         self.no_effect &= more.no_effect;
         self.refocused |= more.refocused;
+        self.uncovered_ms += more.uncovered_ms;
         if !more.no_effect {
             self.status = Status::Ok;
             self.due_ms = None;
@@ -307,6 +311,10 @@ impl Outcome {
             && self.briefly.is_empty()
             && self.drag.is_none()
     }
+}
+
+fn no_wait(ms: &u64) -> bool {
+    *ms == 0
 }
 
 pub(super) fn is_zero(n: &usize) -> bool {
@@ -558,6 +566,12 @@ impl fmt::Display for Outcome {
         }
         if let Some(r) = &self.refusal {
             parts.push(format!("refused: {r}"));
+        }
+        if self.uncovered_ms > 0 {
+            parts.push(format!(
+                "waited {} ms until nothing covered it",
+                self.uncovered_ms
+            ));
         }
         if self.status == Status::Unknown {
             return f.write_str(&parts.join(" · "));

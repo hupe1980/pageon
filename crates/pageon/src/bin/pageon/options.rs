@@ -118,8 +118,8 @@ pub struct SessionArgs {
     /// as pages. `fetch` opens the file you name without it; web pages never load local files.
     #[arg(long)]
     pub allow_files: bool,
-    /// A secret for `type eN secret://NAME`, bound to ORIGIN: NAME@ORIGIN, value from
-    /// PAGEON_SECRET_<NAME>; NAME:totp@ORIGIN for a TOTP seed (repeatable).
+    /// A secret for `type eN secret://NAME`, bound to ORIGIN (several comma-separated):
+    /// NAME@ORIGIN, value from PAGEON_SECRET_<NAME>; NAME:totp@ORIGIN for a TOTP seed (repeatable).
     #[arg(long, value_name = "NAME@ORIGIN")]
     pub secret: Vec<String>,
     /// A file the agent may upload as NAME (`upload eN NAME`), to pages of ORIGIN (several

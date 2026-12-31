@@ -59,14 +59,22 @@ impl<E: Env> fmt::Debug for Popup<'_, E> {
     }
 }
 
-/// A window the page opened, not loaded yet.
+/// A window an action opened, not loaded yet.
 #[derive(Debug)]
 struct Pending {
     place: Place,
-    client: pageon_net::Client,
-    request: NavRequest,
+    shows: Shows,
     /// What the action did besides, if its line is still to be shown.
     outcome: Option<Outcome>,
+}
+
+/// What a new window shows.
+#[derive(Debug)]
+enum Shows {
+    /// What the page asked for.
+    Request(Box<pageon_net::Client>, NavRequest),
+    /// A download the agent reads: its stored bytes, with no request.
+    File(Download),
 }
 
 /// A live page in a [`Session`]: its documents keep running between actions.
@@ -304,7 +312,7 @@ impl<'s, E: Env> Tab<'s, E> {
             windows: session.windows().clone(),
         };
         begin(session.env());
-        let mut tab = match Self::load(session, place, input, None, options)? {
+        let mut tab = match Self::load(session, place, input, None, options, None)? {
             Popup::Tab(t) => *t,
             Popup::File(d) => return Err(LoadError::UnsupportedContentType(d.content_type)),
         };
@@ -325,6 +333,7 @@ impl<'s, E: Env> Tab<'s, E> {
         input: &str,
         initiator: Option<(&pageon_net::Client, &NavRequest)>,
         options: LoadOptions,
+        preloaded: Option<&Download>,
     ) -> Result<Popup<'s, E>, LoadError> {
         let net = session.net();
         {
@@ -342,6 +351,7 @@ impl<'s, E: Env> Tab<'s, E> {
             history: at.as_ref().map(|at| (at, None)),
             keep: true,
             initiator,
+            preloaded,
             place: Some(&place),
             ..Start::default()
         };
@@ -421,6 +431,8 @@ impl<'s, E: Env> Tab<'s, E> {
     /// Loads the window the last action opened, in a tab of its own: the page's request, with
     /// the page as its initiator. The two pages can talk (`opener`, `postMessage`) unless the
     /// site asked otherwise. `None`: the action opened none, or a script closed it already.
+    ///
+    /// After `goto download:N` it is the file as a page, or the error why it cannot be read.
     pub fn popup(&mut self) -> Option<Result<Popup<'s, E>, LoadError>> {
         self.popup_as(None)
     }
@@ -438,19 +450,31 @@ impl<'s, E: Env> Tab<'s, E> {
         }
         // Where the page sent its new window meanwhile (`w.location = …`).
         let sent = p.place.windows.borrow_mut().take_sent(p.place.id);
-        let (client, request) = match sent {
-            Some(Sent {
-                client,
-                request: Some(r),
-            }) => (client, r),
-            _ => (p.client, p.request),
+        let (shows, file) = match (p.shows, sent) {
+            (Shows::File(d), _) => (None, Some(d)),
+            (
+                Shows::Request(..),
+                Some(Sent {
+                    client,
+                    request: Some(r),
+                }),
+            ) => (Some((client, r)), None),
+            (Shows::Request(client, request), _) => (Some((*client, request)), None),
         };
         begin(self.session.env());
         let net = self.session.net().clone();
         net.borrow_mut().cause.clone_from(&self.cause);
         let options = self.options.clone();
-        let by = Some((&client, &request));
-        let mut r = Self::load(self.session, p.place, &request.url, by, options);
+        let url = match (&shows, &file) {
+            (Some((_, r)), _) => r.url.clone(),
+            (None, d) => d.as_ref().map(|d| d.url.clone()).unwrap_or_default(),
+        };
+        let by = shows.as_ref().map(|(client, request)| (client, request));
+        let mut r = Self::load(self.session, p.place, &url, by, options, file.as_ref());
+        // The agent wanted to read it, and has it as a file already.
+        if let (Some(_), Ok(Popup::File(d))) = (&file, &r) {
+            r = Err(LoadError::UnsupportedContentType(d.content_type.clone()));
+        }
         net.borrow_mut().cause = None;
         if let Some(rec) = rec {
             rec.window_loaded(pageon_env::turns::stops());
@@ -460,6 +484,10 @@ impl<'s, E: Env> Tab<'s, E> {
                 t.record_steps = self.record_steps;
                 let hooks = self.session.env().hooks();
                 t.opened.notes = crate::taking_part::notes(hooks.as_ref(), &mut **t);
+                if file.is_some() {
+                    // Its handles go on meaning the same files.
+                    t.downloads.clone_from(&self.downloads);
+                }
                 if let Some(o) = &mut p.outcome {
                     let handle = handle.filter(|_| !t.opened.closed);
                     o.popup_opened(handle, &t.opened);

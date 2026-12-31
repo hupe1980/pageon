@@ -355,7 +355,11 @@ fn browsing_through_mcp() {
         let extra: &[&str] = if sandbox { &[] } else { &["--no-sandbox"] };
         let mut s = Server::start(
             &rec,
-            &[extra, &["--secret", "pw@https://shop.test"]].concat(),
+            &[
+                extra,
+                &["--secret", "pw@https://login.test,https://shop.test"],
+            ]
+            .concat(),
             &[("PAGEON_SECRET_PW", "very-secret-pw")],
         );
         s.init("2025-06-18");

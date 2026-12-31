@@ -39,24 +39,12 @@ impl<'s, E: Env> Tab<'s, E> {
         mode: Enter,
         out: &mut Outcome,
     ) -> Result<(), ActionError> {
-        self.navigate_with(initiator, nav, mode, out, None)
-    }
-
-    /// [`navigate`](Self::navigate), from a download's bytes when `preloaded` is set.
-    pub(super) fn navigate_with(
-        &mut self,
-        initiator: Option<&pageon_net::Client>,
-        nav: &NavRequest,
-        mode: Enter,
-        out: &mut Outcome,
-        preloaded: Option<&Download>,
-    ) -> Result<(), ActionError> {
         let steps = self.steps.borrow().clone();
         let shown = steps.root().place.clone();
-        self.navigate_from((steps, shown), initiator, nav, mode, out, preloaded)
+        self.navigate_from((steps, shown), initiator, nav, mode, out)
     }
 
-    /// [`navigate_with`](Self::navigate_with), from a step of the history while the tab still
+    /// [`navigate`](Self::navigate), from a step of the history while the tab still
     /// shows the entry `shown`.
     fn navigate_from(
         &mut self,
@@ -65,7 +53,6 @@ impl<'s, E: Env> Tab<'s, E> {
         nav: &NavRequest,
         mode: Enter,
         out: &mut Outcome,
-        preloaded: Option<&Download>,
     ) -> Result<(), ActionError> {
         let page = self.doc.page.clone();
         let env = self.session.env();
@@ -119,7 +106,6 @@ impl<'s, E: Env> Tab<'s, E> {
             delegate_tools: false,
             steps: Some(&next),
             history: at.as_ref().map(|at| (at, arrival.as_ref())),
-            preloaded,
             place: Some(&self.place),
             commit: Some(&commit),
             ..Default::default()
@@ -262,7 +248,7 @@ impl<'s, E: Env> Tab<'s, E> {
         let shown = steps.root().place.clone();
         steps.go(i);
         let nav = NavRequest::get(steps.root().place.url.clone(), false);
-        self.navigate_from((steps, shown), None, &nav, Enter::Keep, out, None)
+        self.navigate_from((steps, shown), None, &nav, Enter::Keep, out)
     }
 
     /// Takes the tab to step `i` of its history, for the agent.

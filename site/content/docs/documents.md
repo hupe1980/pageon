@@ -50,7 +50,8 @@ Converted documents run no scripts and keep no markup from their source; links l
 `http(s)` and relative URLs. The header names the source (`source:pdf`, `source:docx`,
 `source:markdown`, `source:text`, `source:captions`). A PDF or Word file served as `application/octet-stream`, as raw
 file hosts do, is recognised by its bytes. A file served as an attachment stays a download: open it with
-`goto download:1` (over MCP, `browser_open` with `download:1`), with no request.
+`goto download:1` (over MCP, `browser_open` with `download:1`). It opens in a tab of its own, with no
+request, so the page it came from keeps its refs and what was typed.
 
 ## Converters
 

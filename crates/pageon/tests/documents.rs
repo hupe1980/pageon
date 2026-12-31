@@ -240,6 +240,7 @@ fn a_downloaded_file_opens_as_a_page() {
     let mut s = Server::start(&rec, &[]);
     let view = s.text("browser_open", json!({"url": "https://d.test/account"}));
     let link = ref_of(&view, "\"Download invoice\"");
+    let data = ref_of(&view, "\"Data\"");
     let got = s.text("browser_click", json!({"ref": link}));
     assert!(got.contains("download:1 \"invoice.pdf\""), "{got}");
     let missing = s.request(
@@ -256,6 +257,12 @@ fn a_downloaded_file_opens_as_a_page() {
         opened.contains("source:pdf") && opened.contains("closed on Friday"),
         "{opened}"
     );
+    // In a tab of its own, where the agent is now; the page it came from kept its refs.
+    assert!(opened.contains("opened as tab t2"), "{opened}");
+    let back = s.text("browser_tabs", json!({"action": "select", "tab": "t1"}));
+    assert!(!back.contains("source:pdf"), "{back}");
+    let next = s.text("browser_click", json!({"ref": data}));
+    assert!(next.contains("download:2"), "{next}");
     // Opened from the stored bytes: no request.
     let s2 = Session::new(Replay::new(pdf_site()));
     let mut tab = s2
@@ -272,8 +279,16 @@ fn a_downloaded_file_opens_as_a_page() {
     let o = tab
         .act("goto download:1".parse().unwrap_or_else(|e| panic!("{e}")))
         .unwrap_or_else(|e| panic!("{e}"));
-    assert!(o.requests.is_empty(), "{o}");
-    let v = tab.observe();
+    assert!(o.requests.is_empty() && !o.no_effect, "{o}");
+    let Some(Ok(pageon::Popup::Tab(mut file))) = tab.popup() else {
+        panic!("the invoice opens")
+    };
+    assert_eq!(
+        file.downloads().len(),
+        1,
+        "its handle goes on meaning the file"
+    );
+    let v = file.observe();
     assert!(
         v.contains("source:pdf") && v.contains("closed on Friday"),
         "{v}"
@@ -283,9 +298,7 @@ fn a_downloaded_file_opens_as_a_page() {
         "{v}"
     );
     // A type pageon cannot show stays a download, and says so.
-    tab.act("back".parse().unwrap_or_else(|e| panic!("{e}")))
-        .unwrap_or_else(|e| panic!("{e}"));
-    let v = tab.observe();
+    let v = tab.observe_full();
     let data = ref_of(&v, "\"Data\"");
     tab.act(
         format!("click {data}")
@@ -293,10 +306,43 @@ fn a_downloaded_file_opens_as_a_page() {
             .unwrap_or_else(|e| panic!("{e}")),
     )
     .unwrap_or_else(|e| panic!("{e}"));
-    let err = tab
-        .act("goto download:2".parse().unwrap_or_else(|e| panic!("{e}")))
-        .expect_err("a zip is not a page");
+    tab.act("goto download:2".parse().unwrap_or_else(|e| panic!("{e}")))
+        .unwrap_or_else(|e| panic!("{e}"));
+    let Some(Err(err)) = tab.popup() else {
+        panic!("a zip is not a page")
+    };
     assert!(err.to_string().contains("application/zip"), "{err}");
+    assert_eq!(tab.downloads().len(), 2);
+}
+
+/// A file that cannot be read opens no tab, caged or not, and the tabs are bounded.
+#[test]
+fn an_unreadable_download_opens_no_tab() {
+    let rec = file("documents-unreadable", &pdf_site());
+    for extra in [&[][..], &["--no-sandbox"]] {
+        let mut s = Server::start(&rec, extra);
+        let view = s.text("browser_open", json!({"url": "https://d.test/account"}));
+        let data = ref_of(&view, "\"Data\"");
+        s.text("browser_click", json!({"ref": data}));
+        let r = s.request(
+            "tools/call",
+            json!({"name": "browser_open", "arguments": {"url": "download:1"}}),
+        );
+        assert_eq!(r["result"]["isError"], true, "{r}");
+        assert!(r.to_string().contains("application/zip"), "{r}");
+        let tabs = s.text("browser_tabs", json!({"action": "list"}));
+        assert!(tabs.contains("t1") && !tabs.contains("t2"), "{tabs}");
+        let link = ref_of(&view, "\"Download invoice\"");
+        s.text("browser_click", json!({"ref": link}));
+        for _ in 2..=8 {
+            s.text("browser_open", json!({"url": "download:2"}));
+        }
+        let r = s.request(
+            "tools/call",
+            json!({"name": "browser_open", "arguments": {"url": "download:2"}}),
+        );
+        assert!(r.to_string().contains("8 tabs are open"), "{r}");
+    }
 }
 
 fn docs_site() -> pageon_env::Log {
@@ -370,15 +416,19 @@ fn documents_replay_exactly() {
             .unwrap_or_else(|e| panic!("{e}"));
         let v = tab.observe();
         let e = ref_of(&v, "\"Download invoice\"");
-        for a in [
-            format!("click {e}"),
-            "goto download:1".into(),
-            "goto https://d.test/ds.pdf".into(),
-        ] {
+        for a in [format!("click {e}"), "goto download:1".into()] {
             let _ = tab.observe();
             tab.act(a.parse().unwrap_or_else(|e| panic!("{e}")))
                 .unwrap_or_else(|e| panic!("{a}: {e}"));
         }
+        // The agent goes on in the file.
+        let Some(Ok(pageon::Popup::Tab(mut file))) = tab.popup() else {
+            panic!("the invoice opens")
+        };
+        let _ = file.observe();
+        let go = "goto https://d.test/ds.pdf".parse();
+        file.act(go.unwrap_or_else(|e| panic!("{e}")))
+            .unwrap_or_else(|e| panic!("{e}"));
     }
     let log = rec.log();
     let last = log.steps.len() - 1;

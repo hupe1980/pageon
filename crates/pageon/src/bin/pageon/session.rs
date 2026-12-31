@@ -169,7 +169,7 @@ pub enum SessionCommand {
         #[command(flatten)]
         checks: Checks,
     },
-    /// Select options of a <select> by value or label (or that text in another element).
+    /// Select options of a <select> by label or value (or that text in another element).
     Select {
         /// A ref from the view, e.g. e5, or the exact name of an element.
         #[arg(value_name = "REF")]
@@ -209,7 +209,7 @@ pub enum SessionCommand {
         /// A ref from the view, e.g. e5, or the exact name of an element.
         #[arg(value_name = "REF")]
         r#ref: String,
-        /// The ref to drop onto.
+        /// Where to drop it: a ref, or the name of a region, list, group or heading.
         #[arg(value_name = "TO")]
         to: String,
         #[command(flatten)]

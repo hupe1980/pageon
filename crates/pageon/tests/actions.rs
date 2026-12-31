@@ -1086,6 +1086,35 @@ fn covered_legend_button_waits_for_a_clear_hit() {
     );
 }
 
+#[test]
+fn a_cover_that_goes_by_itself_is_waited_for() {
+    let url = "https://shop.test/";
+    let page = |ms: u32| {
+        format!(
+            r#"<button onclick="out.textContent+='closed'">Close ticket</button>
+            <button id=ad style="position:fixed;inset:0;z-index:5" onclick="out.textContent+='ordered'">Order</button>
+            <div id=out></div><script>setTimeout(()=>ad.remove(), {ms})</script>"#
+        )
+    };
+    let click = |ms| {
+        let session = Session::new(Replay::new(site(vec![html(url, &page(ms))])));
+        let (mut tab, obs) = open(&session, url);
+        let result = tab.act(Action::Click(find(&obs, "button", "Close ticket")));
+        (
+            result.map(|o| o.to_string()),
+            text_of(tab.document(), "out"),
+        )
+    };
+    let (said, out) = click(2_500);
+    let said = said.unwrap();
+    assert_eq!(out, "closed");
+    assert!(said.contains("ms until nothing covered it"), "{said}");
+    // One that stays is refused, and never clicked.
+    let (said, out) = click(600_000);
+    assert!(said.unwrap_err().to_string().contains("covered by"));
+    assert_eq!(out, "");
+}
+
 fn check_covered_pair(controls: &str, a_name: &str, b_name: &str) {
     let url = "https://shop.test/";
     let body = format!(

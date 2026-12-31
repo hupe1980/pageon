@@ -682,3 +682,27 @@ fn a_session_with_screenshots_replays() {
     log.exchanges.iter_mut().for_each(|e| e.painting = false);
     assert!(replay(&log, false).is_err());
 }
+
+/// A place without a ref is recorded by its name and found again.
+#[test]
+fn a_drop_on_a_named_place_replays() {
+    const BOARD: &str = r#"<main><div id=card tabindex=0 aria-label=Lamp>Lamp</div>
+<section aria-label=Done style="height:80px"><h2>Done</h2></section></main><script>
+let held;
+addEventListener('pointerdown', e => held = e.target.closest('#card'));
+addEventListener('pointerup', e => document.elementFromPoint(e.clientX, e.clientY)?.closest('section')?.append(held));
+</script>"#;
+    let rec = Recording::new(Replay::new(site(vec![html("https://a.test/", BOARD)])));
+    let session = Session::new(&rec);
+    let mut tab = session
+        .open("https://a.test/", LoadOptions::default())
+        .unwrap();
+    let card = find(&tab.observe_full(), "clickable", "Lamp");
+    tab.act(Action::Drag(card.clone(), "done".into())).unwrap();
+    let log = rec.log();
+    assert_eq!(log.steps[1].action, format!("drag {card} region \"Done\""));
+    for caged in [false, true] {
+        let n = replay(&log, caged).unwrap_or_else(|d| panic!("caged={caged}: {d}"));
+        assert_eq!(n, 2);
+    }
+}

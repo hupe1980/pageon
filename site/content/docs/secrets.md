@@ -23,7 +23,7 @@ Typing or pasting a literal password returns `password_requires_secret` and leav
 ## How it works
 
 - **Bound to origins.** `shop@https://shop.example` may only be typed into pages of that
-  origin. Typing it into another frame or site fails with a `secret` error.
+  origin. A sign-in used on two origins names both: `shop@https://shop.example,https://login.example`. Typing it into another frame or site fails with a `secret` error.
 - **Resolved in the broker.** The value lives outside the page process and outside the model's
   context. The page receives it at once, as a password manager fills a field (`input` and
   `change`, no key events), so the page never holds part of it.

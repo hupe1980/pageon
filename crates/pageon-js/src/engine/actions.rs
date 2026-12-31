@@ -252,7 +252,7 @@ impl Engine {
         .unwrap_or(false)
     }
 
-    /// Selects the options of a `<select>` by value or label. On an error nothing changed.
+    /// Selects the options of a `<select>` by label, text or value. On an error nothing changed.
     pub fn select(
         &mut self,
         realm: usize,

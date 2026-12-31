@@ -1937,10 +1937,13 @@ pub enum NotSelected {
     Missing(Vec<String>),
     /// The option is disabled.
     Disabled(String),
+    /// Several options have this label: their values.
+    Several(String, Vec<String>),
 }
 
-/// Selects the options of a `<select>` matching `values` (by value, then by label, then by
-/// text; enabled ones first), then fires `input` and `change`.
+/// Selects the options of a `<select>` matching `values`, then fires `input` and `change`. What a
+/// person reads comes first: the label, then the text, then the value, which a page may use for
+/// another option. An enabled one is meant before a disabled one with the same label.
 pub fn select(
     cx: &mut Cx<'_, '_, '_>,
     el: NodeId,
@@ -1958,21 +1961,30 @@ pub fn select(
     let mut missing = Vec::new();
     for want in values {
         let label = want.trim();
-        let find = |off: bool| {
-            let at = |by: &dyn Fn(usize, &Choice) -> bool| {
-                (0..options.len()).find(|&i| options[i].disabled == off && by(i, &options[i]))
-            };
-            at(&|i, _| read[i] == *want)
-                .or_else(|| at(&|_, o| o.label == label))
-                .or_else(|| at(&|_, o| o.text == label))
+        let by: [&dyn Fn(usize) -> bool; 3] = [
+            &|i| options[i].label == label,
+            &|i| options[i].text == label,
+            &|i| read[i] == *want,
+        ];
+        let named = by.iter().find_map(|by| {
+            let all: Vec<usize> = (0..options.len()).filter(|&i| by(i)).collect();
+            (!all.is_empty()).then_some(all)
+        });
+        let Some(named) = named else {
+            missing.push(want.clone());
+            continue;
         };
-        match find(false) {
-            Some(i) => chosen.push(options[i].node),
-            None => match find(true) {
-                Some(i) => return Ok(Err(NotSelected::Disabled(options[i].label.clone()))),
-                None => missing.push(want.clone()),
-            },
+        let mut open = named.iter().filter(|&&i| !options[i].disabled);
+        let Some(&first) = open.next() else {
+            return Ok(Err(NotSelected::Disabled(options[named[0]].label.clone())));
+        };
+        let mut values = vec![read[first].clone()];
+        values.extend(open.map(|&i| read[i].clone()));
+        values.dedup();
+        if values.len() > 1 {
+            return Ok(Err(NotSelected::Several(want.clone(), values)));
         }
+        chosen.push(options[first].node);
     }
     if !missing.is_empty() {
         return Ok(Err(NotSelected::Missing(missing)));

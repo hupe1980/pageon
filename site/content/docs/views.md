@@ -70,8 +70,12 @@ inside them.
 - **Progress bars and meters** are lines without a ref: `progressbar "Upload" ="25%"`,
   `meter "Stars" ="3/5"`.
 - **Clickable elements** that are no button or link are `clickable eN "Berlin"`: a script listens
-  on them for a click, or the hand cursor starts there. A card or a heading that takes clicks has
-  its content on the lines below, one level deeper.
+  on them for a click, the hand cursor starts there, the Tab key reaches them (paragraphs and headings
+  aside) or they can be dragged. The name is the text and the picture names that a person sees in them. A card or a
+  heading that takes clicks has its content on the lines below, one level deeper.
+- **Cells of a sheet** (`role="grid"`) are `cell eN "Rent"`, an empty one is named by its column and row:
+  `cell e7 "B 2"`. Click it and type. After 30 empty cells one line stands for the others, and
+  `click "B 57"` reaches each of them. Tables that are only read, and grids with `aria-readonly`, stay text.
 - **Shapes of an inline SVG** (bars, map regions, seats) are listed when they can be clicked or
   have a name (`aria-label` or `<title>`): `image e4 "Q2: 70"`, `clickable e5 "Seat 12"`. A click
   lands where the shape is painted and is refused when something covers it.

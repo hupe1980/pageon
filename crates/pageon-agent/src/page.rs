@@ -70,6 +70,8 @@ pub struct Layout<'a> {
     /// A scroll container's `[scrollLeft, scrollTop, scrollWidth, scrollHeight]`, when its
     /// `overflow` lets a person scroll it (`auto` or `scroll`).
     pub scroll: Option<[f64; 4]>,
+    /// Its `overflow` lets a person scroll it, once there is enough in it.
+    pub scrolls: bool,
 }
 
 /// One DOM node.
@@ -396,6 +398,9 @@ fn decode_document<'a>(doc: &DocumentSnapshot, strings: &'a [String]) -> Vec<Dom
                 .map(|&x| s(x))
                 .unwrap_or_default()
         };
+        let scrolls = st(7)
+            .split_whitespace()
+            .any(|v| v == "auto" || v == "scroll");
         node.layout = Some(Layout {
             bounds: Rect {
                 x: b.first().copied().unwrap_or(0.0),
@@ -407,15 +412,11 @@ fn decode_document<'a>(doc: &DocumentSnapshot, strings: &'a [String]) -> Vec<Dom
             visibility: st(1),
             opacity: st(2).parse().unwrap_or(1.0),
             cursor: st(4),
+            scrolls,
             scroll: l
                 .scroll_rects
                 .get(k)
-                .filter(|r| r.len() == 4)
-                .filter(|_| {
-                    st(7)
-                        .split_whitespace()
-                        .any(|v| v == "auto" || v == "scroll")
-                })
+                .filter(|r| r.len() == 4 && scrolls)
                 .map(|r| [r[0], r[1], r[2], r[3]]),
         });
     }

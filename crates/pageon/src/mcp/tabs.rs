@@ -77,6 +77,33 @@ impl<T> Tabs<T> {
         Some(t)
     }
 
+    /// Whether `action` reads a download, which takes a tab of its own.
+    pub(super) fn reads(&self, action: &Action) -> Result<bool, ActionError> {
+        let reads = action.reads_download();
+        if reads && self.list.len() >= MAX_TABS {
+            return Err(ActionError::Unsupported(format!(
+                "{MAX_TABS} tabs are open, the most a session holds; close one first"
+            )));
+        }
+        Ok(reads)
+    }
+
+    /// Goes to the tab of the download the agent reads, if it opened.
+    pub(super) fn read(
+        &mut self,
+        reads: bool,
+        opened: Result<(), LoadError>,
+        o: &Outcome,
+    ) -> Result<(), ActionError> {
+        if reads {
+            opened.map_err(ActionError::Navigation)?;
+            if let Some(h) = o.opened.as_ref().and_then(OpenedTab::handle) {
+                self.select(h);
+            }
+        }
+        Ok(())
+    }
+
     pub(super) fn select(&mut self, h: u32) -> bool {
         let Some(i) = self.list.iter().position(|(x, _)| *x == h) else {
             return false;
@@ -153,7 +180,11 @@ pub(super) fn tagged(surface: Surface, b: &dyn Backend, mut result: Value) -> Va
         ));
     }
     if let Some(h) = outcome["opened"]["tab"].as_str().and_then(tab_handle) {
-        text.push_str(&format!("\n{}", Fix::SelectTab(h).render(surface)));
+        text.push_str(&if b.tabs().current_id() == Some(h) {
+            format!("\nit opened as tab t{h}; the page before stays open in its own tab")
+        } else {
+            format!("\n{}", Fix::SelectTab(h).render(surface))
+        });
     }
     if let Some(url) = outcome["popups"][0].as_str() {
         // Only JSON can safely embed a page-provided URL in a tool call.

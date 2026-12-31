@@ -232,7 +232,7 @@ impl<'s, E: Env> Tab<'s, E> {
                 realm.st.borrow_mut().dialog_answer = None;
                 result
             }
-            Action::Goto(handle) if handle.starts_with("download:") => {
+            Action::Goto(handle) if action.reads_download() => {
                 let d = self
                     .downloads
                     .iter()
@@ -247,19 +247,15 @@ impl<'s, E: Env> Tab<'s, E> {
                             format!("no {handle}: this tab has {}", have.join(", "))
                         })
                     })?;
-                let nav = NavRequest::get(d.url.clone(), false);
-                let before = self.downloads.len();
-                self.navigate_with(None, &nav, USER, out, Some(&d))?;
-                if self.downloads.len() > before {
-                    // Not a type pageon reads: it stays a download (dropped again here).
-                    self.downloads.truncate(before);
-                    out.downloads.clear();
-                    return Err(ActionError::Unsupported(format!(
-                        "{handle} ({}) cannot be read as a page; pageon reads {}",
-                        d.content_type,
-                        crate::documents::READS
-                    )));
-                }
+                // Beside the page it came from, which keeps its refs and what was typed.
+                out.popups.push(d.url.clone());
+                let windows = self.place.windows.clone();
+                let id = windows.borrow_mut().add(None, "", false);
+                self.pending = Some(Pending {
+                    place: Place { windows, id },
+                    shows: Shows::File(d),
+                    outcome: None,
+                });
                 Ok(())
             }
             Action::Goto(url) => {
@@ -281,42 +277,7 @@ impl<'s, E: Env> Tab<'s, E> {
                 live.engine.borrow_mut().resize(live.realm, *window);
                 self.after(0, &live, errors, out)
             }
-            Action::Wait(ms) | Action::Await(ms) => {
-                let live = self.live(0)?;
-                // Every document waits as long, whatever its origin.
-                let page = self.doc.page.clone();
-                let engines = page.iter().flat_map(|p| p.all());
-                let ends = engines.map(|e| {
-                    let e = e.borrow();
-                    (e.id(), e.now() + *ms as f64)
-                });
-                let ends = ends.collect();
-                let mut left = *ms;
-                for turn in 0.. {
-                    if let Some(p) = &page {
-                        p.hold(turn < MAX_HELD);
-                    }
-                    let (s, held) = {
-                        let mut e = live.engine.borrow_mut();
-                        (e.wait(left, self.session.env()), e.held())
-                    };
-                    if let Some(p) = &page {
-                        p.hold(false);
-                    }
-                    left = left.saturating_sub(s.virtual_ms);
-                    if !held {
-                        break;
-                    }
-                    // Cut short for a frame or a message; the rest of the time follows.
-                    self.run_frames(Ends::new(), 0.0, out);
-                }
-                self.run_frames(ends, *ms as f64, out);
-                out.settled = Settle {
-                    virtual_ms: *ms,
-                    pending_timers: live.engine.borrow().pending_timers(),
-                };
-                self.finish(0, &live, out)
-            }
+            Action::Wait(ms) | Action::Await(ms) => self.pass(*ms, out),
             Action::Press(spec) => {
                 // Keys go to the frame that holds focus.
                 let keys = key_sequence(spec).map_err(ActionError::InvalidKey)?;
@@ -745,6 +706,12 @@ impl<'s, E: Env> Tab<'s, E> {
                                         reason: Reason::OptionDisabled { option },
                                     });
                                 }
+                                Err(pageon_js::NotSelected::Several(option, values)) => {
+                                    return Err(ActionError::NotActionable {
+                                        target: r.clone(),
+                                        reason: Reason::SeveralOptions { option, values },
+                                    });
+                                }
                             }
                         }
                         _ => {}
@@ -965,6 +932,44 @@ impl<'s, E: Env> Tab<'s, E> {
         Ok(())
     }
 
+    /// Lets `ms` of the page's time pass in every document.
+    pub(super) fn pass(&mut self, ms: u64, out: &mut Outcome) -> Result<(), ActionError> {
+        let live = self.live(0)?;
+        // Every document waits as long, whatever its origin.
+        let page = self.doc.page.clone();
+        let engines = page.iter().flat_map(|p| p.all());
+        let ends = engines.map(|e| {
+            let e = e.borrow();
+            (e.id(), e.now() + ms as f64)
+        });
+        let ends = ends.collect();
+        let mut left = ms;
+        for turn in 0.. {
+            if let Some(p) = &page {
+                p.hold(turn < MAX_HELD);
+            }
+            let (s, held) = {
+                let mut e = live.engine.borrow_mut();
+                (e.wait(left, self.session.env()), e.held())
+            };
+            if let Some(p) = &page {
+                p.hold(false);
+            }
+            left = left.saturating_sub(s.virtual_ms);
+            if !held {
+                break;
+            }
+            // Cut short for a frame or a message; the rest of the time follows.
+            self.run_frames(Ends::new(), 0.0, out);
+        }
+        self.run_frames(ends, ms as f64, out);
+        out.settled = Settle {
+            virtual_ms: ms,
+            pending_timers: live.engine.borrow().pending_timers(),
+        };
+        self.finish(0, &live, out)
+    }
+
     /// After input: settle, then collect what the page asked for and follow a navigation.
     pub(super) fn after(
         &mut self,
@@ -1095,8 +1100,7 @@ impl<'s, E: Env> Tab<'s, E> {
                     windows: self.place.windows.clone(),
                     id: p.window,
                 },
-                client: p.client,
-                request: p.request,
+                shows: Shows::Request(Box::new(p.client), p.request),
                 outcome: None,
             });
         }

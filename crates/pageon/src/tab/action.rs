@@ -216,6 +216,11 @@ impl fmt::Display for Direction {
 }
 
 impl Action {
+    /// `goto download:N`: the file is read in a tab of its own ([`crate::Tab::popup`]).
+    pub(crate) fn reads_download(&self) -> bool {
+        matches!(self, Self::Goto(url) if url.starts_with("download:"))
+    }
+
     /// Whether the action is a person's input to the page as HTML's activation counts it (a
     /// press, a key, typing), or otherwise acts through the page (a script, a tool): writes
     /// after it may be the agent's effects. Looking, scrolling, waiting and navigating are not.
@@ -293,6 +298,27 @@ impl Action {
             Self::Select(..) => &["combobox", "listbox"],
             _ => &[],
         }
+    }
+
+    /// The targets, each with the roles it is meant for. What is dragged is dropped on a place.
+    pub(crate) fn refs_with_roles(&mut self) -> Vec<(&mut String, &'static [&'static str])> {
+        let drag = match self {
+            Self::WithDialog(inner, _) => matches!(**inner, Self::Drag(..)),
+            _ => matches!(self, Self::Drag(..)),
+        };
+        let roles = self.roles();
+        let refs = self.refs_mut().into_iter().enumerate();
+        refs.map(|(i, r)| {
+            (
+                r,
+                if drag && i == 1 {
+                    super::resolve::PLACES
+                } else {
+                    roles
+                },
+            )
+        })
+        .collect()
     }
 
     /// Decode both wire representations identically at the broker and in the page.
@@ -594,8 +620,7 @@ impl FromStr for Action {
                 Self::Eval(rest.to_string())
             }
             "drag" => {
-                let help =
-                    "`drag` needs two refs: the element and where to drop it, e.g. `drag e3 e7`";
+                let help = "`drag` needs the element and where to drop it, e.g. `drag e3 e7` or `drag e3 \"Done\"`";
                 let (to, more) = split_target(tail);
                 if first.is_empty() || to.is_empty() || !more.trim().is_empty() {
                     return Err(help.into());

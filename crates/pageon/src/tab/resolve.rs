@@ -50,6 +50,36 @@ pub(super) fn disabled(doc: &Document, id: NodeId) -> bool {
         })
 }
 
+/// What something can be dropped on without being a control, the likelier first: a column of a
+/// board is a region, and often only its heading has a name.
+pub(crate) const PLACES: &[&str] = &[
+    "region", "group", "list", "listbox", "article", "cell", "gridcell", "listitem", "heading",
+];
+
+/// The places with the name that `target` gives, as `region "Done"`: those of the likeliest role.
+/// None for a ref.
+fn places(capture: &pageon_agent::Capture, target: &str) -> Vec<(String, pageon_agent::Target)> {
+    let Some(Name { role, name }) = Name::of(target) else {
+        return Vec::new();
+    };
+    let wanted = crate::verify::normal(&name);
+    let mut found = pageon_agent::Episode::places(capture, PLACES);
+    found.retain(|(r, n, _)| {
+        role.as_ref().is_none_or(|x| x == r) && crate::verify::normal(n) == wanted
+    });
+    let rank = |r: &str| PLACES.iter().position(|p| *p == r);
+    let best = found.iter().map(|(r, ..)| rank(r)).min();
+    found.retain(|(r, ..)| Some(rank(r)) == best);
+    found
+        .into_iter()
+        .map(|(r, n, t)| (format!("{r} {}", pageon_agent::quote::quote(&n)), t))
+        .collect()
+}
+
+/// How long an action waits, on the page's clock, for what covers its target to go.
+const COVER_MS: u64 = 3_000;
+const COVER_STEP_MS: u64 = 250;
+
 impl<'s, E: Env> Tab<'s, E> {
     /// The action's target as the agent last saw it: its view line and its role,
     /// name and index among equal ones.
@@ -250,6 +280,18 @@ impl<'s, E: Env> Tab<'s, E> {
         if let [((_, r, _), _)] = found.as_slice() {
             return Ok(r.clone());
         }
+        if found.is_empty() && roles.iter().any(|r| r == PLACES[0]) {
+            let mut places = places(capture, target);
+            if places.len() > 1 {
+                return Err(ActionError::AmbiguousName {
+                    target: name,
+                    choices: places.into_iter().map(|(p, _)| p).collect(),
+                });
+            }
+            if let Some((place, _)) = places.pop() {
+                return Ok(place);
+            }
+        }
         let refs: Vec<_> = found.into_iter().map(|((_, r, _), _)| r).collect();
         let listed = self
             .episode
@@ -282,8 +324,8 @@ impl<'s, E: Env> Tab<'s, E> {
         }
         self.catch_up();
         let capture = self.doc.capture();
-        let roles: Vec<_> = action.roles().iter().map(ToString::to_string).collect();
-        for r in action.refs_mut() {
+        for (r, roles) in action.refs_with_roles() {
+            let roles: Vec<_> = roles.iter().map(ToString::to_string).collect();
             *r = self.by_name(&capture, r, &roles)?;
         }
         Ok(())
@@ -323,6 +365,27 @@ impl<'s, E: Env> Tab<'s, E> {
         if at.is_err() && self.scroll_to(frame, node, true, out)? {
             at = self.resolve(r);
         }
+        // What goes by itself (a toast, a closing menu, a spinner) is waited for, as a person does.
+        let mut waited = 0;
+        while matches!(
+            at,
+            Err(ActionError::NotActionable {
+                reason: Reason::Covered { .. },
+                ..
+            })
+        ) && waited < COVER_MS
+            && self
+                .engines()
+                .iter()
+                .any(|e| e.borrow().pending_timers() > 0)
+        {
+            self.pass(COVER_STEP_MS, out)?;
+            waited += COVER_STEP_MS;
+            at = self.resolve(r);
+        }
+        if at.is_ok() {
+            out.uncovered_ms += waited;
+        }
         if let Err(ActionError::NotActionable {
             reason: Reason::Covered { choices, .. },
             ..
@@ -340,7 +403,11 @@ impl<'s, E: Env> Tab<'s, E> {
     /// it is not covered (none: it is out of view).
     pub(super) fn resolve(&mut self, r: &str) -> Result<Resolved, ActionError> {
         let capture = self.doc.capture();
-        let resolved = match self.episode.resolve(r, &capture) {
+        let known = match places(&capture, r).as_slice() {
+            [(_, target)] => Ok(target.clone()),
+            _ => self.episode.resolve(r, &capture),
+        };
+        let resolved = match known {
             Ok(t) => self
                 .doc
                 .node_for(&t)

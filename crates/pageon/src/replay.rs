@@ -245,8 +245,13 @@ impl<E: Env> Driver for InProcess<'_, E> {
             .tab
             .as_mut()
             .ok_or_else(|| ActionError::Unsupported("no page is open".into()))?;
+        let reads = action.reads_download();
         let o = t.act(action)?;
-        if let Some(Ok(crate::Popup::Tab(w))) = t.popup() {
+        if let Some(Ok(crate::Popup::Tab(mut w))) = t.popup() {
+            // The agent goes on in the file it reads.
+            if reads {
+                std::mem::swap(t, &mut *w);
+            }
             self.windows.push(*w);
         }
         Ok(o)
@@ -311,9 +316,13 @@ impl<E: Env> Driver for Caged<'_, E> {
         let t = self
             .tab
             .ok_or_else(|| ActionError::Unsupported("no page is open".into()))?;
+        let reads = action.reads_download();
         let o = self.sandbox.act_tab(t, action)?;
         if let Some(Ok(PopupLoaded::Tab(id, _))) = self.sandbox.popup_tab(t, 2) {
-            self.windows.push(id);
+            if reads {
+                self.tab = Some(id);
+            }
+            self.windows.push(if reads { t } else { id });
         }
         Ok(o)
     }

@@ -38,6 +38,13 @@ pub enum Reason {
         /// Its label: page data.
         option: String,
     },
+    /// Several options have the label.
+    SeveralOptions {
+        /// The label.
+        option: String,
+        /// Their values: page data.
+        values: Vec<String>,
+    },
 }
 
 impl fmt::Display for Reason {
@@ -61,6 +68,13 @@ impl fmt::Display for Reason {
                 write!(
                     f,
                     "the option {} is disabled",
+                    pageon_agent::quote::quote(option)
+                )
+            }
+            Self::SeveralOptions { option, .. } => {
+                write!(
+                    f,
+                    "several options are called {}",
                     pageon_agent::quote::quote(option)
                 )
             }
@@ -254,6 +268,12 @@ impl ActionError {
                 Reason::OneOption => "select one option".into(),
                 Reason::OptionDisabled { .. } => {
                     "select another option, or do first what enables it".into()
+                }
+                Reason::SeveralOptions { values, .. } => {
+                    use pageon_agent::quote::{clip, quote};
+                    let values = values.iter().take(20).map(|v| quote(&clip(v, 60)));
+                    let values = values.collect::<Vec<_>>().join(", ");
+                    format!("select one by its value: {values}")
                 }
             },
             Self::NoSuchOption { available, .. } => format!("use one of: {}", available.join(", ")),

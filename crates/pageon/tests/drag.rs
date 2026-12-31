@@ -316,3 +316,51 @@ fn covering_the_destination_during_a_drag_stops_release() {
     assert_eq!(text_of(tab.document(), "log"), "pressed", "{result:?}");
     assert_eq!(result.unwrap_err().kind(), "interrupted_drag");
 }
+
+/// Cards that move with the pointer only: no column has a ref.
+const LANES: &str = r#"<main><h1>Board</h1><style>.lane{display:inline-block;width:200px;height:200px;vertical-align:top}</style>
+<section class=lane aria-label=Open><h2>Open</h2><ul><li tabindex=0 aria-label=Lamp>Lamp</li></ul></section>
+<section class=lane aria-label=Done><h2>Done</h2><ul></ul></section>
+<div class=lane id=later><h2>Later</h2></div><div class=lane><h2>Twice</h2></div><div class=lane><h2>Twice</h2></div>
+<section class=lane style="opacity:0" aria-label=Ghost></section><p id=log></p></main><script>
+let held;
+addEventListener('pointerdown', e => { log.textContent += 'press '; held = e.target.closest('li'); });
+addEventListener('pointerup', e => {
+  const lane = document.elementFromPoint(e.clientX, e.clientY)?.closest('.lane');
+  if (held && lane) { lane.append(held); log.textContent += (lane.ariaLabel || lane.id) + ';'; }
+});
+</script>"#;
+
+#[test]
+fn a_card_is_dropped_on_a_column_by_its_name() {
+    let url = "https://board.test/";
+    let rec = pageon::Recording::new(Replay::new(site(vec![html(url, LANES)])));
+    let session = Session::new(&rec);
+    let mut tab = session.open(url, LoadOptions::default()).unwrap();
+    let view = tab.observe();
+    assert!(view.contains("## region \"Done\""), "{view}");
+    let card = find(&view, "clickable", "Lamp");
+    for to in ["region \"Done\"", "\"later\"", "\"Done\""] {
+        let act: Action = format!("drag {card} {to}").parse().unwrap();
+        tab.act(act).unwrap_or_else(|e| panic!("{to}: {e}"));
+    }
+    let done = "press Done;press later;press Done;";
+    assert_eq!(text_of(tab.document(), "log"), done);
+    let err = tab
+        .act(Action::Drag(card.clone(), "Twice".into()))
+        .unwrap_err();
+    assert_eq!(err.kind(), "ambiguous_name", "{err}");
+    let ghost = tab.act(Action::Drag(card.clone(), "Ghost".into()));
+    assert!(ghost.is_err(), "{ghost:?}");
+    let err = tab.act(Action::Drag(card, "Never".into())).unwrap_err();
+    assert_eq!(err.kind(), "no_such_name", "{err}");
+    assert_eq!(text_of(tab.document(), "log"), done);
+    // A place is only for dropping.
+    let err = tab
+        .act(Action::Click("region \"Done\"".into()))
+        .unwrap_err();
+    assert_eq!(err.kind(), "no_such_name", "{err}");
+    let log = rec.log();
+    let steps: Vec<_> = log.steps.iter().map(|s| s.action.clone()).collect();
+    assert!(steps[2].ends_with("heading \"Later\""), "{steps:?}");
+}

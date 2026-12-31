@@ -428,6 +428,34 @@ impl Episode {
             .collect()
     }
 
+    /// The named places of the page that are no controls and so have no ref: roles and targets,
+    /// in document order. Something can be dropped there.
+    pub fn places(capture: &Capture, roles: &[&str]) -> Vec<(String, String, Target)> {
+        let page = Page::build(capture);
+        let text =
+            |v: &Option<capture::AxValue>| Some(v.as_ref()?.value.as_ref()?.as_str()?.to_string());
+        let mut found = Vec::new();
+        for f in &page.frames {
+            for n in f.ax.iter().filter(|n| !n.ignored) {
+                let (Some(role), Some(name), Some(id)) =
+                    (text(&n.role), text(&n.name), n.backend_dom_node_id)
+                else {
+                    continue;
+                };
+                if roles.contains(&role.as_str()) {
+                    let target = Target {
+                        document_generation: f.document_generation,
+                        backend_node_id: id,
+                        frame_id: f.frame_id.clone(),
+                        bid: None,
+                    };
+                    found.push((role, name, target));
+                }
+            }
+        }
+        found
+    }
+
     /// The complete `ax` view with this episode's refs (reconciled as [`Episode::observe`]
     /// does), without changing the version or the last view: the agent's next diff is
     /// unaffected. For other consumers of the same page, such as BrowserGym observations.

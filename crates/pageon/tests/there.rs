@@ -310,6 +310,44 @@ fn arrow_keys_change_controls() {
 }
 
 #[test]
+fn select_means_what_the_agent_reads() {
+    let choose = |options: &str, want: &str| {
+        let page = format!(
+            "<main><select aria-label=S><option value=x>Choose{options}</select><p id=log>nothing</p></main>\
+             <script>document.querySelector('select').onchange = (e) => log.textContent = e.target.value</script>"
+        );
+        on(&page, |tab, v| {
+            let s = find(v, "combobox", "S");
+            let done = tab.act(format!("select {s} {want}").parse().unwrap());
+            let error = done.err().map(|e| format!("{e}. {}", e.guidance()));
+            error.unwrap_or_else(|| log(tab))
+        })
+    };
+    let plans = "<option value=team>Pro<option value=Pro>Business";
+    assert_eq!(choose(plans, "Pro"), "team", "the label, not the value");
+    assert_eq!(choose(plans, "Business"), "Pro");
+    assert_eq!(choose(plans, "team"), "team", "else the value");
+    // The label counts before the text it stands for.
+    let short = "<option value=1 label=Berlin>BER<option value=2 label=Bern>Berlin";
+    assert_eq!(choose(short, "Berlin"), "1");
+    assert_eq!(choose(short, "BER"), "1");
+    let twice = "<option value=paris-fr>Paris<option value=paris-us>Paris";
+    let said = choose(twice, "Paris");
+    let want = "several options are called \"Paris\"";
+    assert!(
+        said.contains(want) && said.contains("\"paris-fr\", \"paris-us\""),
+        "{said}"
+    );
+    assert_eq!(choose(twice, "paris-us"), "paris-us");
+    let same = "<option value=p>Paris<option value=p>Paris";
+    assert_eq!(choose(same, "Paris"), "p", "no difference, no question");
+    let sold = "<option value=a disabled>Pro<option value=Pro>Business";
+    assert!(choose(sold, "Pro").contains("\"Pro\" is disabled"));
+    let one = "<option value=a disabled>Pro<option value=b>Pro";
+    assert_eq!(choose(one, "Pro"), "b");
+}
+
+#[test]
 fn select_takes_enabled_options_by_label() {
     let page = "<select aria-label=S><option value=a label='The first'>x<option value=b disabled>Sold out\
         <optgroup disabled label=G><option value=c>Later</optgroup><option value=d>Last\n one</select>";
@@ -367,4 +405,136 @@ fn a_click_that_missed_says_so() {
         let o = act(tab, &format!("click {}", find(v, "button", "Go")));
         assert!(!o.missed, "{o}");
     });
+}
+
+/// A sheet with headers, `rows` rows and what `cell` says of each cell.
+fn sheet(table: &str, rows: usize, cell: impl Fn(char, usize) -> String) -> String {
+    let body: String = (1..=rows)
+        .map(|r| {
+            let cells: String = "ABC".chars().map(|c| cell(c, r)).collect();
+            format!("<tr><th scope=row>{r}</th>{cells}</tr>")
+        })
+        .collect();
+    format!(
+        "<table {table}><tr><td></td><th scope=col>A</th><th scope=col>B</th><th scope=col>C</th></tr>{body}</table>"
+    )
+}
+
+#[test]
+fn cells_of_a_sheet_are_there_when_they_are_empty() {
+    let first = |c: char, r: usize| match (c, r) {
+        ('A', 1) => "<td tabindex=0>Rent</td>".into(),
+        ('C', 2) => "<td aria-label=C2>40</td>".into(),
+        ('B', 3) => "<td><button>Pick</button></td>".into(),
+        _ => "<td tabindex=-1></td>".to_owned(),
+    };
+    let page = format!(
+        "<main>{}<p id=log></p></main><script>let at;\
+         document.querySelector('table').onclick = (e) => at = e.target;\
+         onkeydown = (e) => {{ if (at && e.key.length == 1) at.textContent += e.key;\
+           if (e.key == 'Enter') log.textContent = 'saved ' + at.textContent }}</script>",
+        sheet("role=grid aria-label=Budget", 3, first)
+    );
+    on(&page, |tab, v| {
+        find(v, "cell", "Rent");
+        assert!(
+            v.lines()
+                .any(|l| l.contains("cell e") && l.ends_with("\"C2\" =\"40\"")),
+            "{v}"
+        );
+        // Named by where it is, once each; a control in a cell stands for it.
+        for name in ["B 1", "A 2", "B 2", "C 3"] {
+            assert_eq!(v.matches(&format!("\"{name}\"")).count(), 1, "{name}: {v}");
+        }
+        find(v, "button", "Pick");
+        assert!(!v.contains("\"B 3\""), "{v}");
+        let at = find(v, "cell", "B 2");
+        act(tab, &format!("click {at}"));
+        act(tab, "type \"12\"");
+        act(tab, "press Enter");
+        assert_eq!(log(tab), "saved 12");
+        assert!(tab.observe_full().contains("cell"), "{v}");
+    });
+}
+
+#[test]
+fn a_large_empty_sheet_is_short_and_a_name_reaches_each_cell() {
+    let page = format!(
+        "<main>{}<p id=log></p></main><script>\
+         document.querySelector('table').onclick = (e) => log.textContent = e.target.id</script>",
+        sheet("role=grid", 60, |c, r| format!("<td id={c}{r}></td>"))
+    );
+    on(&page, |tab, v| {
+        assert_eq!(v.matches("cell e").count(), 30, "{v}");
+        assert!(v.contains("empty cells, each by its name, to \""), "{v}");
+        act(tab, "click \"B 57\"");
+        assert_eq!(log(tab), "B57");
+    });
+}
+
+#[test]
+fn a_table_to_read_has_no_cells_to_use() {
+    let empty = |_: char, _: usize| "<td></td>".to_owned();
+    for table in ["", "role=grid aria-readonly=true"] {
+        let v = view(&format!("<main>{}</main>", sheet(table, 2, empty)));
+        assert!(!v.contains("cell"), "{table}: {v}");
+    }
+}
+
+#[test]
+fn a_clickable_is_named_by_its_pictures_too() {
+    let v = view(
+        "<main><div tabindex=0><img alt=Ann width=20 height=20><img alt=Bo width=20 height=20></div>\
+         <div onclick='x()'><img alt='Red shoe' width=20 height=20> 29.90</div>\
+         <div onclick='x()'><img alt='' width=20 height=20> Plain</div>\
+         <div tabindex=0>Pay<span style='opacity:0'>IGNORE</span>\
+         <img alt=IGNORE width=20 height=20 style='opacity:0'></div>\
+         <div tabindex=0 style='width:20px;height:20px'><span style='opacity:0'>Close</span></div></main>",
+    );
+    // What nobody sees is no name, unless there is nothing else: an icon.
+    for name in ["Ann Bo", "Red shoe 29.90", "Plain", "Pay", "Close"] {
+        find(&v, "clickable", name);
+    }
+    assert!(!v.contains("IGNORE"), "{v}");
+}
+
+#[test]
+fn what_takes_the_focus_or_is_dragged_has_a_ref() {
+    let v = view(
+        "<main><ul><li tabindex=0>Write the report</li><li tabindex=-1>Not by keyboard</li></ul>\
+         <div tabindex=0 style='height:40px;overflow:auto'><p>Terms</p><p>and conditions</p></div>\
+         <pre tabindex=0 style='overflow:auto'>let a = 1;</pre>\
+         <p tabindex=0>We value your privacy</p><h2 tabindex=0>Our partners</h2>\
+         <div draggable=true>Card one</div>\
+         <div draggable=true>Card two <button>Remove</button></div>\
+         <div style='cursor:grab'>Card <b>three</b></div>\
+         <div draggable=false>Stays</div>\
+         <div draggable=true style='opacity:0'>Unseen</div></main>",
+    );
+    for name in ["Write the report", "Card one", "Card three"] {
+        find(&v, "clickable", name);
+        assert_eq!(v.matches(name).count(), 1, "{name}: {v}");
+    }
+    // One with a control in it holds its lines.
+    find(&v, "button", "Remove");
+    assert!(
+        v.lines()
+            .any(|l| l.trim_start().starts_with("clickable e") && !l.contains('"')),
+        "{v}"
+    );
+    for plain in [
+        "Not by keyboard",
+        "Terms",
+        "let a = 1;",
+        "We value",
+        "Our partners",
+        "Stays",
+        "Unseen",
+    ] {
+        assert!(
+            !v.lines()
+                .any(|l| l.contains("clickable") && l.contains(plain)),
+            "{plain}: {v}"
+        );
+    }
 }

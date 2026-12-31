@@ -137,10 +137,9 @@ impl<E: Env> Sandbox<E> {
         if !person {
             // Plugins, guards and the recording see which element is meant.
             if action.named() {
-                let roles: Vec<_> = action.roles().iter().map(ToString::to_string).collect();
-                for r in action.refs_mut() {
+                for (r, roles) in action.refs_with_roles() {
                     let target = std::mem::take(r);
-                    let roles = roles.clone();
+                    let roles = roles.iter().map(ToString::to_string).collect();
                     *r = self.read_tab(id, crate::Read::Named { target, roles })?;
                 }
             }
