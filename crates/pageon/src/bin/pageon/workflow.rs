@@ -199,6 +199,14 @@ pub fn run(command: WorkflowCommand) -> ExitCode {
 struct Saving<'a>(&'a mut dyn Driver, Option<&'a pageon::Downloads>);
 
 impl Driver for Saving<'_> {
+    fn begin(&mut self, n: usize, step: &pageon_env::Step) -> Result<(), String> {
+        self.0.begin(n, step)
+    }
+
+    fn close(&mut self, tabs: &[usize]) {
+        self.0.close(tabs);
+    }
+
     fn open(&mut self, url: &str, options: pageon::LoadOptions) -> Result<(), String> {
         self.0.open(url, options)
     }

@@ -10,7 +10,11 @@ use crate::{Action, ActionError, Budget, Dump, LoadOptions, Sandbox, Session, Ta
 
 /// What re-runs steps: a tab in-process, a caged tab, or an MCP backend.
 pub trait Driver {
-    /// Opens a page (step 0, or an `open` later in the episode).
+    /// Step `n` runs next: goes to the tab it ran in, and names the one it may open.
+    fn begin(&mut self, n: usize, step: &Step) -> Result<(), String>;
+    /// Closes the tabs that these steps opened.
+    fn close(&mut self, tabs: &[usize]);
+    /// Opens a page: in a new tab for a step, else in place of all there is.
     fn open(&mut self, url: &str, options: LoadOptions) -> Result<(), String>;
     /// Performs an action.
     fn act(&mut self, action: Action) -> Result<crate::Outcome, ActionError>;
@@ -50,6 +54,14 @@ impl<'a> Operator<'a> {
 }
 
 impl Driver for Operator<'_> {
+    fn begin(&mut self, n: usize, step: &Step) -> Result<(), String> {
+        self.inner.begin(n, step)
+    }
+
+    fn close(&mut self, tabs: &[usize]) {
+        self.inner.close(tabs);
+    }
+
     fn open(&mut self, url: &str, recorded: LoadOptions) -> Result<(), String> {
         let options = LoadOptions {
             allow_private_network: self.options.allow_private_network,
@@ -152,6 +164,7 @@ pub fn rerun(
             expected: None,
             actual: None,
         })?;
+        driver.begin(i, step).map_err(failed)?;
         for _ in 0..step.observed {
             driver.observe().map_err(failed)?;
         }
@@ -189,6 +202,7 @@ pub fn rerun(
             return Err(d);
         }
         ran.map_err(failed)?;
+        driver.close(&step.closed);
         progress(i, step);
     }
     Ok(())
@@ -208,12 +222,70 @@ pub fn report(d: &Divergence) -> String {
     out
 }
 
+/// The tabs of a replay, each with the step that opened it. The last one is the current one.
+struct Tabs<T> {
+    list: Vec<(Option<usize>, T)>,
+    /// The step that runs; none for a workflow, which has one tab.
+    step: Option<usize>,
+}
+
+impl<T> Tabs<T> {
+    fn new() -> Self {
+        Self {
+            list: Vec::new(),
+            step: None,
+        }
+    }
+
+    fn begin(&mut self, n: usize, step: &Step) -> Result<(), String> {
+        self.step = Some(n);
+        if let Some(t) = step.tab {
+            let at = self.list.iter().position(|(born, _)| *born == Some(t));
+            let at = at.ok_or_else(|| format!("its tab, which step {t} opened, is not open"))?;
+            let tab = self.list.remove(at);
+            self.list.push(tab);
+        }
+        Ok(())
+    }
+
+    /// Adds the tab the step opened; `behind` the current one, whose page opened it.
+    fn add(&mut self, tab: T, behind: bool) {
+        let at = self.list.len().saturating_sub(usize::from(behind));
+        self.list.insert(at, (self.step, tab));
+    }
+
+    fn take(&mut self, born: usize) -> Option<T> {
+        let at = self.list.iter().position(|(n, _)| *n == Some(born))?;
+        Some(self.list.remove(at).1)
+    }
+
+    fn current(&mut self) -> Option<&mut T> {
+        self.list.last_mut().map(|(_, t)| t)
+    }
+}
+
+/// The tab each step ran in: the step that opened it.
+pub fn tabs_of(steps: &[Step]) -> Vec<usize> {
+    let mut at = 0;
+    let of = steps.iter().enumerate().map(|(i, s)| {
+        at = match input(s) {
+            Ok(Input::Open(..)) => i,
+            _ => s.tab.unwrap_or(at),
+        };
+        let ran = at;
+        // The agent goes on in the file it reads.
+        if matches!(input(s), Ok(Input::Act(a)) if a.reads_download()) {
+            at = i;
+        }
+        ran
+    });
+    of.collect()
+}
+
 /// Runs steps in this process.
 pub struct InProcess<'s, E: Env> {
     session: &'s Session<E>,
-    tab: Option<Tab<'s, E>>,
-    /// The windows its page opened. No step acts on them, but they talk to the page.
-    windows: Vec<Tab<'s, E>>,
+    tabs: Tabs<Tab<'s, E>>,
 }
 
 impl<'s, E: Env> InProcess<'s, E> {
@@ -221,45 +293,55 @@ impl<'s, E: Env> InProcess<'s, E> {
     pub fn new(session: &'s Session<E>) -> Self {
         Self {
             session,
-            tab: None,
-            windows: Vec::new(),
+            tabs: Tabs::new(),
         }
     }
 
-    /// The tab, once a step opened one.
+    /// The tab of the last step, once a step opened one.
     pub fn tab(&mut self) -> Option<&mut Tab<'s, E>> {
-        self.tab.as_mut()
+        self.tabs.current()
+    }
+
+    fn page(&mut self) -> Result<&mut Tab<'s, E>, String> {
+        self.tab().ok_or_else(|| "no page is open".into())
     }
 }
 
 impl<E: Env> Driver for InProcess<'_, E> {
+    fn begin(&mut self, n: usize, step: &Step) -> Result<(), String> {
+        self.tabs.begin(n, step)
+    }
+
+    fn close(&mut self, tabs: &[usize]) {
+        for t in tabs {
+            if let Some(tab) = self.tabs.take(*t) {
+                tab.close();
+            }
+        }
+    }
+
     fn open(&mut self, url: &str, options: LoadOptions) -> Result<(), String> {
-        self.tab = None;
-        self.windows.clear();
-        self.tab = Some(self.session.open(url, options).map_err(|e| e.to_string())?);
+        if self.tabs.step.is_none() {
+            self.tabs.list.clear();
+        }
+        let tab = self.session.open(url, options).map_err(|e| e.to_string())?;
+        self.tabs.add(tab, false);
         Ok(())
     }
 
     fn act(&mut self, action: Action) -> Result<crate::Outcome, ActionError> {
-        let t = self
-            .tab
-            .as_mut()
-            .ok_or_else(|| ActionError::Unsupported("no page is open".into()))?;
         let reads = action.reads_download();
+        let t = self.page().map_err(ActionError::Unsupported)?;
         let o = t.act(action)?;
-        if let Some(Ok(crate::Popup::Tab(mut w))) = t.popup() {
+        if let Some(Ok(crate::Popup::Tab(w))) = t.popup() {
             // The agent goes on in the file it reads.
-            if reads {
-                std::mem::swap(t, &mut *w);
-            }
-            self.windows.push(*w);
+            self.tabs.add(*w, !reads);
         }
         Ok(o)
     }
 
     fn observe(&mut self) -> Result<String, String> {
-        let t = self.tab.as_mut().ok_or("no page is open")?;
-        Ok(t.observe())
+        Ok(self.page()?.observe())
     }
 
     fn divergence(&self) -> Option<Divergence> {
@@ -267,7 +349,7 @@ impl<E: Env> Driver for InProcess<'_, E> {
     }
 
     fn view(&mut self, kind: Dump) -> Result<String, String> {
-        let t = self.tab.as_mut().ok_or("no page is open")?;
+        let t = self.page()?;
         Ok(match kind {
             Dump::Ax => t.observe_full(),
             k => t.view(k, Budget::o200k(100_000)),
@@ -275,8 +357,8 @@ impl<E: Env> Driver for InProcess<'_, E> {
     }
 
     fn screenshot(&mut self) -> Result<(Vec<u8>, u32, u32), String> {
-        let t = self.tab.as_mut().ok_or("no page is open")?;
-        let i = t.screenshot(&frame_options()).map_err(|e| e.to_string())?;
+        let i = self.page()?.screenshot(&frame_options());
+        let i = i.map_err(|e| e.to_string())?;
         Ok((i.bytes, i.width, i.height))
     }
 }
@@ -284,8 +366,7 @@ impl<E: Env> Driver for InProcess<'_, E> {
 /// Runs steps in a caged content process.
 pub struct Caged<'a, E: Env> {
     sandbox: &'a mut Sandbox<E>,
-    tab: Option<u32>,
-    windows: Vec<u32>,
+    tabs: Tabs<u32>,
 }
 
 impl<'a, E: Env> Caged<'a, E> {
@@ -293,36 +374,47 @@ impl<'a, E: Env> Caged<'a, E> {
     pub fn new(sandbox: &'a mut Sandbox<E>) -> Self {
         Self {
             sandbox,
-            tab: None,
-            windows: Vec::new(),
+            tabs: Tabs::new(),
         }
+    }
+
+    fn page(&mut self) -> Result<u32, String> {
+        let tab = self.tabs.current().copied();
+        tab.ok_or_else(|| "no page is open".into())
     }
 }
 
 impl<E: Env> Driver for Caged<'_, E> {
-    fn open(&mut self, url: &str, options: LoadOptions) -> Result<(), String> {
-        for t in self.tab.take().into_iter().chain(self.windows.drain(..)) {
-            self.sandbox.close_tab(t);
+    fn begin(&mut self, n: usize, step: &Step) -> Result<(), String> {
+        self.tabs.begin(n, step)
+    }
+
+    fn close(&mut self, tabs: &[usize]) {
+        for t in tabs {
+            if let Some(id) = self.tabs.take(*t) {
+                self.sandbox.close_tab(id);
+            }
         }
-        let (id, _) = self
-            .sandbox
-            .open_tab(url, options)
-            .map_err(|e| e.to_string())?;
-        self.tab = Some(id);
+    }
+
+    fn open(&mut self, url: &str, options: LoadOptions) -> Result<(), String> {
+        if self.tabs.step.is_none() {
+            for (_, id) in self.tabs.list.drain(..) {
+                self.sandbox.close_tab(id);
+            }
+        }
+        let opened = self.sandbox.open_tab(url, options);
+        let (id, _) = opened.map_err(|e| e.to_string())?;
+        self.tabs.add(id, false);
         Ok(())
     }
 
     fn act(&mut self, action: Action) -> Result<crate::Outcome, ActionError> {
-        let t = self
-            .tab
-            .ok_or_else(|| ActionError::Unsupported("no page is open".into()))?;
+        let t = self.page().map_err(ActionError::Unsupported)?;
         let reads = action.reads_download();
         let o = self.sandbox.act_tab(t, action)?;
         if let Some(Ok(PopupLoaded::Tab(id, _))) = self.sandbox.popup_tab(t, 2) {
-            if reads {
-                self.tab = Some(id);
-            }
-            self.windows.push(if reads { t } else { id });
+            self.tabs.add(id, !reads);
         }
         Ok(o)
     }
@@ -332,14 +424,13 @@ impl<E: Env> Driver for Caged<'_, E> {
     }
 
     fn observe(&mut self) -> Result<String, String> {
-        let t = self.tab.ok_or("no page is open")?;
-        self.sandbox
-            .observe_tab(t, false)
-            .map_err(|e| e.to_string())
+        let t = self.page()?;
+        let view = self.sandbox.observe_tab(t, false);
+        view.map_err(|e| e.to_string())
     }
 
     fn view(&mut self, kind: Dump) -> Result<String, String> {
-        let t = self.tab.ok_or("no page is open")?;
+        let t = self.page()?;
         match kind {
             Dump::Ax => self.sandbox.observe_tab(t, true),
             k => self.sandbox.view_tab(t, k, Budget::o200k(100_000)),
@@ -348,11 +439,9 @@ impl<E: Env> Driver for Caged<'_, E> {
     }
 
     fn screenshot(&mut self) -> Result<(Vec<u8>, u32, u32), String> {
-        let t = self.tab.ok_or("no page is open")?;
-        let i = self
-            .sandbox
-            .screenshot_tab(t, &frame_options())
-            .map_err(|e| e.to_string())?;
+        let t = self.page()?;
+        let i = self.sandbox.screenshot_tab(t, &frame_options());
+        let i = i.map_err(|e| e.to_string())?;
         Ok((i.bytes, i.width, i.height))
     }
 }

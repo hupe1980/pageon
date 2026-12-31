@@ -48,8 +48,10 @@ impl<E: Env> Sandbox<E> {
                 options,
             })
             .map_err(|e| LoadError::Sandbox(e.to_string()))?;
+        self.last_step = self.serving.recorded.take();
         if let Ok((id, _)) = &r {
             self.tabs.insert(*id, grant);
+            self.born.extend(self.last_step.map(|n| (*id, n)));
         }
         if let Ok((id, opened)) = &mut r {
             opened.notes = self.notes(*id);
@@ -86,6 +88,7 @@ impl<E: Env> Sandbox<E> {
         }
         if let Some(Ok(crate::protocol::PopupLoaded::Tab(new, opened))) = &mut r {
             self.tabs.insert(*new, grant);
+            self.born.extend(self.last_step.map(|n| (*new, n)));
             opened.notes = self.notes(*new);
         }
         r
@@ -159,6 +162,7 @@ impl<E: Env> Sandbox<E> {
             action,
             person,
         });
+        self.last_step = self.serving.recorded.take();
         let mut result = r.map_err(|e| ActionError::Engine(e.to_string()))?;
         if let Ok(done) = &mut result {
             let hooks = self.env.hooks();
@@ -269,7 +273,17 @@ impl<E: Env> Sandbox<E> {
 
     /// Closes tab `id`.
     pub fn close_tab(&mut self, id: u32) {
+        self.unname(id, true);
         self.end_tab(id, false);
+    }
+
+    /// Tells the recording that tab `id` goes.
+    pub(super) fn unname(&mut self, id: u32, now: bool) {
+        if let Some(n) = self.born.remove(&id)
+            && let Some(rec) = self.env.recorder()
+        {
+            rec.closed(n, now);
+        }
     }
 
     pub(super) fn end_tab(&mut self, id: u32, exit: bool) {

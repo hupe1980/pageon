@@ -112,6 +112,7 @@ impl<E: Env> RemoteTab<'_, E> {
 
 impl<E: Env> Drop for RemoteTab<'_, E> {
     fn drop(&mut self) {
+        self.sandbox.unname(self.id, false);
         self.sandbox.close_tab(self.id);
     }
 }

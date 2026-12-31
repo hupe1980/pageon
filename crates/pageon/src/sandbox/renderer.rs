@@ -349,6 +349,7 @@ pub(crate) struct Aside {
     pub(super) input: ChildStdin,
     pub(super) output: Messages,
     pub(super) tabs: std::collections::HashMap<u32, Grant>,
+    pub(super) born: std::collections::HashMap<u32, usize>,
     pub(super) receipts: crate::receipt::History,
     pub(super) jar: BrokerJar,
 }

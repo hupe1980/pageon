@@ -6,8 +6,12 @@ use super::*;
 pub(super) trait TabSet {
     fn current_id(&self) -> Option<u32>;
     fn count(&self) -> usize;
-    /// The session has used more than one tab. A popup nobody went to does not count.
-    fn several(&self) -> bool;
+    /// The open tabs, the current one last.
+    fn handles(&self) -> Vec<u32>;
+    /// The open tab that step `n` opened, while a reset runs the steps again.
+    fn opened_by(&self, n: usize) -> Option<u32>;
+    /// The handle that the tab which opens next gets.
+    fn upcoming(&self) -> u32;
 }
 
 /// The session's tabs: handles `t1`, `t2`, … in opening order, never reused; the most
@@ -15,11 +19,12 @@ pub(super) trait TabSet {
 pub(super) struct Tabs<T> {
     pub(super) list: Vec<(u32, T)>,
     pub(super) next: u32,
-    pub(super) several: bool,
     /// The tab whose page opened a tab.
     pub(super) openers: std::collections::HashMap<u32, u32>,
-    /// The handle of the tab a reset rebuilds (the next tab opened gets it back).
-    pub(super) rebuilt: Option<u32>,
+    /// The handle of the tab that each step opened. A reset gives it back.
+    pub(super) born: std::collections::BTreeMap<usize, u32>,
+    /// The step that a reset runs again.
+    pub(super) again: Option<usize>,
 }
 
 impl<T> Tabs<T> {
@@ -27,9 +32,9 @@ impl<T> Tabs<T> {
         Self {
             list: Vec::new(),
             next: 0,
-            several: false,
             openers: Default::default(),
-            rebuilt: None,
+            born: Default::default(),
+            again: None,
         }
     }
 
@@ -45,27 +50,31 @@ impl<T> Tabs<T> {
         self.list.pop()
     }
 
-    /// Adds a tab as the current one, under `handle` or the next new handle.
-    pub(super) fn put(&mut self, handle: Option<u32>, t: T) {
-        let h = handle.or(self.rebuilt.take()).unwrap_or_else(|| {
-            self.next += 1;
-            self.next
-        });
-        if !self.list.is_empty() {
-            self.several = true;
+    /// Names the tab that step `n` opened: `handle`, or the next.
+    fn name(&mut self, n: Option<usize>, handle: Option<u32>) -> u32 {
+        let h = handle.unwrap_or_else(|| self.upcoming());
+        self.next = self.next.max(h);
+        if self.again.is_none() {
+            self.born.extend(n.map(|n| (n, h)));
         }
+        h
+    }
+
+    /// Adds the tab that step `n` opened as the current one, under `handle` or the next new handle.
+    pub(super) fn put(&mut self, n: Option<usize>, handle: Option<u32>, t: T) {
+        let h = self.name(n, handle);
         self.list.push((h, t));
     }
 
     /// Adds the tab of a popup behind the current one, whose page opened it.
-    pub(super) fn put_behind(&mut self, t: T) -> u32 {
-        self.next += 1;
+    pub(super) fn put_behind(&mut self, n: Option<usize>, t: T) -> u32 {
+        let h = self.name(n, None);
         if let Some(opener) = self.current_id() {
-            self.openers.insert(self.next, opener);
+            self.openers.insert(h, opener);
         }
         let at = self.list.len().saturating_sub(1);
-        self.list.insert(at, (self.next, t));
-        self.next
+        self.list.insert(at, (h, t));
+        h
     }
 
     /// Takes the current tab, whose page closed it; the tab that opened it becomes current.
@@ -108,7 +117,6 @@ impl<T> Tabs<T> {
         let Some(i) = self.list.iter().position(|(x, _)| *x == h) else {
             return false;
         };
-        self.several |= i + 1 < self.list.len();
         let t = self.list.remove(i);
         self.list.push(t);
         true
@@ -125,11 +133,11 @@ impl<T> Tabs<T> {
         v
     }
 
-    /// Takes every tab out for a reset, which rebuilds the current one under its handle.
+    /// Takes every tab out for a reset, which gives those it opens again their handles.
     pub(super) fn set_aside(&mut self) -> Self {
         let empty = Self {
             next: self.next,
-            rebuilt: self.list.last().map(|(h, _)| *h),
+            born: self.born.clone(),
             ..Self::new()
         };
         std::mem::replace(self, empty)
@@ -145,8 +153,21 @@ impl<T> TabSet for Tabs<T> {
         self.list.len()
     }
 
-    fn several(&self) -> bool {
-        self.several
+    fn handles(&self) -> Vec<u32> {
+        self.list.iter().map(|(h, _)| *h).collect()
+    }
+
+    fn opened_by(&self, n: usize) -> Option<u32> {
+        let h = self.born.get(&n)?;
+        // A later step may have put another page in its place.
+        let until = self.again.unwrap_or(usize::MAX).max(n);
+        let replaced = self.born.range(n..=until).skip(1).any(|(_, x)| x == h);
+        (!replaced && self.list.iter().any(|(x, _)| x == h)).then_some(*h)
+    }
+
+    fn upcoming(&self) -> u32 {
+        let again = self.again.and_then(|n| self.born.get(&n));
+        again.copied().unwrap_or(self.next + 1)
     }
 }
 
@@ -379,13 +400,4 @@ pub(super) fn tab_fields(b: &mut dyn Backend) -> Value {
         .iter()
         .map(|(h, url, title)| json!({"id": format!("t{h}"), "title": title, "url": pageon_env::redact_params(url), "current": Some(*h) == current}))
         .collect()
-}
-
-/// Why reset and workflows refuse once several tabs were open.
-pub(super) fn several_tabs() -> Value {
-    tool_error(
-        "several_tabs",
-        "this session has had several tabs open, and its steps rebuild one tab".into(),
-        "start a fresh session for exact resets and workflows. Lookahead still works on the current tab".into(),
-    )
 }

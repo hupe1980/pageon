@@ -298,8 +298,10 @@ impl Env for BrokerEnv {
 
 /// The broker keeps the recording; the content process only reports steps to it.
 impl pageon_env::Recorder for BrokerEnv {
-    fn step(&self, step: pageon_env::Step) {
+    fn step(&self, step: pageon_env::Step) -> Option<usize> {
         let _ = self.ask(EnvCall::Step(Box::new(step)));
+        // The broker numbers the steps, and names their tabs.
+        None
     }
 
     fn steps(&self) -> Vec<pageon_env::Step> {

@@ -349,6 +349,8 @@ fn steps_come_from_the_served_command() {
         EnvCall::Step(Box::new(pageon_env::Step {
             action: "click e666 (forged)".into(),
             hash: "0123456789abcdef".into(),
+            tab: Some(9),
+            closed: vec![9],
             ..pageon_env::Step::default()
         }))
     };
@@ -393,6 +395,18 @@ fn steps_come_from_the_served_command() {
         steps[0].hash, "0123456789abcdef",
         "what it observed is kept"
     );
+    // SR-001 (221): the tab is the one that the broker asked.
+    let mut serving = Serving::of(&act(1, "press Enter", false), &tabs);
+    serving.tab = Some(0);
+    let _ = answer(
+        &env,
+        &mut serving,
+        &mut BrokerJar::default(),
+        false,
+        forged(),
+    );
+    let step = env.log().steps.pop().unwrap();
+    assert_eq!((step.tab, step.closed), (Some(0), vec![]));
 }
 
 /// An environment answering every request with cookies, keeping the requests.

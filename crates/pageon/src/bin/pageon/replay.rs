@@ -79,8 +79,13 @@ fn costs(file: &std::path::Path) -> ExitCode {
     };
     let mut out = String::from("step  tokens  wall ms  page ms  action\n");
     let (mut tokens, mut wall, mut page) = (Vec::new(), Vec::new(), Vec::new());
+    let tabs = pageon::replay::tabs_of(&log.steps);
+    let several = tabs.iter().any(|t| *t != tabs[0]);
     for (i, st) in log.steps.iter().enumerate() {
-        let action = pageon_agent::quote::clip(&st.action, 70);
+        let mut action = pageon_agent::quote::clip(&st.action, 70);
+        if several {
+            action.push_str(&format!("  (tab of step {})", tabs[i]));
+        }
         match st.cost {
             Some(c) => {
                 out.push_str(&format!(

@@ -62,6 +62,9 @@ that shows answers as they come looks the same. A request the policy refused is 
 | 2 | Invalid input or unsupported recording | Check the file, version and step range |
 | 5 | The replay diverged | Inspect the first reported step and field |
 
+Each step runs again in the tab it ran in: a window, a file or a tab of the agent. Tabs that were
+closed close at the same point.
+
 The report names the request: `GET https://shop.example/api is not in the recording`, or `…: the
 request body is not the recorded one`. Query strings are left out. A page mismatch shows a diff
 of the agent view.

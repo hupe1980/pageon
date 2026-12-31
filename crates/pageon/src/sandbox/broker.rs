@@ -51,6 +51,10 @@ pub(super) struct Serving {
     pub(super) passkeys: bool,
     /// Preconnect hints passed on for this command.
     pub(super) preconnects: usize,
+    /// The step that opened the tab this command acts in.
+    pub(super) tab: Option<usize>,
+    /// The number of the step it recorded.
+    pub(super) recorded: Option<usize>,
 }
 
 /// Most preconnect hints one command passes on: a renderer cannot make the broker open
@@ -130,20 +134,17 @@ impl Serving {
                         serde_json::to_value(action).unwrap_or_default(),
                     )
                 }),
-                preconnects: 0,
+                ..Self::default()
             },
             Op::Lookahead { tab: t, actions } => Self {
                 grant: tab(t),
                 secrets: actions.iter().filter_map(typed_secret).collect(),
                 files: actions.iter().flat_map(uploaded).collect(),
-                step: None,
-                passkeys: false,
-                preconnects: 0,
+                ..Self::default()
             },
             Op::Cdp { message, options } | Op::Bidi { message, options } => Self {
                 grant: Grant::of(options),
                 passkeys: true,
-                preconnects: 0,
                 // `DOM.setFileInputFiles` / `input.setFiles`: staged paths or names.
                 files: serde_json::from_str::<serde_json::Value>(message)
                     .ok()
@@ -167,7 +168,7 @@ impl Serving {
                     .and_then(|a| typed_secret(&a))
                     .into_iter()
                     .collect(),
-                step: None,
+                ..Self::default()
             },
             Op::Observe { tab: t, .. }
             | Op::Popup { tab: t, .. }
@@ -383,9 +384,12 @@ pub(super) fn answer<E: Env>(
             if let Some((action, input)) = serving.step.take()
                 && let Some(r) = env.recorder()
             {
+                let opens = input.get("open").is_some();
                 step.action = action;
                 step.input = input;
-                r.step(*step);
+                step.tab = (!opens).then(|| serving.tab.unwrap_or(r.len()));
+                step.closed.clear();
+                serving.recorded = r.step(*step);
             }
             EnvReply::Flag(true)
         }

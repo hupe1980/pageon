@@ -101,6 +101,10 @@ pub struct Tab<'s, E: Env> {
     pub(crate) images: Option<Rc<pageon_layout::Images>>,
     /// Report steps to a recording; off for protocol tabs (CDP).
     pub(crate) record_steps: bool,
+    /// The recorded step that opened this tab, which names it.
+    born: Option<usize>,
+    /// The last recorded step here: a window that opens now is its.
+    last_step: Option<usize>,
     /// Observations since the last step (they assign refs; a re-run repeats them).
     observed: u32,
     /// The page tools the agent last saw, to print them only when they change.
@@ -243,6 +247,7 @@ pub(crate) fn refresh(doc: &mut Document) {
 
 impl<E: Env> Drop for Tab<'_, E> {
     fn drop(&mut self) {
+        self.unname(false);
         self.close_streams();
         let origin = crate::frames::origin_of(&self.doc.final_url);
         let code = &mut self.session.net().borrow_mut().code;
@@ -272,6 +277,21 @@ impl<'s, E: Env> Tab<'s, E> {
     /// Closes the tab: its page may save what it has.
     pub fn close(self) {
         self.is_left();
+        self.let_go();
+    }
+
+    /// Drops the tab now: another page takes its place.
+    pub(crate) fn let_go(mut self) {
+        self.unname(true);
+    }
+
+    /// Tells the recording that this tab goes.
+    fn unname(&mut self, now: bool) {
+        if let Some(n) = self.born.take()
+            && let Some(rec) = self.session.env().recorder()
+        {
+            rec.closed(n, now);
+        }
     }
 
     fn is_left(&self) {
@@ -404,6 +424,8 @@ impl<'s, E: Env> Tab<'s, E> {
             images: None,
             tools_seen: None,
             record_steps: false,
+            born: None,
+            last_step: None,
             observed: 0,
             pressed_frame: None,
             console_seen: (0, 0),
@@ -482,6 +504,7 @@ impl<'s, E: Env> Tab<'s, E> {
         match &mut r {
             Ok(Popup::Tab(t)) => {
                 t.record_steps = self.record_steps;
+                t.born = self.last_step.filter(|n| Some(*n) != self.born);
                 let hooks = self.session.env().hooks();
                 t.opened.notes = crate::taking_part::notes(hooks.as_ref(), &mut **t);
                 if file.is_some() {
@@ -736,9 +759,14 @@ impl<'s, E: Env> Tab<'s, E> {
             return;
         };
         let (hash, view, parts) = self.state();
-        rec.step(pageon_env::Step {
+        let opens = input.get("open").is_some();
+        // A tab that no step opened (a person did) has a name that no step can go to.
+        let tab = (!opens).then(|| self.born.unwrap_or(rec.len()));
+        self.last_step = rec.step(pageon_env::Step {
             action: self.redact(action),
             input,
+            tab,
+            closed: Vec::new(),
             at: pageon_env::Cursor::default(),
             observed,
             hash,
@@ -751,6 +779,9 @@ impl<'s, E: Env> Tab<'s, E> {
             stops: pageon_env::turns::stops(),
             window_stops: Vec::new(),
         });
+        if opens {
+            self.born = self.last_step;
+        }
     }
 
     /// Replaces every secret value typed in this session by its handle, and the value of

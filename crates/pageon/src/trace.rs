@@ -69,6 +69,14 @@ impl<'a> Tracer<'a> {
 }
 
 impl Driver for Tracer<'_> {
+    fn begin(&mut self, n: usize, step: &pageon_env::Step) -> Result<(), String> {
+        self.inner.begin(n, step)
+    }
+
+    fn close(&mut self, tabs: &[usize]) {
+        self.inner.close(tabs);
+    }
+
     fn open(&mut self, url: &str, options: LoadOptions) -> Result<(), String> {
         let r = self.inner.open(url, options);
         self.capture(Entry {

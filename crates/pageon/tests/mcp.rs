@@ -1910,6 +1910,7 @@ fn tabs_site() -> std::path::PathBuf {
         html("https://a.test/r", "<title>Result</title><p>detail</p>"),
         html("https://a.test/r", "<title>Result</title><p>detail</p>"),
         html("https://a.test/r", "<title>Result</title><p>detail</p>"),
+        html("https://a.test/r", "<title>Result</title><p>detail</p>"),
         html("https://a.test/replacement", "<title>Replacement</title>"),
     ];
     for n in 1..=6 {
@@ -1961,8 +1962,7 @@ fn tabs_keep_their_pages() {
             "the request is in the popup's own tab: {}",
             text(&req)
         );
-        // Nobody went there: the tab can still be rebuilt, with its window (a new handle), and
-        // without it when the click is undone.
+        // The window comes back under its handle, and goes when the click is undone.
         for (step, open) in [(json!({"step": 2}), 2), (json!({}), 1)] {
             let r = s.call("browser_reset", step);
             assert!(r.get("isError").is_none(), "{r}");
@@ -1977,16 +1977,16 @@ fn tabs_keep_their_pages() {
         assert!(
             t.lines()
                 .last()
-                .is_some_and(|l| l.starts_with("step ") && l.ends_with(" · tab t4")),
+                .is_some_and(|l| l.starts_with("step ") && l.ends_with(" · tab t3")),
             "{t}"
         );
-        assert_eq!(r["structuredContent"]["tab"], "t4");
+        assert_eq!(r["structuredContent"]["tab"], "t3");
         let r = s.call("browser_observe", json!({}));
-        assert!(text(&r).ends_with("\ntab t4"), "{}", text(&r));
+        assert!(text(&r).ends_with("\ntab t3"), "{}", text(&r));
         let l = tabs(&mut s, json!({"action": "list"}));
         let t = text(&l);
         assert!(t.contains("t1 \"Search\" https://a.test/\n"), "{t}");
-        assert!(t.contains("t4 \"Mail\" https://b.test/ (current)"), "{t}");
+        assert!(t.contains("t3 \"Mail\" https://b.test/ (current)"), "{t}");
         // Back to the first: its input and refs are intact.
         let r = tabs(&mut s, json!({"action": "select", "tab": "t1"}));
         assert_eq!(r["structuredContent"]["tab"], "t1", "{r}");
@@ -1994,24 +1994,30 @@ fn tabs_keep_their_pages() {
         assert!(full.contains("hello"), "{full}");
         let r = s.call("browser_click", json!({"ref": link}));
         assert!(text(&r).starts_with("ok click"), "{}", text(&r));
-        // Reset and workflows rebuild one tab: refused.
-        for tool in ["browser_reset", "browser_workflow_save"] {
-            let r = s.call(tool, json!({}));
-            assert_eq!(
-                r["structuredContent"]["error"]["kind"], "several_tabs",
-                "{tool}: {r}"
-            );
-        }
+        // A workflow has one tab. A reset has them all, and goes to the one of its step.
+        let r = s.call("browser_workflow_save", json!({}));
+        assert!(text(&r).contains("ran in another tab"), "{r}");
+        let r = s.call("browser_reset", json!({}));
+        assert!(r.get("isError").is_none(), "{r}");
+        assert_eq!(r["structuredContent"]["tab"], "t3", "{r}");
+        assert!(text(&r).contains("code 1234"), "{r}");
+        let l = text(&tabs(&mut s, json!({"action": "list"})));
+        assert!(l.contains("t1 ") && !l.contains("t4 "), "{l}");
+        tabs(&mut s, json!({"action": "select", "tab": "t1"}));
+        let full = text(&s.call("browser_observe", json!({"full": true})));
+        assert!(full.contains("hello"), "{full}");
+        let r = s.call("browser_click", json!({"ref": link}));
+        assert!(text(&r).contains("popup opened as tab t5"), "{r}");
         // Close; handles are never reused; unknown handles name the open ones.
-        let r = tabs(&mut s, json!({"action": "close", "tab": "t4"}));
+        let r = tabs(&mut s, json!({"action": "close", "tab": "t3"}));
         assert!(
-            text(&r).starts_with("closed t4\nt1 \"Search\""),
+            text(&r).starts_with("closed t3\nt1 \"Search\""),
             "{}",
             text(&r)
         );
         let r = tabs(&mut s, json!({"action": "new", "url": "https://a.test/r"}));
         assert_eq!(r["structuredContent"]["tab"], "t6", "{r}");
-        let r = tabs(&mut s, json!({"action": "select", "tab": "t4"}));
+        let r = tabs(&mut s, json!({"action": "select", "tab": "t3"}));
         assert_eq!(r["structuredContent"]["error"]["kind"], "unknown_tab");
         assert!(text(&r).contains("open tabs: t1, t5, t6"), "{}", text(&r));
         // At most 8.

@@ -410,8 +410,6 @@ pub(super) fn call_tool(
             return Ok(takeover_done(surface, b, r, secs, had, waiting.is_some()));
         }
         "browser_tabs" => return tabs_tool(surface, b, &args),
-        "browser_reset" if b.tabs().several() => return Ok(several_tabs()),
-        "browser_workflow_save" if b.tabs().several() => return Ok(several_tabs()),
         "browser_reset" => {
             return Ok(reset(surface, b, args.get("step").and_then(Value::as_u64)));
         }

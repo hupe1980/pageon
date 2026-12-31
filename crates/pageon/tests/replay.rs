@@ -706,3 +706,113 @@ addEventListener('pointerup', e => document.elementFromPoint(e.clientX, e.client
         assert_eq!(n, 2);
     }
 }
+
+const OPENER: &str = "<button onclick=\"w = window.open('/w')\">Open</button>
+  <button onclick=\"out.textContent += w.closed\">Look</button><a href=/data.csv>Data</a><p id=out></p>
+  <script>onmessage = e => out.textContent += e.data</script>";
+const WINDOW: &str =
+    "<button onclick=\"opener.postMessage('hi ', '*')\">Tell</button><p>Window</p>";
+
+fn windows_site() -> Log {
+    let mut csv = html("https://a.test/data.csv", "name,price\nLamp,12\n");
+    csv.headers = vec![
+        ("content-type".into(), "text/csv".into()),
+        ("content-disposition".into(), "attachment".into()),
+    ];
+    site(vec![
+        html("https://a.test/", OPENER),
+        html("https://a.test/w", WINDOW),
+        html("https://a.test/", OPENER),
+        csv,
+    ])
+}
+
+fn popup<'s, E: pageon_env::Env>(t: &mut pageon::Tab<'s, E>) -> pageon::Tab<'s, E> {
+    match t.popup() {
+        Some(Ok(pageon::Popup::Tab(w))) => *w,
+        other => panic!("no tab: {}", other.is_some()),
+    }
+}
+
+/// Every step runs again in its tab: a window, a tab of the agent, a file, and one that closes.
+#[test]
+fn steps_of_several_tabs_replay_in_their_tabs() {
+    let rec = Recording::new(Replay::new(windows_site()));
+    let session = Session::new(&rec);
+    let options = LoadOptions::default;
+    let click = |t: &mut pageon::Tab<'_, _>, role: &str, name: &str| {
+        let r = find(&t.observe_full(), role, name);
+        t.act(Action::Click(r)).unwrap_or_else(|e| panic!("{e}"));
+    };
+    let mut a = session.open("https://a.test/", options()).unwrap();
+    click(&mut a, "button", "Open");
+    let mut w = popup(&mut a);
+    click(&mut w, "button", "Tell");
+    click(&mut a, "button", "Look");
+    let mut b = session.open("https://a.test/", options()).unwrap();
+    click(&mut w, "button", "Tell");
+    click(&mut b, "link", "Data");
+    b.act(Action::Goto("download:1".into())).unwrap();
+    let mut file = popup(&mut b);
+    assert!(file.observe_full().contains("Lamp"));
+    file.act(Action::Press("Tab".into())).unwrap();
+    file.close();
+    w.close();
+    click(&mut a, "button", "Look");
+    assert_eq!(text_of(a.document(), "out"), "hi falsehi true");
+    let log = rec.log();
+    let tabs: Vec<_> = log.steps.iter().map(|s| s.tab).collect();
+    let n = Some;
+    assert_eq!(
+        tabs,
+        [None, n(0), n(1), n(0), None, n(1), n(4), n(4), n(7), n(0)]
+    );
+    assert_eq!(log.steps[8].closed, [7, 1]);
+    assert_eq!(
+        pageon::replay::tabs_of(&log.steps),
+        [0, 0, 1, 0, 4, 1, 4, 4, 7, 0]
+    );
+    for caged in [false, true] {
+        let n =
+            replay(&log, caged).unwrap_or_else(|d| panic!("caged={caged}: {d}\n{:?}", d.diff()));
+        assert_eq!(n, log.steps.len());
+    }
+}
+
+/// A tab that is only let go of is closed for the step after it.
+#[test]
+fn a_dropped_tab_is_closed_in_the_replay() {
+    let rec = Recording::new(Replay::new(windows_site()));
+    let session = Session::new(&rec);
+    let mut a = session
+        .open("https://a.test/", LoadOptions::default())
+        .unwrap();
+    let obs = a.observe_full();
+    a.act(Action::Click(find(&obs, "button", "Open"))).unwrap();
+    drop(a.popup());
+    a.act(Action::Click(find(&obs, "button", "Look"))).unwrap();
+    drop(a);
+    let log = rec.log();
+    assert_eq!(log.steps[1].closed, [1]);
+    assert!(log.steps[2].closed.is_empty(), "the end closes nothing");
+    for caged in [false, true] {
+        replay(&log, caged).unwrap_or_else(|d| panic!("caged={caged}: {d}\n{:?}", d.diff()));
+    }
+}
+
+/// SR-002 (221): a step whose tab is not there runs nowhere.
+#[test]
+fn a_step_without_its_tab_is_a_divergence() {
+    let mut log = record(
+        windows_site(),
+        "https://a.test/",
+        LoadOptions::default(),
+        |o, i| (i == 0).then(|| format!("click {}", find(o, "button", "Open"))),
+    );
+    log.steps[1].tab = Some(7);
+    for caged in [false, true] {
+        let d = replay(&log, caged).unwrap_err();
+        assert_eq!((d.step, d.kind), (1, Kind::Action), "{d}");
+        assert!(d.detail.contains("which step 7 opened, is not open"), "{d}");
+    }
+}

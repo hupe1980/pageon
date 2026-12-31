@@ -42,6 +42,8 @@ All notable changes to this project are documented here. The format follows
 
 ### Changed
 
+- `browser_reset`, approvals and replays work with several tabs. Each step of a recording says in which tab it ran, and a reset gives tabs their handles back.
+- Rust: `replay::Driver` has `begin` and `close`.
 - A beacon that is not sent (`navigator.sendBeacon`) no longer stops the steps of a call, asks a person or marks the page as incomplete. The outcome counts it.
 - A click that only moves the focus says `no effect but the focus`.
 - Hints about dates give the format and an example. Hints about options say that a running session keeps its own.

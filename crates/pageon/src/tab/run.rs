@@ -115,6 +115,7 @@ impl<'s, E: Env> Tab<'s, E> {
         let changed_before = changes(&engines);
         let focus = self.focus();
         self.push_clipboard();
+        self.last_step = None;
         let mut result = self.run(&action, &mut out);
         if result.is_ok() {
             self.converse();

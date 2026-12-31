@@ -105,7 +105,7 @@ pub(super) fn stepped(b: &dyn Backend, mut result: Value) -> Value {
     result
 }
 
-/// `browser_reset`: rebuilds the tab as it was at a step, from the session's own recording.
+/// `browser_reset`: rebuilds the tabs as they were at a step, from the session's own recording.
 pub(super) fn reset(surface: Surface, b: &mut dyn Backend, step: Option<u64>) -> Value {
     let Some(rec) = b.recorder() else {
         return tool_error(
@@ -152,6 +152,7 @@ pub(super) fn reset(surface: Surface, b: &mut dyn Backend, step: Option<u64>) ->
         }
         _ => crate::replay::rerun(&mut Steps(b), &steps, k, &mut |_, _| {}),
     };
+    b.again(None);
     b.keep().dir = dir;
     if let Err(d) = r {
         if let Some(rec) = b.recorder() {
@@ -174,6 +175,16 @@ pub(super) fn reset(surface: Surface, b: &mut dyn Backend, step: Option<u64>) ->
         });
     }
     b.settle(false);
+    // The agent goes on with the refs it has read in the other tabs.
+    let now = b.tabs().current_id();
+    for h in b.tabs().handles() {
+        if Some(h) != now && b.select(h) {
+            let _ = b.observe(false);
+        }
+    }
+    if let Some(h) = now {
+        b.select(h);
+    }
     let obs = b.observe(true).unwrap_or_else(|e| e);
     let action = &steps[k].action;
     let text = format!("ok reset to step {k} ({action}); nothing was sent again\n\n{obs}");

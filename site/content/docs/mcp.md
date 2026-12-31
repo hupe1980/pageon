@@ -167,7 +167,7 @@ finish ([outcomes](@/docs/actions.md#outcomes)). `browser_observe {"detail": "co
 Every tool acts on the current tab. `browser_tabs {"action": "new", "url": …}` opens another
 (at most 8) and makes it current; `select` switches back with what changed there since the agent
 last looked; `close` closes one; `list` shows them. Handles are `t1`, `t2`, … and never reused.
-While several tabs are open, every reply ends with its tab (`step 7 · tab t2`), and
+While several tabs are open, every reply ends with its tab (`step 7 · tab t2`).
 Refs belong to their tab.
 
 ### Popups and sign-in windows
@@ -184,8 +184,8 @@ The two pages can talk, as in a browser. When a "Sign in with …" window has fi
 itself, the page that opened it is current again, signed in. One click opens one window. Further
 ones, and those a page opens without a click, are only reported with their URL.
 
-`browser_reset` and `browser_workflow_save` rebuild one tab, so they refuse once the agent has
-used a second one. A popup it never went to does not count.
+`browser_reset` brings back every tab under its handle and goes to the tab of the step.
+`browser_workflow_save` refuses steps in a second tab: a workflow has one.
 
 ## Going back and looking ahead
 

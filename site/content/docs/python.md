@@ -275,7 +275,7 @@ login.click("e3")                    # the window closes itself
 print(tab.observe())                 # signed in
 ```
 
-`reset` and `workflow_save` rebuild one tab, so they refuse once a second tab was used.
+`reset` brings back every tab. `workflow_save` refuses steps in a second tab.
 
 ## Crawl a site
 

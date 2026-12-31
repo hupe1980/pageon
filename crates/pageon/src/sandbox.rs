@@ -167,6 +167,10 @@ pub struct Sandbox<E: Env> {
     options: SandboxOptions,
     /// Each open tab's private-network setting (from the `open` the broker sent).
     tabs: std::collections::HashMap<u32, Grant>,
+    /// The recorded step that opened each tab, which names it.
+    born: std::collections::HashMap<u32, usize>,
+    /// The last recorded step: a window that opens now is its.
+    last_step: Option<usize>,
     /// What the command being served allows.
     serving: Serving,
     pub(crate) receipts: crate::receipt::History,
@@ -206,6 +210,8 @@ impl<E: Env> Sandbox<E> {
             live_preview: false,
             options,
             tabs: std::collections::HashMap::new(),
+            born: std::collections::HashMap::new(),
+            last_step: None,
             serving: Serving::default(),
             receipts: Default::default(),
             jar: BrokerJar::default(),
@@ -221,6 +227,7 @@ impl<E: Env> Sandbox<E> {
             input: renderer.input,
             output: renderer.output,
             tabs: Default::default(),
+            born: Default::default(),
             receipts: Default::default(),
             jar: BrokerJar::default(),
         }))
@@ -252,6 +259,7 @@ impl<E: Env> Sandbox<E> {
         self.receipt = renderer.receipt;
         self.run_memory_bytes = renderer.run_memory_bytes;
         self.tabs.clear();
+        self.born.clear();
         self.jar.begun.clear();
         self.branch = None;
         self.broken = None;
@@ -264,6 +272,7 @@ impl<E: Env> Sandbox<E> {
         std::mem::swap(&mut self.input, &mut other.input);
         std::mem::swap(&mut self.output, &mut other.output);
         std::mem::swap(&mut self.tabs, &mut other.tabs);
+        std::mem::swap(&mut self.born, &mut other.born);
         std::mem::swap(&mut self.receipts, &mut other.receipts);
         std::mem::swap(&mut self.jar, &mut other.jar);
         other
@@ -646,6 +655,9 @@ impl<E: Env> Sandbox<E> {
         let id = self.next;
         self.next += 1;
         self.serving = Serving::of(&op, &self.tabs);
+        if let Op::Act { tab, .. } = &op {
+            self.serving.tab = self.born.get(tab).copied();
+        }
         self.requests_before = self.requests;
         // Where a step is cut is the recording's word when it is run again.
         let steps = matches!(op, Op::Open { .. } | Op::Act { .. } | Op::Popup { .. });

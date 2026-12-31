@@ -52,6 +52,13 @@ pub struct Step {
     /// What the call that ended with this step cost (absent in older recordings).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cost: Option<Cost>,
+    /// The tab it ran in: the step that opened that tab. Absent on `open`, which opens one, and
+    /// in steps written by hand, which run where the step before them ran.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tab: Option<usize>,
+    /// The tabs that were closed after it and before the next step, each by the step that opened it.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub closed: Vec<usize>,
     /// The action opened a window, which loaded after it: `at` includes its requests.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub window: bool,
@@ -205,7 +212,13 @@ pub fn fnv64(text: &str) -> String {
 /// A recording that keeps steps (reached through [`crate::Env::recorder`]).
 pub trait Recorder {
     /// Records the step that just ended, or, while resuming, checks it against the recording.
-    fn step(&self, step: Step);
+    /// Returns its number; none when nothing is recorded.
+    fn step(&self, step: Step) -> Option<usize>;
+    /// The tab that step `tab` opened was closed (`now`), or let go of: that counts once
+    /// another step follows, since at the end of a session every tab goes.
+    fn closed(&self, tab: usize, now: bool) {
+        let _ = (tab, now);
+    }
     /// The steps so far.
     fn steps(&self) -> Vec<Step>;
     /// The number of steps so far.

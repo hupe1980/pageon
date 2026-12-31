@@ -320,6 +320,27 @@ fn an_approved_write_is_sent_exactly_once() {
     assert_eq!(posts(&log).len(), 1);
 }
 
+/// The action that is asked about runs again in its own tab, whichever step came before it.
+#[test]
+fn a_write_is_asked_about_while_several_tabs_are_open() {
+    let (origin, log) = shop();
+    let mut m = Mcp::modern(&origin, FORM);
+    let button = m.open(&format!("{origin}/"));
+    let url = format!("{origin}/search");
+    m.call("browser_tabs", json!({"action": "new", "url": url}));
+    m.call("browser_tabs", json!({"action": "select", "tab": "t1"}));
+    let r = m.call("browser_click", json!({"ref": button}));
+    assert!(question(&r).contains(&format!("POST {origin}/orders")));
+    let done = m.call_with(
+        "browser_click",
+        json!({"ref": button}),
+        answer(&r["requestState"], "accept", true),
+    );
+    assert!(text(&done).contains("Order placed"), "{}", text(&done));
+    assert_eq!(done["structuredContent"]["tab"], "t1", "{done}");
+    assert_eq!(posts(&log).len(), 1);
+}
+
 /// `--allow-writes`: nobody is asked there, and other origins stay closed.
 #[test]
 fn writes_to_an_own_server_need_no_question() {

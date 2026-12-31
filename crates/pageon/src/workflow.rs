@@ -399,7 +399,8 @@ pub fn compile(steps: &[Step]) -> Result<Workflow, String> {
         steps: Vec::new(),
     };
     let mut at = view_url(&first.view).map(|u| place(&u));
-    for step in &steps[1..] {
+    let mut tab = 0;
+    for (i, step) in steps.iter().enumerate().skip(1) {
         // A later page the agent opened by its address.
         let opened = step.input.pointer("/open/url").and_then(|u| u.as_str());
         let action: Action = if let Some(url) = opened {
@@ -410,6 +411,15 @@ pub fn compile(steps: &[Step]) -> Result<Workflow, String> {
             serde_json::from_value(step.input.clone())
                 .map_err(|e| format!("step {}: {e}", step.action))?
         };
+        if opened.is_none() && step.tab.is_some_and(|t| t != tab) {
+            return Err(format!(
+                "step `{}` ran in another tab; a workflow has one (record this part on its own)",
+                step.action
+            ));
+        }
+        if opened.is_some() || action.reads_download() {
+            tab = i;
+        }
         let locator = |r: &str| match &step.target {
             Some(t) => Locator::Element(t.clone()),
             None => Locator::Ref {

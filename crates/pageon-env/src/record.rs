@@ -300,6 +300,8 @@ pub struct Recording<E: Env> {
     withheld: RefCell<std::collections::HashMap<usize, Vec<u8>>>,
     /// The last step was re-run and its window did not load when it was recorded.
     no_window: std::cell::Cell<bool>,
+    /// Tabs let go of since the last step.
+    let_go: RefCell<Vec<usize>>,
 }
 
 /// A begun exchange: the log slot kept for it, the request, and the page's clock then.
@@ -360,6 +362,7 @@ impl<E: Env> Recording<E> {
             timeline: RefCell::default(),
             withheld: RefCell::default(),
             no_window: std::cell::Cell::new(false),
+            let_go: RefCell::default(),
         }
     }
 
@@ -1200,25 +1203,25 @@ impl<E: Env> Recorder for Recording<E> {
         }
     }
 
-    fn step(&self, mut step: Step) {
+    fn step(&self, mut step: Step) -> Option<usize> {
         self.no_window.set(false);
         if self.off() && !self.replaying() {
-            return;
+            return None;
         }
         let mut resume = self.resume.borrow_mut();
         if let Some(r) = resume.as_mut() {
             if self.divergence.borrow().is_some() {
-                return;
+                return None;
             }
             let i = r.checked;
             let log = self.log.borrow();
             if r.window {
                 let _ = self.request_miss(r, "the window it opened did not load");
-                return;
+                return None;
             }
             let window = log.steps[i].window;
             if r.serve && !window && !self.complete(r, &log) {
-                return;
+                return None;
             }
             if let Some(want) = log.steps.get(i) {
                 let d = if want.action != step.action {
@@ -1255,7 +1258,7 @@ impl<E: Env> Recorder for Recording<E> {
                         actual: page.then(|| step.view.clone()),
                     };
                     self.diverge(d);
-                    return;
+                    return None;
                 }
             }
             self.no_window.set(!window);
@@ -1264,12 +1267,28 @@ impl<E: Env> Recorder for Recording<E> {
             } else {
                 self.checked(&mut resume, &log);
             }
-            return;
+            return Some(i);
         }
         drop(resume);
         let mut log = self.log.borrow_mut();
         step.at = log.cursor();
+        let gone = self.let_go.take();
+        if let Some(last) = log.steps.last_mut() {
+            last.closed.extend(gone);
+        }
         log.steps.push(step);
+        Some(log.steps.len() - 1)
+    }
+
+    fn closed(&self, tab: usize, now: bool) {
+        if self.off() || self.resume.borrow().is_some() {
+            return;
+        }
+        if !now {
+            self.let_go.borrow_mut().push(tab);
+        } else if let Some(last) = self.log.borrow_mut().steps.last_mut() {
+            last.closed.push(tab);
+        }
     }
 
     fn steps(&self) -> Vec<Step> {
@@ -1300,6 +1319,7 @@ impl<E: Env> Recorder for Recording<E> {
 
     fn rewind(&self, k: usize) -> Result<(), String> {
         self.cancel();
+        self.let_go.borrow_mut().clear();
         self.log.borrow_mut().finish();
         self.start(k, true, true)
     }

@@ -188,7 +188,7 @@ request*. A further write after an approved one in the same action is refused an
 
 Declining, cancelling, an unticked box, a cancelled tool call or an answer after 120 seconds
 denies, and nothing is sent. pageon refuses with the
-reason, and does not ask, when the page sent the write by itself, when several tabs are open, or
+reason, and does not ask, when the page sent the write by itself, or
 when a call such as a workflow run cannot be rebuilt to its last step. In `browser_act`, the run
 goes on from the step that asked. The client must show
 the question to a person, not to the model: if yours routes elicitations to the model, use the

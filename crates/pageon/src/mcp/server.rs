@@ -995,8 +995,6 @@ impl Server {
                 Some("this MCP client cannot ask its user (no form elicitation)")
             } else if asked.effect.cause.is_none() {
                 Some("the page sent it by itself, with no agent action to repeat")
-            } else if b.tabs().several() {
-                Some("only a single tab can be rebuilt exactly, and several are open")
             } else if b.recorder().map_or(0, |r| r.len()) != before + ran {
                 Some("only the last step can be rebuilt exactly")
             } else {
@@ -1005,8 +1003,10 @@ impl Server {
             if let Some(why) = why_not {
                 return Ok(not_asked(result, &asked.effect, why));
             }
+            // The action runs again in the tab it ran in.
+            let tab = b.tabs().current_id();
             let rebuilt = reset(self.surface, b, None);
-            if rebuilt["isError"] == true {
+            if rebuilt["isError"] == true || !tab.is_some_and(|h| b.select(h)) {
                 let why = "the tab could not be rebuilt exactly to ask";
                 return Ok(not_asked(rebuilt, &asked.effect, why));
             }
