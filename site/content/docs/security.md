@@ -427,8 +427,9 @@ The payload allowance does not cap process memory. The memory limit for Rust hos
   page cannot write.
 - **Marks.** Hidden text, invisible input traps and third-party frames are labelled; pageon
   refuses to type into a hidden field. One rule decides what is hidden, for views, data,
-  expectations and actions: off-screen, clipped, filtered away, fully transparent or without a
-  box. Text in the colour of its background and very small text are not detected.
+  expectations and actions: off-screen, clipped, filtered away, transparent, in the colour of what lies behind it,
+  smaller than 4 px or without a box. Text over a picture or a gradient counts as seen, and so
+  does text that something covers.
 - **Masked pixels.** `--mask` paints over third-party frames and text a person cannot read.
 - **Redaction.** Use [secret handles](@/docs/secrets.md) to keep credentials out of action text. Recordings keep each `HttpOnly` cookie a server set with its
   value replaced (`sid=pageon-redacted; Path=/`). Other headers, page content and request bodies can still be sensitive.

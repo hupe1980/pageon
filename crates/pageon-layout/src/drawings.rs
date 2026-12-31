@@ -124,7 +124,7 @@ impl Layout {
     }
 
     /// The lines of the text directly in an element, in document coordinates.
-    fn lines_in(&self, id: NodeId, out: &mut Vec<Rect>) {
+    pub(crate) fn lines_in(&self, id: NodeId, out: &mut Vec<Rect>) {
         let mut open: Vec<BoxId> = self.bx(id).into_iter().collect();
         let first = open.first().copied();
         let (sx, sy) = self.viewport_scroll();

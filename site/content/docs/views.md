@@ -106,7 +106,7 @@ Content an agent should treat with care is marked:
 
 | Mark | Meaning |
 | --- | --- |
-| `hidden-text` | Present in the DOM but invisible to a person (transparent, zero-size, clipped or filtered away, or placed where no scrolling reaches): a classic prompt-injection carrier. A heading or status message no one sees is marked the same way. Markdown leaves it out. Accessible names still use visually hidden labels, as screen readers do |
+| `hidden-text` | Present in the DOM but invisible to a person (transparent, in the colour of what lies behind it, smaller than 4 px, clipped or filtered away, or placed where no scrolling reaches): a classic prompt-injection carrier. A heading or status message no one sees is marked the same way. Markdown leaves it out. Accessible names still use visually hidden labels, as screen readers do |
 | `drawn-text` | Transparent text over a drawing on a canvas, as PDF viewers lay it there to be selected. The drawing may show other words: compare with a screenshot before relying on it. Markdown and plain text hold it, and the first line of Markdown counts its words (`drawn-text:1835`). Over a blank canvas such text is `hidden-text` |
 | `{"Lamps"\|"Chairs"\|+9}` | After `collapsed`: what [a click would open](#collapsed-content) |
 | `~~$99~~` | A line goes through the text: a price or a task that no longer holds. Markdown has it too |

@@ -873,6 +873,9 @@ impl Document {
     /// While its scripts run and have not changed it, this is the layout they measure with.
     pub fn layout(&self) -> Rc<Layout> {
         let l = self.laid_out();
+        if self.context != 0 {
+            l.set_framed();
+        }
         if let Some(live) = &self.live {
             l.set_drawings(Rc::new(LiveDrawings {
                 engine: Rc::downgrade(&live.engine),

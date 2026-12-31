@@ -78,6 +78,11 @@ impl Painters {
         }
     }
 
+    /// Whether [`painted`] has no visits left.
+    pub(crate) fn spent(&self) -> bool {
+        self.left.get() == 0
+    }
+
     /// Whether to visit a box.
     fn visit(&self, id: BoxId) -> bool {
         let left = self.left.get();

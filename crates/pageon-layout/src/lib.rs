@@ -31,6 +31,7 @@ mod fonts;
 mod images;
 mod inline_svg;
 mod intersection;
+mod legible;
 mod media;
 mod metrics;
 pub mod near;
@@ -445,6 +446,10 @@ pub struct Layout {
     held: Option<(Tree, Viewport)>,
     /// What the canvases show, for text that lies over one.
     drawings: std::cell::RefCell<Option<std::rc::Rc<drawings::Looks>>>,
+    /// How far its texts stand out, as far as it was asked.
+    contrasts: std::cell::RefCell<legible::Contrasts>,
+    /// The document lies in a frame.
+    framed: std::cell::Cell<bool>,
 }
 
 impl std::fmt::Debug for Layout {
@@ -683,6 +688,8 @@ impl Layout {
             boxes,
             held,
             drawings: Default::default(),
+            contrasts: Default::default(),
+            framed: Default::default(),
         };
         if l.boxes {
             l.apply_scroll(opts.scroll);

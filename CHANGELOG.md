@@ -34,6 +34,8 @@ All notable changes to this project are documented here. The format follows
 - A click that only moves the focus says `no effect but the focus`.
 - Hints about dates give the format and an example. Hints about options say that a running session keeps its own.
 - `pageon do --help` lists the steps, and `pageon goto` is `pageon open`.
+- Text in the colour of what lies behind it (white on white) and text smaller than 4 px is `hidden-text` in the view, and Markdown, plain text and extracted data leave it out. Text over a picture, a gradient or a half-transparent colour counts as seen.
+- `--mask` no longer paints over white text on a picture.
 
 ### Fixed
 

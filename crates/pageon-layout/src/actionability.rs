@@ -332,12 +332,6 @@ impl Layout {
             })
     }
 
-    /// Whether no one sees text directly in this element, as it is painted in no colour and
-    /// not over a drawing that may show it ([`Self::text_drawn`]).
-    pub fn text_unpainted(&self, id: NodeId) -> bool {
-        self.text_clear(id) && !self.text_drawn(id)
-    }
-
     /// Whether text directly in this element is painted in no colour at all. A transparent
     /// colour over a background clipped to the text (`background-clip: text`) paints it, as
     /// does a shadow.
