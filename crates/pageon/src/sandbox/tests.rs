@@ -517,6 +517,36 @@ fn http_only_cookies_stay_in_the_broker() {
     assert_eq!(sent.headers, [("accept".to_string(), "*/*".to_string())]);
 }
 
+/// A readable cookie of one site does not let a script of another send its own in place of an
+/// `HttpOnly` one.
+#[test]
+fn a_cookie_is_known_for_its_site_only() {
+    let mut jar = BrokerJar::default();
+    let scope = |site: &str| pageon_env::CookieScope {
+        top_site: site.into(),
+        same_site: true,
+        top_level_safe_nav: true,
+    };
+    let mut set = |site: &str, cookie: &str| {
+        let url = url::Url::parse(site).unwrap_or_else(|e| panic!("{e}"));
+        let mut headers = vec![("set-cookie".to_string(), cookie.to_string())];
+        jar.take(&mut headers, &url, Some(&scope(site)));
+        headers.len()
+    };
+    assert_eq!(set("https://b.test", "sid=open; Path=/"), 1);
+    assert_eq!(set("https://a.test", "sid=s3cr3t; Path=/; HttpOnly"), 0);
+    for (site, expected) in [
+        ("https://a.test", "sid=s3cr3t"),
+        ("https://b.test", "sid=forged"),
+    ] {
+        let url = url::Url::parse(site).unwrap_or_else(|e| panic!("{e}"));
+        let mut r = pageon_env::Request::get(site);
+        r.headers.push(("cookie".into(), "sid=forged".into()));
+        jar.attach(&mut r, &url, &scope(site));
+        assert_eq!(r.headers, [("cookie".to_string(), expected.to_string())]);
+    }
+}
+
 /// Neither jar shadows the other: the later cookie of a name, domain and path is the one
 /// sent, a script's cookie does not stand beside the server's, and paths count.
 #[test]

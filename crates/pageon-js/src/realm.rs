@@ -421,6 +421,8 @@ pub struct NavRequest {
     /// The page that asked had a user activation: the agent's `back` returns to what was shown
     /// before.
     pub activated: bool,
+    /// The referrer policy the link or form asks for.
+    pub referrer: Option<pageon_net::ReferrerPolicy>,
 }
 
 impl NavRequest {
@@ -437,6 +439,7 @@ impl NavRequest {
             reload: false,
             shared: None,
             activated: false,
+            referrer: None,
         }
     }
 }

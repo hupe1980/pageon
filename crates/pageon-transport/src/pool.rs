@@ -11,7 +11,7 @@ use http_body_util::Full;
 use wreq_proto::conn::{http1, http2};
 use wreq_proto::ext::OnPreserveHeaderCallback;
 
-use crate::body::{Body, coding};
+use crate::body::Body;
 use crate::dial::{self, Counted};
 use crate::proxy::{Dest, Scheme};
 use crate::tls::Inner;
@@ -438,22 +438,19 @@ fn respond(
         })
         .collect();
     let bodiless = method.eq_ignore_ascii_case("HEAD") || matches!(status, 204 | 304);
-    let codings: Vec<&str> = headers
-        .iter()
-        .filter(|(k, _)| k == "content-encoding")
-        .flat_map(|(_, v)| v.split(','))
-        .collect();
-    let decoder = match codings.as_slice() {
-        [one] if !bodiless => coding(one),
-        _ => None,
+    let codings = if bodiless {
+        Vec::new()
+    } else {
+        let named = headers.iter().filter(|(k, _)| k == "content-encoding");
+        crate::body::codings(named.map(|(_, v)| v.as_str()))
     };
-    if decoder.is_some() {
+    if !codings.is_empty() {
         headers.retain(|(k, _)| k != "content-encoding" && k != "content-length");
     }
     Response {
         status,
         headers,
-        body: Body::new(incoming, decoder, t.config.max_body),
+        body: Body::new(incoming, codings, t.config.max_body),
     }
 }
 

@@ -1722,6 +1722,7 @@ pub(crate) fn open_window(
         return None;
     }
     request.object = object(cx, &request.url);
+    request.activated = by_user(cx);
     let frames = frame_of(cx).0;
     let now = {
         let sh = cx.realm.shared.borrow();
@@ -2097,13 +2098,13 @@ pub(crate) mod window {
     }
 
     /// Sends the window of another tab to `url`.
-    pub fn go(cx: &mut Cx<'_, '_, '_>, context: u32, url: String) {
+    pub fn go(cx: &mut Cx<'_, '_, '_>, context: u32, mut request: crate::NavRequest) {
         if !cx.st().leaving
             && let Some((windows, id)) = outside(cx, context)
         {
             let client = cx.st().client.clone();
-            let mut request = crate::NavRequest::get(url, false);
             request.object = super::object(cx, &request.url);
+            request.activated = super::by_user(cx);
             let request = Some(request);
             windows.borrow_mut().send(id, Sent { client, request });
         }

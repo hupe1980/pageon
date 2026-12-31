@@ -958,6 +958,33 @@ def test_replaced_edit_requires_reselection(shop: Path, count: int, kind: str, b
             assert 'button "Edit": e3, e4' in err.value.guidance
 
 
+def test_a_crawl_ends_when_the_requests_of_its_session_are_used_up(tmp_path: Path) -> None:
+    links = "".join(f"<a href=/p{i}>{i}</a>" for i in range(6))
+    log = {
+        "version": 1,
+        "user_agent": "",
+        "exchanges": [
+            _html("https://docs.test/", f"<title>Start</title><p>Start</p>{links}"),
+            *(_html(f"https://docs.test/p{i}", f"<title>{i}</title><p>Page {i}</p>") for i in range(6)),
+        ],
+        "clock": [1_800_000_000_000 + i * 1000 for i in range(256)],
+        "random": list(range(1, 65)),
+    }
+    p = tmp_path / "used.rec.json"
+    p.write_text(json.dumps(log))
+    options = {"replay": p, "robots": "ignore", "crawl_dir": tmp_path / "crawls", "binary": BIN}
+    with Browser(max_requests=4, **options) as browser:
+        # What the session used before counts, and what the crawl used counts for the session.
+        browser.open("https://docs.test/")
+        result = browser.crawl("https://docs.test/")
+        assert result.summary["ended"] == "requests"
+        assert result.summary["failed"] == 0
+        assert 0 < result.summary["saved"] < 4
+        with pytest.raises(ActionError) as err:
+            browser.open("https://docs.test/p1")
+        assert err.value.kind == "sandbox_stopped"
+
+
 def test_request_ceiling_is_shared_across_tabs(shop: Path) -> None:
     with Browser(replay=shop, max_requests=2, robots="respect", binary=BIN) as browser:
         browser.open("https://shop.test/")

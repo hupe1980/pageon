@@ -157,7 +157,7 @@ pub mod window {
         }
         if let Some(w) = crate::frames::window::opened(cx, target.trim()) {
             if named {
-                crate::frames::window::go(cx, w, to);
+                crate::frames::window::go(cx, w, crate::NavRequest::get(to, false));
             }
             return Ok(Some(Obj::Frame(w, crate::cv::Part::Window)));
         }
@@ -166,13 +166,20 @@ pub mod window {
         {
             return Ok(None);
         }
-        let opener = !features.split([',', ' ']).any(|f| {
-            let f = f.trim().to_ascii_lowercase();
-            let (k, v) = f.split_once('=').unwrap_or((&f, ""));
-            matches!(k, "noopener" | "noreferrer") && !matches!(v, "0" | "no" | "false")
-        });
+        let has = |name: &str| {
+            features.split([',', ' ']).any(|f| {
+                let f = f.trim().to_ascii_lowercase();
+                let (k, v) = f.split_once('=').unwrap_or((&f, ""));
+                k == name && !matches!(v, "0" | "no" | "false")
+            })
+        };
+        let quiet = has("noreferrer");
+        let opener = !quiet && !has("noopener");
         let name = Some(target.trim()).filter(|t| !t.eq_ignore_ascii_case("_blank"));
-        let request = crate::NavRequest::get(to, false);
+        let request = crate::NavRequest {
+            referrer: quiet.then_some(pageon_net::ReferrerPolicy::NoReferrer),
+            ..crate::NavRequest::get(to, false)
+        };
         let w = crate::frames::open_window(cx, request, name.unwrap_or_default(), opener);
         Ok(w.filter(|_| opener)
             .map(|w| Obj::Frame(w, crate::cv::Part::Window)))

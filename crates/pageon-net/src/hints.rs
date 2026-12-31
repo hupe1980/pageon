@@ -3,6 +3,7 @@
 //! `<script src>`) and the response's `Link` header (RFC 8288). The result is only a hint:
 //! an odd document gives fewer or useless hints, never a different page.
 
+use crate::ReferrerPolicy;
 use url::Url;
 
 use crate::csp::{Pass, Policies};
@@ -117,6 +118,11 @@ pub fn preloads(html: &str, url: &Url, scripting: bool, policies: &Policies) -> 
                 let text = get("content").unwrap_or_default();
                 policies.add_meta(&text.replace("&#39;", "'").replace("&#x27;", "'"), url);
             }
+            "meta" if get("name").is_some_and(|n| n.trim().eq_ignore_ascii_case("referrer")) => {
+                if let Some(p) = get("content").and_then(ReferrerPolicy::of_meta) {
+                    policies.set_referrer(p);
+                }
+            }
             "base" if !based => {
                 if let Some(u) = get("href").and_then(|h| url.join(h.trim()).ok()) {
                     base = u;
@@ -133,7 +139,10 @@ pub fn preloads(html: &str, url: &Url, scripting: bool, policies: &Policies) -> 
                         url: u,
                         dest: crate::Dest::Style,
                         module: false,
-                        pass: Pass::default(),
+                        pass: Pass {
+                            referrer: ReferrerPolicy::of_element(Some(&rel), get("referrerpolicy")),
+                            ..Pass::default()
+                        },
                     });
                 }
             }
@@ -155,6 +164,7 @@ pub fn preloads(html: &str, url: &Url, scripting: bool, policies: &Policies) -> 
                         integrity: get("integrity").map(str::to_string),
                         parsed: true,
                         trusted: false,
+                        referrer: get("referrerpolicy").and_then(ReferrerPolicy::parse),
                     };
                     let dest = crate::Dest::Script;
                     if policies.request(dest, &u, &u, &pass).is_empty() {

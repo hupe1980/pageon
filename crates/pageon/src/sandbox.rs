@@ -400,6 +400,34 @@ impl<E: Env> Sandbox<E> {
         Ok(())
     }
 
+    /// A request of the host itself, such as a crawl's for robots.txt. It counts like those of a
+    /// page, and past a limit it ends the session as they do.
+    pub(crate) fn fetch(
+        &mut self,
+        req: &pageon_env::Request,
+    ) -> Result<pageon_env::Response, pageon_env::NetError> {
+        let ended = |e: SandboxError| pageon_env::NetError::Network(e.to_string());
+        self.requests_before = self.requests;
+        self.payload.begin_command(COMMAND_PAYLOAD_BYTES);
+        self.admit(&EnvCall::Fetch(Box::new(req.clone())))
+            .map_err(ended)?;
+        let (reply, prepaid) = self.payload.scope(|| self.env.fetch(req));
+        if self.payload.stopped() {
+            return Err(ended(self.payload_error()));
+        }
+        let reply = reply?;
+        self.charge(reply.body.len().saturating_sub(prepaid))
+            .map_err(ended)?;
+        Ok(reply)
+    }
+
+    /// Counts what other sandboxes used that work for this session.
+    pub(crate) fn spend(&mut self, requests: usize, payload_bytes: usize) {
+        self.requests += requests;
+        self.requests_before = self.requests;
+        self.payload.reserve_local(payload_bytes);
+    }
+
     /// Host PID of procage's supervised child. On Linux T1 this is the waiter,
     /// not the renderer inside the PID namespace. Valid only during this run.
     pub fn process_id(&self) -> u32 {

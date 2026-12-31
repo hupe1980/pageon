@@ -803,6 +803,11 @@ fn base_url(cx: &Cx<'_, '_, '_>) -> Option<url::Url> {
     crate::dom::document_base(cx)
 }
 
+/// The referrer policy that a link or form asks for.
+fn referrer_of(cx: &Cx<'_, '_, '_>, el: NodeId) -> Option<pageon_net::ReferrerPolicy> {
+    cx.dom().get(el).and_then(crate::policy::referrer_of)
+}
+
 fn follow_link(cx: &mut Cx<'_, '_, '_>, link: NodeId, href: &str, target: Option<&str>) {
     let href = href.trim();
     if let Some(code) = href.strip_prefix("javascript:") {
@@ -829,6 +834,10 @@ fn follow_link(cx: &mut Cx<'_, '_, '_>, link: NodeId, href: &str, target: Option
             return;
         }
     }
+    let request = NavRequest {
+        referrer: referrer_of(cx, link),
+        ..NavRequest::get(url.to_string(), false)
+    };
     let mods = cx.st().mods;
     let new_tab = mods.ctrl || mods.meta || mods.shift || cx.st().button == Button::Middle;
     match (new_tab, chosen(cx, target)) {
@@ -836,11 +845,11 @@ fn follow_link(cx: &mut Cx<'_, '_, '_>, link: NodeId, href: &str, target: Option
             if !crate::dom::sandbox_blocks(cx, |s| s.popups, "allow-popups", "opening a new window")
             {
                 let target = if new_tab { Some("_blank") } else { target };
-                open(cx, link, NavRequest::get(url.to_string(), false), target);
+                open(cx, link, request, target);
             }
         }
         (_, Chosen::Frame(to)) => {
-            crate::frames::go(cx, to, NavRequest::get(url.to_string(), false));
+            crate::frames::go(cx, to, request);
         }
         (_, Chosen::This) => navigate(cx, url.as_str(), false, by),
     }
@@ -858,7 +867,7 @@ fn open(cx: &mut Cx<'_, '_, '_>, el: NodeId, request: NavRequest, target: Option
         && let Some(w) = crate::frames::window::opened(cx, name)
         && request.method == "GET"
     {
-        crate::frames::window::go(cx, w, request.url);
+        crate::frames::window::go(cx, w, request);
         return;
     }
     let _ = crate::frames::open_window(cx, request, name, opener);
@@ -954,6 +963,7 @@ pub(crate) fn navigate(cx: &mut Cx<'_, '_, '_>, url: &str, replace: bool, by: By
     }
     let request = NavRequest {
         shared: by.shared.clone().flatten(),
+        referrer: by.source.and_then(|el| referrer_of(cx, el)),
         ..NavRequest::get(url.to_string(), replace)
     };
     super::navigation::leave(cx, request, by);
@@ -1041,6 +1051,7 @@ pub(crate) fn submit_form(
             body,
             content_type: Some(ct),
             form: true,
+            referrer: referrer_of(cx, form),
             ..NavRequest::get(url.to_string(), replace)
         };
         let by = By {
@@ -1055,6 +1066,7 @@ pub(crate) fn submit_form(
     url.set_query(Some(&query));
     let request = NavRequest {
         form: true,
+        referrer: referrer_of(cx, form),
         ..NavRequest::get(url.to_string(), replace)
     };
     let by = By {

@@ -30,6 +30,8 @@ pub(crate) struct Entry<'a> {
     pub(crate) url: String,
     pub(crate) origin: String,
     pub(crate) failed: bool,
+    /// Its site forbids framing.
+    pub(crate) refused: bool,
 }
 
 /// The page's frames, breadth-first (index = frame number).
@@ -41,6 +43,7 @@ pub(crate) fn entries(root: &Document) -> Vec<Entry<'_>> {
         url: root.final_url().to_string(),
         origin: crate::frames::origin_of(root.final_url()),
         failed: false,
+        refused: false,
     }];
     let mut i = 0;
     while i < out.len() {
@@ -53,6 +56,7 @@ pub(crate) fn entries(root: &Document) -> Vec<Entry<'_>> {
                     url: f.url().to_string(),
                     origin: f.origin().to_string(),
                     failed: matches!(f.state(), FrameState::Failed(_)),
+                    refused: matches!(f.state(), FrameState::Failed(why) if why.ends_with(crate::load::NOT_FRAMED)),
                 });
             }
         }
@@ -68,6 +72,7 @@ pub(crate) fn entries(root: &Document) -> Vec<Entry<'_>> {
         {
             out[i].doc = None;
             out[i].failed = true;
+            out[i].refused = false;
         }
     }
     out
@@ -227,7 +232,9 @@ pub(crate) fn build(doc: &Document) -> Capture {
                 owner_backend_node_id: owner_backend,
                 url: entry.url.clone(),
                 origin: entry.origin.clone(),
-                state: if entry.failed {
+                state: if entry.refused {
+                    CState::Refused
+                } else if entry.failed {
                     CState::Failed
                 } else {
                     CState::Loading

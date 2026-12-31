@@ -783,12 +783,16 @@ fn send_ahead(doc: &Document, owners: &[NodeId], around: &Around, loading: Loadi
         .iter()
         .filter_map(|&o| doc.dom().get(o))
         .filter(|n| n.attr("srcdoc").is_none())
-        .filter_map(|n| base.as_ref()?.join(n.attr("src")?.trim()).ok())
-        .filter(|u| matches!(u.scheme(), "http" | "https"))
-        .filter(|u| !around.chain.iter().any(|c| c == u.as_str()))
+        .filter_map(|n| {
+            let u = base.as_ref()?.join(n.attr("src")?.trim()).ok()?;
+            Some((u, pageon_js::policy::referrer_of(n)))
+        })
+        .filter(|(u, _)| matches!(u.scheme(), "http" | "https"))
+        .filter(|(u, _)| !around.chain.iter().any(|c| c == u.as_str()))
         .take(MAX_FRAMES)
-        .map(|u| {
+        .map(|(u, referrer)| {
             let mut r = FetchRequest::subresource(u, Dest::Frame, client.clone());
+            r.pass.referrer = referrer;
             r.max_redirects = loading.options.max_redirects;
             r
         })
@@ -1020,6 +1024,10 @@ fn load_one(
         initiator: by.map(|(c, r)| (c, r)),
         page: page.zip(context),
         sandbox: sandbox.as_deref(),
+        referrer: doc
+            .dom()
+            .get(owner)
+            .and_then(pageon_js::policy::referrer_of),
         delegate_tools,
         history: move_
             .as_ref()

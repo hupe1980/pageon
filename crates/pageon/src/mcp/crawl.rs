@@ -7,7 +7,7 @@ use std::sync::atomic::AtomicBool;
 
 use serde_json::{Value, json};
 
-use crate::crawl::{CrawlError, CrawlOptions, Scripts};
+use crate::crawl::{CrawlError, CrawlOptions, Purse, Scripts};
 use crate::{LoadOptions, SandboxOptions, Surface};
 
 /// Most addresses a map names in its text.
@@ -90,10 +90,25 @@ fn error(message: String, guidance: &str) -> Value {
     super::tool_error("crawl", message, guidance.to_string())
 }
 
-/// Runs `browser_crawl`.
+/// What the session has left for a crawl.
+pub(super) fn purse(usage: crate::Usage) -> Purse {
+    let totals = match usage {
+        crate::Usage::Active(t) | crate::Usage::Stopped { totals: t, .. } => t,
+        crate::Usage::Unavailable => return Purse::default(),
+    };
+    let left = |a: crate::Allowance| a.limit.map(|l| l.saturating_sub(a.used));
+    Purse {
+        requests: left(totals.requests),
+        payload_bytes: left(totals.payload_bytes),
+        used: (0, 0),
+    }
+}
+
+/// Runs `browser_crawl` with what `purse` holds.
 pub(super) fn call(
     surface: Surface,
     ready: Option<&Ready>,
+    purse: &mut Purse,
     args: &Value,
     token: Option<Value>,
     stop: &AtomicBool,
@@ -189,10 +204,11 @@ pub(super) fn call(
             );
         }
     };
-    let r = crate::crawl::crawl(
+    let r = crate::crawl::crawl_within(
         &ready.config,
         &options,
         ready.sandbox.clone(),
+        purse,
         &mut progress,
         stop,
     );
@@ -223,6 +239,9 @@ pub(super) fn call(
             s.origin,
             s.prefix
         );
+        if s.ended != crate::crawl::Ended::Done {
+            text.push_str(&format!(", ended early: {}", s.ended.as_str()));
+        }
         if surface == Surface::Mcp && !s.urls.is_empty() {
             let lines: Vec<&str> = s.urls.iter().map(|(_, u)| u.as_str()).collect();
             let shown = lines.len().min(MAPPED);

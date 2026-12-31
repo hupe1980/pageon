@@ -121,6 +121,8 @@ pub enum FrameState {
     Loading,
     /// Failed to load.
     Failed,
+    /// Its site does not let other pages show it in a frame.
+    Refused,
     /// Detached during capture.
     Detached,
 }
@@ -131,6 +133,7 @@ impl fmt::Display for FrameState {
             Self::Loaded => "loaded",
             Self::Loading => "loading",
             Self::Failed => "failed",
+            Self::Refused => "refused",
             Self::Detached => "detached",
         })
     }

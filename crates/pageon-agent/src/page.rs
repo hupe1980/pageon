@@ -123,6 +123,8 @@ pub struct FramePage<'a> {
     pub origin: String,
     /// Whether the origin differs from the top-level origin.
     pub third_party: bool,
+    /// Its address.
+    pub url: &'a str,
     /// Frame state.
     pub state: FrameState,
     /// Parent frame in this capture, if any.
@@ -197,6 +199,7 @@ impl<'a> Page<'a> {
                 FramePage {
                     struck: dom.iter().any(|n: &DomNode<'_>| n.struck),
                     document_generation: f.document_generation.unwrap_or(capture.meta.nav_counter),
+                    url: &f.url,
                     frame_id: f.frame_id.clone(),
                     origin: f.origin.clone(),
                     third_party: f.origin != top_origin,

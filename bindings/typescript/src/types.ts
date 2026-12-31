@@ -110,7 +110,7 @@ export interface CrawlSummary {
   start: string;
   origin: string;
   prefix: string;
-  ended: "done" | "page_limit" | "depth" | "time" | "interrupted" | "refused";
+  ended: "done" | "page_limit" | "depth" | "time" | "interrupted" | "refused" | "requests" | "bytes";
   saved: number;
   new: number;
   changed: number;

@@ -456,8 +456,9 @@ pub(crate) struct BrokerJar {
     pub(super) now: u64,
     /// Begun reads in flight: ticket → the URL and cookie scope their answer's cookies take.
     pub(super) begun: std::collections::HashMap<u64, Scope>,
-    /// Names of cookies servers set without `HttpOnly`: they live in the content process.
-    pub(super) plain: std::collections::BTreeSet<String>,
+    /// Site and name of cookies servers set without `HttpOnly`: they live in the content
+    /// process.
+    pub(super) plain: std::collections::BTreeSet<(String, String)>,
     /// The realtime connections the broker holds for the session (closed on a clear).
     pub(super) streams: std::collections::BTreeMap<u64, String>,
 }
@@ -496,6 +497,7 @@ impl BrokerJar {
             .map(|c| c.name.as_str())
             .collect();
         let mut pairs: Vec<String> = Vec::new();
+        let site = pageon_net::site::site(url);
         req.headers.retain(|(k, v)| {
             let cookie = k.eq_ignore_ascii_case("cookie");
             if cookie {
@@ -504,7 +506,9 @@ impl BrokerJar {
                         .map(str::trim)
                         .filter(|p| {
                             let name = p.split_once('=').map_or("", |(n, _)| n);
-                            !p.is_empty() && (!names.contains(&name) || self.plain.contains(name))
+                            !p.is_empty()
+                                && (!names.contains(&name)
+                                    || self.plain.contains(&(site.clone(), name.to_owned())))
                         })
                         .map(str::to_string),
                 );
@@ -525,6 +529,7 @@ impl BrokerJar {
         scope: Option<&pageon_env::CookieScope>,
     ) {
         let now = self.now;
+        let site = pageon_net::site::site(url);
         headers.retain_mut(|(k, v)| {
             if !k.eq_ignore_ascii_case("set-cookie") {
                 return true;
@@ -542,11 +547,11 @@ impl BrokerJar {
             self.jar.retain(|c| c.http_only);
             if !ours {
                 if stored {
-                    self.plain.insert(name);
+                    self.plain.insert((site.clone(), name));
                 }
                 return true;
             }
-            if !stored || !self.plain.remove(&name) {
+            if !stored || !self.plain.remove(&(site.clone(), name.clone())) {
                 return false;
             }
             // The content process holds a cookie of that name: it goes, unnamed otherwise.

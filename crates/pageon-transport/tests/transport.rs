@@ -334,6 +334,25 @@ async fn bodies_are_decoded_and_capped() {
     assert!(!r.headers.iter().any(|(k, _)| k == "content-encoding"));
     assert_eq!(drain(r).await.unwrap(), b"decoded!");
 
+    // Several codings are undone, the last one first; an unknown one, or too many, leaves the
+    // body as it came.
+    let mut twice = flate2::write::ZlibEncoder::new(Vec::new(), flate2::Compression::best());
+    twice.write_all(small).unwrap();
+    let twice: &'static [u8] = Box::leak(twice.finish().unwrap().into_boxed_slice());
+    for (named, body, expected) in [
+        ("gzip, deflate", twice, &b"decoded!"[..]),
+        ("identity, GZIP", small, b"decoded!"),
+        ("gzip, unknown", small, small),
+        ("gzip, gzip, gzip, gzip, gzip, gzip", small, small),
+    ] {
+        let (port, _) = h2_server(body, Some(named)).await;
+        let r = t
+            .send(get(format!("https://localhost:{port}/")), &route(""))
+            .await
+            .unwrap();
+        assert_eq!(drain(r).await.unwrap(), expected, "{named}");
+    }
+
     // Redirects say gzip and have no body: empty. A body cut off in the middle is an error.
     let (port, _) = h2_server(b"", Some("gzip")).await;
     let url = format!("https://localhost:{port}/");

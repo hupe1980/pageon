@@ -10333,6 +10333,15 @@ fn get__Request__referrer(scope: &mut v8::PinScope, args: v8::FunctionCallbackAr
 }
 
 #[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
+fn get__Request__referrerPolicy(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let this = cx.this(args, Iface::Request)?;
+        let r: String = crate::dom::request::get_referrer_policy(cx, this)?;
+        cx.ret(r)
+    });
+}
+
+#[allow(non_snake_case, unused_variables, clippy::let_unit_value, clippy::unit_arg)]
 fn get__Request__mode(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
     cv::call(scope, &args, &mut rv, |cx, args| {
         let this = cx.this(args, Iface::Request)?;
@@ -42413,6 +42422,8 @@ pub struct RequestInit {
     pub redirect: Option<String>,
     /// `referrer`.
     pub referrer: Option<String>,
+    /// `referrerPolicy`.
+    pub referrer_policy: Option<String>,
     /// `signal`.
     pub signal: Option<Option<Obj>>,
     /// `window`.
@@ -42434,6 +42445,7 @@ impl Default for RequestInit {
             priority: None,
             redirect: None,
             referrer: None,
+            referrer_policy: None,
             signal: None,
             window: None,
         }
@@ -42457,6 +42469,7 @@ fn dict_request_init(cx: &mut Cx<'_, '_, '_>, v: v8::Local<'_, v8::Value>) -> R<
     { let v = cv::get(cx, obj, "priority")?; if !v.is_undefined() { d.priority = Some(cv::string(cx, v)?); } }
     { let v = cv::get(cx, obj, "redirect")?; if !v.is_undefined() { d.redirect = Some(cv::string(cx, v)?); } }
     { let v = cv::get(cx, obj, "referrer")?; if !v.is_undefined() { d.referrer = Some(cv::string(cx, v)?); } }
+    { let v = cv::get(cx, obj, "referrerPolicy")?; if !v.is_undefined() { d.referrer_policy = Some(cv::string(cx, v)?); } }
     { let v = cv::get(cx, obj, "signal")?; if !v.is_undefined() { d.signal = Some(if v.is_null_or_undefined() { None } else { Some(cv::obj(cx, v, Iface::AbortSignal)?) }); } }
     { let v = cv::get(cx, obj, "window")?; if !v.is_undefined() { d.window = Some(cv::value(cx, v)); } }
     Ok(d)
@@ -44478,6 +44491,7 @@ pub fn external_refs(out: &mut Vec<v8::ExternalReference>) {
     out.push(v8::ExternalReference { function: get__Request__headers.map_fn_to() });
     out.push(v8::ExternalReference { function: get__Request__destination.map_fn_to() });
     out.push(v8::ExternalReference { function: get__Request__referrer.map_fn_to() });
+    out.push(v8::ExternalReference { function: get__Request__referrerPolicy.map_fn_to() });
     out.push(v8::ExternalReference { function: get__Request__mode.map_fn_to() });
     out.push(v8::ExternalReference { function: get__Request__credentials.map_fn_to() });
     out.push(v8::ExternalReference { function: get__Request__redirect.map_fn_to() });
@@ -49134,6 +49148,7 @@ pub fn templates(scope: &mut v8::PinScope<'_, '_, ()>) -> Vec<v8::Global<v8::Fun
         cv::accessor(scope, proto, "headers", get__Request__headers, None);
         cv::accessor(scope, proto, "destination", get__Request__destination, None);
         cv::accessor(scope, proto, "referrer", get__Request__referrer, None);
+        cv::accessor(scope, proto, "referrerPolicy", get__Request__referrerPolicy, None);
         cv::accessor(scope, proto, "mode", get__Request__mode, None);
         cv::accessor(scope, proto, "credentials", get__Request__credentials, None);
         cv::accessor(scope, proto, "redirect", get__Request__redirect, None);

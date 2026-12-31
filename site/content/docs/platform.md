@@ -61,7 +61,7 @@ An inline `<img>` with nonempty `alt` and no source shows a square marker and it
 - **Workers and messaging:** shared, service and nested workers, transferring anything but `ArrayBuffer`s and `ImageBitmap`s, `transferControlToOffscreen`.
 - **Storage:** the private file system (`navigator.storage.getDirectory`), storage buckets, `requestStorageAccess`.
 - **Frames:** `loading=lazy` (they load at once).
-- **Content security policy:** `style-src`, `font-src`, `media-src`, `frame-ancestors`, `sandbox`, trusted types, the own policy of a worker script, and sending reports. The rest [applies](@/docs/security.md#page-policy).
+- **Content security policy:** `style-src`, `font-src`, `media-src`, `sandbox`, trusted types, the own policy of a worker script, and sending reports. The rest [applies](@/docs/security.md#page-policy).
 - **Editing and clipboard:** IME composition, undo (`historyUndo`), formatting commands, `designMode`, `ClipboardItem`.
 - **Documents:** XSLT.
 - **Fonts:** pages use the [bundled fonts](#which-fonts-does-pageon-use). `document.fonts` reports them as loaded, and a `FontFace` with a URL too. A `FontFace` made from bytes does not load.

@@ -44,6 +44,12 @@ All notable changes to this project are documented here. The format follows
 
 - `browser_reset`, approvals and replays work with several tabs. Each step of a recording says in which tab it ran, and a reset gives tabs their handles back.
 - Rust: `replay::Driver` has `begin` and `close`.
+- A frame whose site forbids framing (`frame-ancestors`, `X-Frame-Options`) is not loaded, and the view says which address to open.
+- Requests follow `Referrer-Policy` from headers, `<meta>`, elements, `fetch()` and redirects. `document.referrer` has its value.
+- Scripts and styles of a wrong type are refused as in browsers (`X-Content-Type-Options: nosniff`).
+- `Sec-Fetch-User` is sent only for navigations that an action caused.
+- A crawl that has used up its session's requests or bytes ends and says which.
+- `browser_crawl` and `Browser.crawl` count towards `--max-requests` and `--max-payload-bytes` of their session, with their requests for robots.txt and sitemaps. They were not limited at all. In Rust, `crawl::run` takes no environment, and `Pages` sends the crawl's own requests.
 - A beacon that is not sent (`navigator.sendBeacon`) no longer stops the steps of a call, asks a person or marks the page as incomplete. The outcome counts it.
 - A click that only moves the focus says `no effect but the focus`.
 - Hints about dates give the format and an example. Hints about options say that a running session keeps its own.
@@ -53,6 +59,10 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
+- Cookies without a name cannot pass as `__Host-` or `__Secure-` ones, and a script cannot shadow an `HttpOnly` cookie because another site has a readable one of its name.
+- Answers with several content codings are decoded.
+- Every IPv6 address outside the public ranges is refused as private.
+- A crawl pattern with many `*` is matched in linear time.
 - A cancelled MCP call begins no further step, page or question, and the next reply says what had run. Over HTTP, a client that hangs up cancels its call and closes the live view.
 - `ping` is answered while a call runs.
 - A pause in the viewer holds the calls of vendor toolsets.

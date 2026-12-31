@@ -15,6 +15,8 @@ pub(super) trait Backend {
     fn usage(&self) -> crate::Usage {
         crate::Usage::Unavailable
     }
+    /// Counts requests and payload bytes that a crawl used of the session.
+    fn spend(&mut self, _used: (usize, usize)) {}
     /// The token budget of a view (`--budget`).
     fn budget(&self) -> Budget;
     fn stop_report(&self) -> Option<crate::SandboxStop> {
@@ -346,6 +348,9 @@ impl<E: Env> Backend for Caged<E> {
     }
     fn usage(&self) -> crate::Usage {
         self.sandbox.usage()
+    }
+    fn spend(&mut self, (requests, bytes): (usize, usize)) {
+        self.sandbox.spend(requests, bytes);
     }
     fn stop_report(&self) -> Option<crate::SandboxStop> {
         self.sandbox.stop_report()

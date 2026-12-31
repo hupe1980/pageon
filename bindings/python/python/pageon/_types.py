@@ -158,7 +158,7 @@ class CrawlSummary(TypedDict, total=False):
     start: Required[str]
     origin: Required[str]
     prefix: Required[str]
-    ended: Required[Literal["done", "page_limit", "depth", "time", "interrupted", "refused"]]
+    ended: Required[Literal["done", "page_limit", "depth", "time", "interrupted", "refused", "requests", "bytes"]]
     saved: Required[int]
     new: Required[int]
     changed: Required[int]

@@ -2,8 +2,8 @@
 //! what vouches for a script, strings that become code, and telling the page what was refused.
 
 use pageon_dom::{Dom, NodeId};
-use pageon_net::Client;
 use pageon_net::csp::{Code, Pass, Violation};
+use pageon_net::{Client, ReferrerPolicy};
 
 use crate::cv::{Cx, Obj};
 use crate::engine::Engine;
@@ -30,7 +30,13 @@ pub fn pass_of(dom: &Dom, node: NodeId, parsed: bool) -> Pass {
         integrity: n.attr("integrity").map(str::to_string),
         parsed,
         trusted: false,
+        referrer: referrer_of(n),
     }
+}
+
+/// The referrer policy an element asks for.
+pub fn referrer_of(n: &pageon_dom::Node) -> Option<ReferrerPolicy> {
+    ReferrerPolicy::of_element(n.attr("rel"), n.attr("referrerpolicy"))
 }
 
 /// Applies what the document's `<head>` says of its policies: each `<meta>` with one, and
@@ -42,6 +48,11 @@ pub fn read_head(dom: &mut Dom, client: &Client) {
         let Some(n) = dom.get(id).filter(|n| n.is_html("meta")) else {
             continue;
         };
+        if (n.attr("name")).is_some_and(|k| k.trim().eq_ignore_ascii_case("referrer"))
+            && let Some(p) = n.attr("content").and_then(ReferrerPolicy::of_meta)
+        {
+            policies.set_referrer(p);
+        }
         let equiv = n.attr("http-equiv").unwrap_or_default().trim();
         if equiv.eq_ignore_ascii_case("content-security-policy")
             && let Some(text) = n.attr("content")

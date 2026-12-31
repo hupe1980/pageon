@@ -38,6 +38,7 @@ pub mod csp;
 mod fetch;
 pub mod hints;
 pub mod idb;
+mod referrer;
 pub mod refusal;
 pub mod robots;
 pub mod site;
@@ -49,6 +50,7 @@ use std::fmt;
 
 pub use cookie::{Cookie, SameSite};
 pub use fetch::{forbidden_request_header, no_cors_header};
+pub use referrer::ReferrerPolicy;
 pub use refusal::{Refusal, RefusalKind};
 pub use robots::Robots;
 pub use state::{
@@ -176,8 +178,13 @@ pub struct Client {
     pub tools: bool,
     /// The sandbox of the document's frame (`<iframe sandbox>`, inherited by nested frames).
     pub sandbox: Option<Sandbox>,
-    /// The document's content security policies.
+    /// The document's content security policies and its referrer policy.
     pub policies: csp::Policies,
+    /// The addresses of the documents around it, the top one first; `None` for one of an opaque
+    /// origin.
+    pub ancestors: Vec<Option<Url>>,
+    /// `document.referrer`: the address its own request carried.
+    pub referrer: std::rc::Rc<str>,
 }
 
 /// What a sandboxed frame may do (`<iframe sandbox="allow-…">`): everything not allowed is
@@ -252,6 +259,8 @@ impl Client {
             tools: true,
             sandbox: None,
             policies: csp::Policies::default(),
+            ancestors: Vec::new(),
+            referrer: "".into(),
         }
     }
 
@@ -288,7 +297,10 @@ impl Client {
 
     /// A frame at `url` inside this document; `delegated` when its `<iframe>` allows "tools".
     pub fn frame(&self, url: &Url) -> Self {
+        let own = (!self.opaque()).then(|| self.url.clone());
         Self {
+            ancestors: self.ancestors.iter().cloned().chain([own]).collect(),
+            referrer: "".into(),
             frame_id: 0,
             generation: 0,
             url: url.clone(),
@@ -362,6 +374,10 @@ pub struct FetchRequest {
     pub pass: csp::Pass,
     /// A form's submission: the client's `form-action` decides, also on a redirect.
     pub form: Option<csp::Policies>,
+    /// The address to give in place of the client's (`fetch(…, {referrer})`).
+    pub referrer: Option<Url>,
+    /// A navigation that a person or an agent caused, not a script alone.
+    pub by_user: bool,
 }
 
 impl FetchRequest {
@@ -380,6 +396,8 @@ impl FetchRequest {
             client: None,
             pass: csp::Pass::default(),
             form: None,
+            referrer: None,
+            by_user: true,
         }
     }
 
@@ -393,6 +411,7 @@ impl FetchRequest {
             },
             dest,
             client: Some(client),
+            by_user: false,
             ..Self::navigate(url)
         }
     }
@@ -442,6 +461,8 @@ pub struct Fetched {
     pub redirected: bool,
     /// Every URL visited, the first included.
     pub chain: Vec<String>,
+    /// The `Referer` of the last request; empty for none.
+    pub referrer: String,
 }
 
 impl Fetched {
@@ -471,6 +492,15 @@ pub enum Block {
     Policy(&'static str),
     /// A script that is not what its `integrity` says.
     Integrity,
+    /// A script or style whose answer says that it is something else.
+    Type {
+        /// `script` or `style`.
+        wanted: &'static str,
+        /// What the answer says it is.
+        mime: String,
+        /// Refused only because of `X-Content-Type-Options: nosniff`.
+        nosniff: bool,
+    },
 }
 
 impl fmt::Display for Block {
@@ -480,6 +510,19 @@ impl fmt::Display for Block {
             Self::MixedContent => f.write_str("mixed content (http from an https page)"),
             Self::Robots(why) => f.write_str(why),
             Self::Integrity => f.write_str("not what its integrity attribute says"),
+            Self::Type {
+                wanted,
+                mime,
+                nosniff,
+            } => {
+                write!(f, "its type '{mime}' is no {wanted}")?;
+                if *nosniff {
+                    f.write_str(
+                        " and the site forbids guessing (X-Content-Type-Options: nosniff)",
+                    )?;
+                }
+                Ok(())
+            }
             Self::Policy(d) => write!(f, "the page's content security policy ({d})"),
             Self::LocalFile => {
                 f.write_str("file URL from a web page (only local pages may load local files)")

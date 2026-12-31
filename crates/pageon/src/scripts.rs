@@ -106,7 +106,10 @@ impl Run<'_> {
                 self.sheet_events.push((id, false));
                 continue;
             };
-            let req = FetchRequest::subresource(url, Dest::Style, self.client.clone());
+            let mut req = FetchRequest::subresource(url, Dest::Style, self.client.clone());
+            let node = self.dom.borrow();
+            req.pass.referrer = node.get(id).and_then(pageon_js::policy::referrer_of);
+            drop(node);
             let res = self.net.borrow_mut().fetch(self.env, req, self.now);
             match res {
                 Ok(r) if (200..300).contains(&r.status) => {

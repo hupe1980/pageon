@@ -178,6 +178,36 @@ fn a_crawl_goes_on_after_a_page_broke_its_process() {
     assert!(next.is_ok(), "{next:?}");
 }
 
+/// SR-005 (222): a crawl whose session is used up ends, says why and counts what is left.
+#[test]
+fn a_crawl_ends_when_its_session_is_used_up() {
+    use pageon::crawl::{CrawlOptions, Ended, Summary};
+    const PAGE: &str = "<h1>Docs</h1><a href=/a>A</a> <a href=/b>B</a> <a href=/c>C</a>";
+    let crawl = |name: &str, limit: &dyn Fn(&mut Sandbox<Endless>)| -> Summary {
+        let mut pages = sandbox(Endless(PAGE));
+        limit(&mut pages);
+        let out = std::env::temp_dir().join(format!("pageon-{name}-{}", std::process::id()));
+        let options = CrawlOptions {
+            start: "https://a.test/".into(),
+            out: out.clone(),
+            load: options(),
+            robots: false,
+            ..CrawlOptions::default()
+        };
+        let stop = std::sync::atomic::AtomicBool::new(false);
+        let done = pageon::crawl::run(&mut pages, &options, None, &mut |_| {}, &stop);
+        let _ = std::fs::remove_dir_all(out);
+        done.unwrap()
+    };
+    // The start page, llms.txt, the sitemap and one more page.
+    let s = crawl("used-requests", &|p| p.limit_requests(4));
+    assert_eq!(s.ended, Ended::Requests, "{s:?}");
+    assert_eq!((s.failed, s.skipped["unvisited"]), (0, 2), "{s:?}");
+    let s = crawl("used-bytes", &|p| p.limit_payload_bytes(PAGE.len() + 10));
+    assert_eq!(s.ended, Ended::Bytes, "{s:?}");
+    assert_eq!((s.failed, s.skipped["unvisited"]), (0, 3), "{s:?}");
+}
+
 #[test]
 fn a_restart_lifts_no_limit() {
     let mut sb = sandbox(Endless("<h1>Here</h1>"));

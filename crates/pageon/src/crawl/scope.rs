@@ -131,15 +131,29 @@ pub fn is_tracking(name: &str) -> bool {
 
 /// `pattern` matches all of `path`: `**` any run of bytes, `*` any run without `/`.
 fn glob(pattern: &[u8], path: &[u8]) -> bool {
-    match pattern {
-        [] => path.is_empty(),
-        [b'*', b'*', rest @ ..] => (0..=path.len()).any(|i| glob(rest, &path[i..])),
-        [b'*', rest @ ..] => {
-            let seg = path.iter().position(|&b| b == b'/').unwrap_or(path.len());
-            (0..=seg).any(|i| glob(rest, &path[i..]))
+    // `at[i]`: the pattern so far matches the first `i` bytes. No backtracking: pattern times
+    // path, whatever the pattern.
+    let mut at = vec![false; path.len() + 1];
+    at[0] = true;
+    let mut rest = pattern;
+    while let Some((&c, more)) = rest.split_first() {
+        rest = more;
+        if c == b'*' {
+            let all = rest.first() == Some(&b'*');
+            if all {
+                rest = &rest[1..];
+            }
+            for i in 0..path.len() {
+                at[i + 1] |= at[i] && (all || path[i] != b'/');
+            }
+        } else {
+            for i in (0..path.len()).rev() {
+                at[i + 1] = at[i] && path[i] == c;
+            }
+            at[0] = false;
         }
-        [c, rest @ ..] => path.first() == Some(c) && glob(rest, &path[1..]),
     }
+    at[path.len()]
 }
 
 #[cfg(test)]
@@ -164,6 +178,19 @@ mod tests {
         assert_ne!(k("https://www.a.test/x"), k("https://a.test/x"));
         assert_ne!(k("http://a.test/x"), k("https://a.test/x"));
         assert_ne!(k("https://a.test/x?a=1"), k("https://a.test/x?a=2"));
+    }
+
+    #[test]
+    fn a_glob_with_many_stars_is_quick() {
+        let g = |p: &str, s: &str| glob(p.as_bytes(), s.as_bytes());
+        assert!(g("/a/*.pdf", "/a/x.pdf") && !g("/a/*.pdf", "/a/b/x.pdf"));
+        assert!(g("/a/**", "/a/") && g("/**/x", "/a/b/x") && !g("/a/**", "/b"));
+        assert!(g("/a***b", "/a/x/b") && g("", "") && !g("", "/"));
+        assert!(!g(
+            &"*a".repeat(30),
+            &"a".repeat(2000).replace("aaaa", "aaab")
+        ));
+        assert!(!g(&format!("{}!", "**a".repeat(30)), &"a".repeat(2000)));
     }
 
     #[test]

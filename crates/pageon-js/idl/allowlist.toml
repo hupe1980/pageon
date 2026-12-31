@@ -745,7 +745,7 @@ members = ["body", "bodyUsed", "arrayBuffer", "bytes", "json", "text", "blob", "
 
 [Request]
 members = [
-  "constructor", "method", "url", "headers", "destination", "referrer", "mode", "credentials",
+  "constructor", "method", "url", "headers", "destination", "referrer", "referrerPolicy", "mode", "credentials",
   "redirect", "signal", "clone",
 ]
 

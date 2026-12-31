@@ -5,11 +5,12 @@
 use std::collections::HashSet;
 use std::io::Read as _;
 
-use pageon_env::{Env, Loopback, Request};
+use pageon_env::{Loopback, Request};
 use pageon_net::Robots;
 use pageon_net::robots::CrawlHints;
 use url::Url;
 
+use super::Pages;
 use super::scope::{Fit, Scope};
 
 /// The most a sitemap may hold once decompressed (sitemaps.org).
@@ -42,14 +43,14 @@ pub struct Got {
 }
 
 /// GETs `url`, following up to five redirects within its origin.
-pub fn get(env: &dyn Env, url: &Url, reach: &Reach, accept: &str) -> Result<Got, Fail> {
+pub fn get(pages: &mut dyn Pages, url: &Url, reach: &Reach, accept: &str) -> Result<Got, Fail> {
     let mut url = url.clone();
     for _ in 0..=MAX_REDIRECTS {
         let mut req = Request::get(url.as_str());
         req.allow_private = reach.allow_private;
         req.loopback_only = !req.allow_private && reach.loopback.allows(&url);
         req.headers.push(("accept".into(), accept.into()));
-        let res = env.fetch(&req).map_err(|e| match e {
+        let res = pages.fetch(&req).map_err(|e| match e {
             pageon_env::NetError::Blocked(m) => Fail::Blocked(m),
             e => Fail::Other(e.to_string()),
         })?;
@@ -82,7 +83,7 @@ pub fn get(env: &dyn Env, url: &Url, reach: &Reach, accept: &str) -> Result<Got,
 /// 429 or no answer disallows the whole origin. `Err` when the session's policy refuses the
 /// origin itself (its reason).
 pub fn robots(
-    env: &dyn Env,
+    pages: &mut dyn Pages,
     origin: &str,
     tokens: &[&str],
     reach: &Reach,
@@ -94,7 +95,7 @@ pub fn robots(
     let Ok(url) = Url::parse(&format!("{origin}/robots.txt")) else {
         return Ok((Robots::DisallowAll("no robots.txt URL".into()), none));
     };
-    match get(env, &url, reach, "text/plain,*/*") {
+    match get(pages, &url, reach, "text/plain,*/*") {
         Err(Fail::Blocked(m)) => Err(m),
         Err(Fail::Other(e)) => Ok((
             Robots::DisallowAll(format!("robots.txt is unreachable ({e})")),
@@ -140,14 +141,24 @@ pub fn disallowed(robots: &Robots, url: &Url) -> Option<String> {
 }
 
 /// The in-scope links of the origin's `llms.txt`, in its order.
-pub fn llms(env: &dyn Env, scope: &Scope, robots: &Robots, reach: &Reach) -> Vec<(String, String)> {
+pub fn llms(
+    pages: &mut dyn Pages,
+    scope: &Scope,
+    robots: &Robots,
+    reach: &Reach,
+) -> Vec<(String, String)> {
     let Ok(url) = Url::parse(&format!("{}/llms.txt", scope.origin())) else {
         return Vec::new();
     };
     if disallowed(robots, &url).is_some() {
         return Vec::new();
     }
-    match get(env, &url, reach, "text/markdown,text/plain;q=0.9,*/*;q=0.1") {
+    match get(
+        pages,
+        &url,
+        reach,
+        "text/markdown,text/plain;q=0.9,*/*;q=0.1",
+    ) {
         Ok(g) if g.status == 200 && !g.content_type.contains("html") => {
             markdown_links(&String::from_utf8_lossy(&g.body), &url)
                 .into_iter()
@@ -203,7 +214,7 @@ fn markdown_links(text: &str, base: &Url) -> Vec<(String, String)> {
 /// The in-scope page URLs of the origin's sitemaps: those robots.txt names (same origin), else
 /// `/sitemap.xml`; indexes followed; at most [`MAX_SITEMAP_FILES`] files.
 pub fn sitemaps(
-    env: &dyn Env,
+    pages: &mut dyn Pages,
     scope: &Scope,
     robots: &Robots,
     hints: &CrawlHints,
@@ -222,7 +233,7 @@ pub fn sitemaps(
     }
     queue.reverse();
     let mut read = HashSet::new();
-    let mut pages = Vec::new();
+    let mut found = Vec::new();
     let mut seen = HashSet::new();
     while let Some(url) = queue.pop() {
         if read.len() >= MAX_SITEMAP_FILES {
@@ -231,7 +242,12 @@ pub fn sitemaps(
         if !read.insert(url.to_string()) || disallowed(robots, &url).is_some() {
             continue;
         }
-        let Ok(g) = get(env, &url, reach, "application/xml,text/xml;q=0.9,*/*;q=0.1") else {
+        let Ok(g) = get(
+            pages,
+            &url,
+            reach,
+            "application/xml,text/xml;q=0.9,*/*;q=0.1",
+        ) else {
             continue;
         };
         if g.status != 200 {
@@ -247,11 +263,11 @@ pub fn sitemaps(
             if index {
                 queue.insert(0, u);
             } else if scope.fit(&u) == Fit::In && seen.insert(loc.clone()) {
-                pages.push(loc);
+                found.push(loc);
             }
         }
     }
-    pages
+    found
 }
 
 /// The body, gunzipped when it is gzip, at most [`MAX_SITEMAP_BYTES`].

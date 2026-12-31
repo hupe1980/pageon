@@ -546,8 +546,8 @@ pub mod document {
         Ok(())
     }
 
-    pub fn get_referrer(_cx: &mut Cx<'_, '_, '_>, _this: Obj) -> R<String> {
-        Ok(String::new())
+    pub fn get_referrer(cx: &mut Cx<'_, '_, '_>, _this: Obj) -> R<String> {
+        Ok(cx.st().client.referrer.to_string())
     }
 
     pub fn get_last_modified(cx: &mut Cx<'_, '_, '_>, _this: Obj) -> R<String> {

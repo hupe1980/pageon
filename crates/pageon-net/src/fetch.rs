@@ -187,24 +187,64 @@ fn relation(client: Option<&Client>, url: &Url) -> Relation {
     }
 }
 
-/// `Referer` under `strict-origin-when-cross-origin`.
-fn referrer(client: &Client, url: &Url) -> Option<String> {
-    let from = &client.url;
-    if !matches!(from.scheme(), "http" | "https") {
-        return None;
-    }
-    if from.scheme() == "https" && !site::trustworthy(url) {
-        return None;
-    }
-    if site::same_origin(from, url) {
-        let mut r = from.clone();
-        r.set_fragment(None);
-        let _ = r.set_username("");
-        let _ = r.set_password(None);
-        Some(r.to_string())
-    } else {
-        Some(format!("{}/", site::origin(from)))
-    }
+/// Why a script or style whose answer has these headers is not used, as the Fetch standard says.
+/// A module's type is checked where the module is read, more strictly.
+fn wrong_type(req: &FetchRequest, headers: &[(String, String)]) -> Option<Block> {
+    let wanted = match req.dest {
+        Dest::Script | Dest::Worker if req.mode != Mode::Cors => "script",
+        Dest::Style => "style",
+        _ => return None,
+    };
+    let of = |name: &str| {
+        let mut all = headers.iter().filter(|(k, _)| k.eq_ignore_ascii_case(name));
+        all.next().map_or("", |(_, v)| v.as_str())
+    };
+    let first = |v: &str, end: char| {
+        let v = v.split(end).next().unwrap_or_default();
+        v.trim().to_ascii_lowercase()
+    };
+    // Of several types, the last one that is a type counts.
+    let mut types = headers
+        .iter()
+        .filter(|(k, _)| k.eq_ignore_ascii_case("content-type"))
+        .flat_map(|(_, v)| v.split(','))
+        .map(|v| first(v, ';'));
+    let mime = types
+        .rfind(|t| t.contains('/') && t != "*/*")
+        .unwrap_or_default();
+    let nosniff = first(of("x-content-type-options"), ',') == "nosniff";
+    let never = wanted == "script"
+        && (mime == "text/csv"
+            || ["audio/", "image/", "video/"]
+                .iter()
+                .any(|t| mime.starts_with(t)));
+    let right = match wanted {
+        "style" => mime == "text/css",
+        _ => is_script(&mime),
+    };
+    (never || (nosniff && !right)).then_some(Block::Type {
+        wanted,
+        mime,
+        nosniff: !never,
+    })
+}
+
+/// Whether `mime` is one of the types of JavaScript.
+fn is_script(mime: &str) -> bool {
+    const OLD: [&str; 6] = ["1.0", "1.1", "1.2", "1.3", "1.4", "1.5"];
+    let Some((kind, name)) = mime.split_once('/') else {
+        return false;
+    };
+    let name = match (kind, name.strip_prefix("x-")) {
+        (_, Some("javascript" | "ecmascript")) => return true,
+        ("text", None) => name,
+        ("application", None) => return matches!(name, "javascript" | "ecmascript"),
+        _ => return false,
+    };
+    matches!(name, "javascript" | "ecmascript" | "jscript" | "livescript")
+        || name
+            .strip_prefix("javascript")
+            .is_some_and(|v| OLD.contains(&v))
 }
 
 /// Whether a navigation to `url` tries https: first (Chrome's HTTPS-Upgrades): http: on the
@@ -989,6 +1029,7 @@ pub(crate) fn inline(net: &Net, req: &FetchRequest) -> Option<Result<Fetched, Fe
         url: req.url.clone(),
         redirected: false,
         chain: vec![req.url.to_string()],
+        referrer: String::new(),
     }))
 }
 
@@ -1076,6 +1117,16 @@ fn main(
     let mut worst = Relation::None;
     // http: URLs whose https: try failed: they load as they are.
     let mut plain: Vec<Url> = Vec::new();
+    // What the next request may tell of the page's address, and under which policy: a redirect
+    // may change the policy, and never tells more than the request before it.
+    let mut from = req
+        .client
+        .as_ref()
+        .and_then(|c| crate::referrer::source(c, req.referrer.as_ref()));
+    let mut telling = req.pass.referrer.unwrap_or_else(|| {
+        let own = req.client.as_ref().map(|c| c.policies.referrer());
+        own.unwrap_or_default()
+    });
     let upgrades =
         req.dest != Dest::Document && req.client.as_ref().is_some_and(|c| c.policies.upgrades());
     loop {
@@ -1163,10 +1214,9 @@ fn main(
         if req.client.is_some() && (cors || !matches!(method.as_str(), "GET" | "HEAD")) {
             headers.push(("origin".into(), origin.clone()));
         }
-        if let Some(c) = &req.client
-            && let Some(r) = referrer(c, &url)
-        {
-            headers.push(("referer".into(), r));
+        let referrer = from.as_ref().and_then(|f| telling.sends(f, &url));
+        if let Some(r) = &referrer {
+            headers.push(("referer".into(), r.to_string()));
         }
         if site::trustworthy(&url) && url.scheme() != "file" {
             headers.push(("sec-fetch-dest".into(), sec_dest(req.dest).into()));
@@ -1178,7 +1228,7 @@ fn main(
                 Relation::CrossSite => "cross-site",
             };
             headers.push(("sec-fetch-site".into(), s.into()));
-            if req.dest == Dest::Document {
+            if req.mode == Mode::Navigate && req.by_user {
                 headers.push(("sec-fetch-user".into(), "?1".into()));
             }
         }
@@ -1203,6 +1253,7 @@ fn main(
                     &method,
                     &unsafe_names,
                     include,
+                    referrer.as_ref(),
                     entries,
                 )?;
             }
@@ -1247,6 +1298,7 @@ fn main(
                         url,
                         redirected: false,
                         chain,
+                        referrer: String::new(),
                     });
                 }
                 Redirect::Follow => {}
@@ -1296,6 +1348,10 @@ fn main(
                     )
                 });
             }
+            from = referrer;
+            if let Some(p) = crate::ReferrerPolicy::of_headers(&resp.headers) {
+                telling = p;
+            }
             url = next;
             continue;
         }
@@ -1343,6 +1399,14 @@ fn main(
             }
             Kind::Opaque | Kind::OpaqueRedirect => Vec::new(),
         };
+        if !run.probe
+            && let Some(reason) = wrong_type(req, &resp.headers)
+        {
+            return Err(FetchError::Blocked {
+                url: url.to_string(),
+                reason,
+            });
+        }
         if req.dest == Dest::Script && !run.probe && !req.pass.holds(&resp.body) {
             return Err(FetchError::Blocked {
                 url: url.to_string(),
@@ -1363,6 +1427,7 @@ fn main(
             redirected: chain.len() > 1,
             url,
             chain,
+            referrer: referrer.map(String::from).unwrap_or_default(),
         });
     }
 }
@@ -1376,6 +1441,7 @@ fn preflight(
     method: &str,
     unsafe_names: &[String],
     include: bool,
+    referrer: Option<&Url>,
     entries: &mut Vec<RequestEntry>,
 ) -> Result<(), FetchError> {
     let mut headers = vec![
@@ -1389,10 +1455,8 @@ fn preflight(
             unsafe_names.join(","),
         ));
     }
-    if let Some(c) = &req.client
-        && let Some(r) = referrer(c, url)
-    {
-        headers.push(("referer".into(), r));
+    if let Some(r) = referrer {
+        headers.push(("referer".into(), r.to_string()));
     }
     let mut entry = RequestEntry {
         method: "OPTIONS".into(),
@@ -1603,22 +1667,44 @@ mod tests {
     }
 
     #[test]
-    fn referrer_policy() {
-        let c = Client::top(&Url::parse("https://a.test/p?q#f").unwrap());
-        let same = Url::parse("https://a.test/x").unwrap();
-        let cross = Url::parse("https://b.test/x").unwrap();
-        let down = Url::parse("http://b.test/x").unwrap();
-        assert_eq!(referrer(&c, &same).as_deref(), Some("https://a.test/p?q"));
-        assert_eq!(referrer(&c, &cross).as_deref(), Some("https://a.test/"));
-        assert_eq!(referrer(&c, &down), None);
+    fn what_is_no_script_is_refused() {
+        let url = Url::parse("https://a.test/x").unwrap();
+        let why = |dest, mime: &str, nosniff: bool| {
+            let req = FetchRequest::subresource(url.clone(), dest, Client::top(&url));
+            let mut h = vec![("content-type".to_string(), mime.to_string())];
+            if nosniff {
+                h.push(("X-Content-Type-Options".into(), " NoSniff ,x".into()));
+            }
+            wrong_type(&req, &h).map(|b| b.to_string())
+        };
+        for mime in [
+            "text/html",
+            "",
+            "text/plain; charset=utf-8",
+            "application/json",
+        ] {
+            assert_eq!(why(Dest::Script, mime, false), None, "{mime}");
+            assert!(why(Dest::Script, mime, true).is_some(), "{mime}");
+        }
+        for mime in ["image/png", "text/csv", "Video/mp4", "audio/ogg"] {
+            assert!(why(Dest::Script, mime, false).is_some(), "{mime}");
+        }
+        for mime in [
+            "text/javascript; charset=utf-8",
+            "application/x-javascript",
+            "text/javascript1.5",
+            "text/jscript",
+        ] {
+            assert_eq!(why(Dest::Script, mime, true), None, "{mime}");
+        }
+        assert_eq!(why(Dest::Style, "text/html", false), None);
+        assert_eq!(why(Dest::Style, "text/css", true), None);
+        assert!(why(Dest::Style, "text/html", true).is_some());
+        assert_eq!(why(Dest::Style, "text/html, text/css, */*", true), None);
+        assert!(why(Dest::Style, "text/css, text/html", true).is_some());
+        assert_eq!(why(Dest::Image, "text/html", true), None);
     }
-}
 
-#[cfg(test)]
-mod sent_once {
-    use super::*;
-
-    /// Room is made by dropping kept reads only: a dropped write's fetch would send it again.
     #[test]
     fn a_kept_write_is_never_dropped_for_room() {
         let mut net = Net::default();

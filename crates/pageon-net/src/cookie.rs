@@ -281,7 +281,12 @@ impl Jar {
         if p.http_only && cx.script {
             return Err("HttpOnly from script".into());
         }
-        let lower = p.name.to_ascii_lowercase();
+        // Without a name the value is all a server sees: `=__Host-a=b` arrives as `__Host-a=b`.
+        let shown = if p.name.is_empty() { &p.value } else { &p.name };
+        let lower = shown.to_ascii_lowercase();
+        if p.name.is_empty() && (lower.starts_with("__secure-") || lower.starts_with("__host-")) {
+            return Err("a cookie without a name that looks like a prefixed one".into());
+        }
         if lower.starts_with("__secure-") && !(p.secure && secure_origin) {
             return Err("__Secure- prefix without Secure".into());
         }
@@ -644,6 +649,16 @@ mod tests {
             j.set("__Host-a=1; Secure; Path=/", &cx(&a, top, true), NOW)
                 .is_ok()
         );
+        // A cookie without a name is sent as its value alone.
+        for forged in [
+            "=__Host-a=2; Secure; Path=/",
+            "=__secure-a=2; Secure",
+            "__Host-a",
+            "= __Host-a=2; Secure; Path=/",
+        ] {
+            assert!(j.set(forged, &cx(&a, top, true), NOW).is_err(), "{forged}");
+        }
+        assert!(j.set("=plain", &cx(&a, top, true), NOW).is_ok());
         // Insecure origin: no Secure.
         let h = u("http://a.test/");
         assert!(

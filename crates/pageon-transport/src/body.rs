@@ -5,7 +5,7 @@ use std::pin::Pin;
 use bytes::Bytes;
 use futures_util::StreamExt as _;
 use http_body_util::BodyExt as _;
-use tokio::io::{AsyncBufReadExt as _, AsyncRead, AsyncReadExt as _, BufReader};
+use tokio::io::{AsyncBufRead, AsyncBufReadExt as _, AsyncRead, AsyncReadExt as _, BufReader};
 use wreq_proto::body::Incoming;
 
 use crate::Error;
@@ -14,11 +14,14 @@ type Chunks = Pin<Box<dyn futures_util::Stream<Item = std::io::Result<Bytes>> + 
 
 type Coded = BufReader<tokio_util::io::StreamReader<Chunks, Bytes>>;
 
+/// Most codings one body may have.
+const MAX_CODINGS: usize = 5;
+
 enum Inner {
     Empty,
     Raw(Incoming),
     /// Coded, before its first byte came.
-    Coded(Coded, &'static str),
+    Coded(Coded, Vec<&'static str>),
     Decoded(Pin<Box<dyn AsyncRead + Send>>),
 }
 
@@ -29,18 +32,34 @@ pub struct Body {
     seen: u64,
 }
 
-/// The decoder a `content-encoding` names, if supported.
-pub(crate) fn coding(value: &str) -> Option<&'static str> {
-    match value.trim().to_ascii_lowercase().as_str() {
-        "gzip" | "x-gzip" => Some("gzip"),
-        "deflate" => Some("deflate"),
-        "br" => Some("br"),
-        "zstd" => Some("zstd"),
-        _ => None,
+/// The codings that `content-encoding` headers name, in the order they were applied. Empty when
+/// one is unknown, as in browsers: the body stays as it came.
+pub(crate) fn codings<'a>(values: impl Iterator<Item = &'a str>) -> Vec<&'static str> {
+    let mut all = Vec::new();
+    for value in values.flat_map(|v| v.split(',')) {
+        all.push(match value.trim().to_ascii_lowercase().as_str() {
+            "" | "identity" => continue,
+            "gzip" | "x-gzip" => "gzip",
+            "deflate" => "deflate",
+            "br" => "br",
+            "zstd" => "zstd",
+            _ => return Vec::new(),
+        });
     }
+    if all.len() > MAX_CODINGS {
+        all.clear();
+    }
+    all
 }
 
-fn decoder(reader: Coded, coding: &str) -> Pin<Box<dyn AsyncRead + Send>> {
+/// Undoes `codings`, the last one first.
+fn decoder(reader: Coded, codings: &[&str]) -> Pin<Box<dyn AsyncRead + Send>> {
+    let mut codings = codings.iter().rev();
+    let first = codings.next().copied().unwrap_or_default();
+    codings.fold(one(reader, first), |inner, c| one(BufReader::new(inner), c))
+}
+
+fn one(reader: impl AsyncBufRead + Send + 'static, coding: &str) -> Pin<Box<dyn AsyncRead + Send>> {
     use async_compression::tokio::bufread as d;
     match coding {
         "gzip" => Box::pin(d::GzipDecoder::new(reader)),
@@ -60,17 +79,17 @@ impl Body {
         }
     }
 
-    pub(crate) fn new(incoming: Incoming, coding: Option<&'static str>, max: u64) -> Self {
-        let inner = match coding {
-            None => Inner::Raw(incoming),
-            Some(c) => {
+    pub(crate) fn new(incoming: Incoming, codings: Vec<&'static str>, max: u64) -> Self {
+        let inner = match codings.is_empty() {
+            true => Inner::Raw(incoming),
+            false => {
                 let chunks: Chunks = Box::pin(
                     incoming
                         .into_data_stream()
                         .map(|r| r.map_err(std::io::Error::other)),
                 );
                 let reader = BufReader::new(tokio_util::io::StreamReader::new(chunks));
-                Inner::Coded(reader, c)
+                Inner::Coded(reader, codings)
             }
         };
         Self {
@@ -90,7 +109,7 @@ impl Body {
             self.inner = Inner::Empty;
         }
         self.inner = match std::mem::replace(&mut self.inner, Inner::Empty) {
-            Inner::Coded(reader, coding) => Inner::Decoded(decoder(reader, coding)),
+            Inner::Coded(reader, codings) => Inner::Decoded(decoder(reader, &codings)),
             other => other,
         };
         let next = match &mut self.inner {

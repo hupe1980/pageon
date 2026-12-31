@@ -39,6 +39,8 @@ fn client(url: &str) -> Client {
         made_at: None,
         sandbox: None,
         policies: pageon_net::csp::Policies::default(),
+        ancestors: Vec::new(),
+        referrer: "".into(),
     }
 }
 

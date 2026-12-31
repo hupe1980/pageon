@@ -28,6 +28,8 @@ A crawl stays on the start URL's origin (with `--external`, plus one hop to othe
 | `--depth N` | 3 links from the start page | 20 |
 | `--time D` | `10m` (`90s`, `2h`) | 24 h |
 
+A crawl also ends when the [requests or bytes of its session](@/docs/security.md#sandbox-limits) are used up. The summary's `ended` says why.
+
 Pages are found through:
 
 - `llms.txt`;

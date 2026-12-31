@@ -148,6 +148,10 @@ pub enum Ended {
     Interrupted,
     /// The site refused the crawl (robots.txt, a stopped host).
     Refused,
+    /// The session's requests are used up.
+    Requests,
+    /// The session's bytes are used up.
+    Bytes,
 }
 
 impl Ended {
@@ -160,6 +164,8 @@ impl Ended {
             Self::Time => "time limit",
             Self::Interrupted => "interrupted",
             Self::Refused => "refused",
+            Self::Requests => "session request limit",
+            Self::Bytes => "session byte limit",
         }
     }
 }
@@ -299,6 +305,20 @@ pub trait Pages {
         options: LoadOptions,
         read: &CrawlRead,
     ) -> Result<CrawlFacts, LoadError>;
+
+    /// Sends a request of the crawl itself: robots.txt, `llms.txt`, a sitemap.
+    fn fetch(
+        &mut self,
+        req: &pageon_env::Request,
+    ) -> Result<pageon_env::Response, pageon_env::NetError>;
+
+    /// Whom the requests present.
+    fn profile(&self) -> crate::Profile;
+
+    /// Which limit of the session no page can load past any more.
+    fn used_up(&self) -> Option<Ended> {
+        None
+    }
 }
 
 impl<E: Env> Pages for crate::Sandbox<E> {
@@ -315,6 +335,25 @@ impl<E: Env> Pages for crate::Sandbox<E> {
         tab.crawl_facts(read)
             .map_err(|e| LoadError::Sandbox(e.to_string()))
     }
+
+    fn fetch(
+        &mut self,
+        req: &pageon_env::Request,
+    ) -> Result<pageon_env::Response, pageon_env::NetError> {
+        Self::fetch(self, req)
+    }
+
+    fn profile(&self) -> crate::Profile {
+        self.env().profile()
+    }
+
+    fn used_up(&self) -> Option<Ended> {
+        match self.stop_report()?.kind {
+            crate::StopKind::RequestLimit => Some(Ended::Requests),
+            crate::StopKind::PayloadLimit => Some(Ended::Bytes),
+            _ => None,
+        }
+    }
 }
 
 impl<E: Env> Pages for crate::Session<E> {
@@ -325,6 +364,17 @@ impl<E: Env> Pages for crate::Session<E> {
         read: &CrawlRead,
     ) -> Result<CrawlFacts, LoadError> {
         Ok(self.open(url, options)?.crawl_facts(read))
+    }
+
+    fn fetch(
+        &mut self,
+        req: &pageon_env::Request,
+    ) -> Result<pageon_env::Response, pageon_env::NetError> {
+        self.env().fetch(req)
+    }
+
+    fn profile(&self) -> crate::Profile {
+        self.env().profile()
     }
 }
 
@@ -344,6 +394,33 @@ pub fn crawl(
     config: &crate::Config,
     options: &CrawlOptions,
     sandbox: Option<crate::SandboxOptions>,
+    progress: &mut dyn FnMut(&Progress<'_>),
+    stop: &AtomicBool,
+) -> Result<Summary, CrawlError> {
+    crawl_within(
+        config,
+        options,
+        sandbox,
+        &mut Purse::default(),
+        progress,
+        stop,
+    )
+}
+
+/// What a session has left for a crawl (`None`: no limit), and what the crawl used of it.
+#[derive(Debug, Clone, Copy, Default)]
+pub(crate) struct Purse {
+    pub(crate) requests: Option<usize>,
+    pub(crate) payload_bytes: Option<usize>,
+    pub(crate) used: (usize, usize),
+}
+
+/// As [`crawl`], for a session: the crawl may use what the session has left.
+pub(crate) fn crawl_within(
+    config: &crate::Config,
+    options: &CrawlOptions,
+    sandbox: Option<crate::SandboxOptions>,
+    purse: &mut Purse,
     progress: &mut dyn FnMut(&Progress<'_>),
     stop: &AtomicBool,
 ) -> Result<Summary, CrawlError> {
@@ -378,16 +455,17 @@ pub fn crawl(
             };
             let mut sb = crate::Sandbox::new(env, opts)
                 .map_err(|e| CrawlError::Start(format!("the sandbox did not start: {e}")))?;
-            run(env, &mut sb, options, a, progress, stop)
+            if let Some(max) = purse.requests {
+                sb.limit_requests(max);
+            }
+            if let Some(max) = purse.payload_bytes {
+                sb.limit_payload_bytes(max);
+            }
+            let done = run(&mut sb, options, a, progress, stop);
+            purse.used = (sb.requests_used(), sb.payload_bytes_used());
+            done
         }
-        None => run(
-            env,
-            &mut crate::Session::new(env),
-            options,
-            a,
-            progress,
-            stop,
-        ),
+        None => run(&mut crate::Session::new(env), options, a, progress, stop),
     });
     match r {
         Ok(r) => r,
@@ -439,9 +517,8 @@ impl Clock {
     }
 }
 
-/// The crawl loop over `env` (policy-wrapped, crawler profile) and `pages`.
+/// The crawl loop over `pages` (policy-wrapped, crawler profile).
 pub fn run(
-    env: &dyn Env,
     pages: &mut dyn Pages,
     o: &CrawlOptions,
     archive: Option<&warc::Archive>,
@@ -459,7 +536,7 @@ pub fn run(
     if o.time.is_zero() || o.time > MAX_TIME {
         return refused("--time: give more than 0 and at most 24h".into());
     }
-    if matches!(env.profile(), crate::Profile::Chrome(_)) {
+    if matches!(pages.profile(), crate::Profile::Chrome(_)) {
         return refused("a crawl identifies as pageon's crawler, not as a browser".into());
     }
     let query = o
@@ -502,19 +579,23 @@ pub fn run(
     // A replayed crawl reports the recording's profile; the rules are the crawler's anyway.
     let tokens = crate::Profile::Crawler.robots_tokens();
     let obey = o.robots;
-    let rules =
-        |origin: &str| -> Result<(pageon_net::Robots, pageon_net::robots::CrawlHints), String> {
-            if obey {
-                discover::robots(env, origin, tokens, &reach)
-            } else {
-                Ok((
-                    pageon_net::Robots::AllowAll,
-                    pageon_net::robots::CrawlHints::default(),
-                ))
-            }
-        };
-    let (robots, hints) = rules(scope.origin())
+    let rules = |pages: &mut dyn Pages,
+                 origin: &str|
+     -> Result<(pageon_net::Robots, pageon_net::robots::CrawlHints), String> {
+        if obey {
+            discover::robots(pages, origin, tokens, &reach)
+        } else {
+            Ok((
+                pageon_net::Robots::AllowAll,
+                pageon_net::robots::CrawlHints::default(),
+            ))
+        }
+    };
+    let (robots, hints) = rules(pages, scope.origin())
         .map_err(|why| CrawlError::Policy(format!("{}: {why}", scope.origin())))?;
+    if let Some(ended) = pages.used_up() {
+        return Err(used_up(&start, ended));
+    }
     if let Some(why) = discover::disallowed(&robots, &start) {
         return Err(CrawlError::Start(format!(
             "{start}: {why}\n  {ROBOTS_HINT}"
@@ -529,7 +610,6 @@ pub fn run(
     }
 
     let mut c = Crawl {
-        env,
         scope: &scope,
         robots: &robots,
         hints: &hints,
@@ -569,7 +649,7 @@ pub fn run(
                 )));
             }
         }
-        c.discover();
+        c.discover(pages);
         let mut found: Vec<(f64, usize, &Entry)> = c
             .frontier
             .iter()
@@ -590,6 +670,7 @@ pub fn run(
             .map(|(_, _, e)| (e.found.to_string(), e.url.clone()))
             .collect();
         s.seconds = clock.ms() / 1000;
+        s.ended = pages.used_up().unwrap_or_default();
         return Ok(s);
     }
     let Some(out) = out.as_mut() else {
@@ -630,6 +711,10 @@ pub fn run(
             s.ended = Ended::Refused;
             break;
         }
+        if let Some(ended) = pages.used_up() {
+            s.ended = ended;
+            break;
+        }
         let Some(e) = c.next() else {
             s.ended = if c.deeper > 0 {
                 Ended::Depth
@@ -652,7 +737,7 @@ pub fn run(
         let origin = scope::origin(&url);
         if external && !sites.contains_key(&origin) {
             // A site seen for the first time: its own robots.txt, its own pacing.
-            let site = match rules(&origin) {
+            let site = match rules(pages, &origin) {
                 Err(why) => Err((Outcome::Blocked, format!("the session's policy: {why}"))),
                 Ok((r, h)) => {
                     let local = url.host().is_some_and(|h| pageon_env::is_private_host(&h));
@@ -710,9 +795,20 @@ pub fn run(
                 c.stopped = true;
             }
         }
+        if loaded.is_err()
+            && !page_start
+            && let Some(ended) = pages.used_up()
+        {
+            c.frontier.push_front(e);
+            s.ended = ended;
+            break;
+        }
         let facts = match loaded {
             Err((outcome, reason)) => {
                 if page_start {
+                    if let Some(ended) = pages.used_up() {
+                        return Err(used_up(&start, ended));
+                    }
                     return Err(CrawlError::Start(start_failed(&e.url, &reason, outcome)));
                 }
                 rec.outcome = Some(outcome);
@@ -912,7 +1008,7 @@ pub fn run(
         }
         if page_start && !discovered {
             discovered = true;
-            c.discover();
+            c.discover(pages);
         }
     }
     if let Some(u) = last.take() {
@@ -1029,9 +1125,16 @@ fn guidance(s: &Summary) -> Vec<String> {
     g
 }
 
+/// The session ended before the crawl had its first page.
+fn used_up(start: &Url, ended: Ended) -> CrawlError {
+    CrawlError::Start(format!(
+        "{start}: the {} is reached; start a new session",
+        ended.as_str()
+    ))
+}
+
 /// The crawl's working state.
 struct Crawl<'a> {
-    env: &'a dyn Env,
     scope: &'a Scope,
     robots: &'a pageon_net::Robots,
     hints: &'a pageon_net::robots::CrawlHints,
@@ -1131,9 +1234,9 @@ impl Crawl<'_> {
     }
 
     /// `llms.txt`, then sitemaps, queued after the start page.
-    fn discover(&mut self) {
-        let llms = discover::llms(self.env, self.scope, self.robots, self.reach);
-        let maps = discover::sitemaps(self.env, self.scope, self.robots, self.hints, self.reach);
+    fn discover(&mut self, pages: &mut dyn Pages) {
+        let llms = discover::llms(pages, self.scope, self.robots, self.reach);
+        let maps = discover::sitemaps(pages, self.scope, self.robots, self.hints, self.reach);
         let maps = maps.into_iter().map(|u| (u, String::new())).collect();
         for (found, urls) in [("llms", llms), ("sitemap", maps)] {
             for (url, text) in urls {

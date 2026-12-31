@@ -5,7 +5,10 @@
 //! order, through the session's `pageon-net` state (cookies, CORS, the egress policy); see
 //! `Engine::settle`. Responses arrive as tasks on the virtual clock.
 
-use pageon_net::{Credentials, Dest, FetchError, FetchRequest, Fetched, Mode, Redirect};
+use pageon_net::csp::Pass;
+use pageon_net::{
+    Credentials, Dest, FetchError, FetchRequest, Fetched, Mode, Redirect, ReferrerPolicy,
+};
 use url::Url;
 
 use crate::cv::{self, Cx, Error, Obj, Out, R, Value};
@@ -48,9 +51,23 @@ pub struct RequestData {
     mode: Mode,
     credentials: Credentials,
     redirect: Redirect,
+    referrer: Referrer,
+    referrer_policy: Option<ReferrerPolicy>,
     signal: u32,
     /// The promise of the `fetch()` this request belongs to.
     pub(super) resolver: Option<v8::Global<v8::PromiseResolver>>,
+}
+
+/// Whose address a request gives.
+#[derive(Debug, Clone, Default)]
+enum Referrer {
+    /// The document's.
+    #[default]
+    Client,
+    /// None.
+    Nobody,
+    /// Another one of its origin.
+    Url(Url),
 }
 
 /// A `Response`.
@@ -385,6 +402,33 @@ fn request_data(cx: &mut Cx<'_, '_, '_>, input: &Value, init: RequestInit) -> R<
     if let Some(h) = &init.headers {
         headers = header_init(cx, h)?;
     }
+    let mut referrer = base
+        .as_ref()
+        .map(|b| b.referrer.clone())
+        .unwrap_or_default();
+    let mut referrer_policy = base.as_ref().and_then(|b| b.referrer_policy);
+    if let Some(r) = &init.referrer {
+        referrer = if r.is_empty() {
+            Referrer::Nobody
+        } else {
+            let url = parse_url(cx, r)
+                .ok_or_else(|| Error::Type(format!("Referrer '{r}' is not a valid URL.")))?;
+            let own = url.origin().ascii_serialization() == cx.st().origin;
+            if own {
+                Referrer::Url(url)
+            } else {
+                Referrer::Client
+            }
+        };
+    }
+    if let Some(p) = &init.referrer_policy {
+        referrer_policy = ReferrerPolicy::parse(p);
+        if referrer_policy.is_none() && !p.is_empty() {
+            return Err(Error::Type(format!(
+                "Failed to read the 'referrerPolicy' property from 'RequestInit': The provided value '{p}' is not a valid enum value of type ReferrerPolicy."
+            )));
+        }
+    }
     let guard = if mode == Mode::NoCors {
         Guard::RequestNoCors
     } else {
@@ -440,6 +484,8 @@ fn request_data(cx: &mut Cx<'_, '_, '_>, input: &Value, init: RequestInit) -> R<
         mode,
         credentials,
         redirect,
+        referrer,
+        referrer_policy,
         signal,
         resolver: None,
     })
@@ -679,8 +725,19 @@ pub(super) fn send(
         redirect: data.redirect,
         max_redirects: 20,
         client: Some(client),
-        pass: Default::default(),
+        pass: Pass {
+            referrer: match data.referrer {
+                Referrer::Nobody => Some(ReferrerPolicy::NoReferrer),
+                _ => data.referrer_policy,
+            },
+            ..Pass::default()
+        },
         form: None,
+        referrer: match data.referrer {
+            Referrer::Url(u) => Some(u),
+            _ => None,
+        },
+        by_user: false,
     };
     let signal = data.signal;
     queue(cx, req, Done::Fetch { resolver, signal });
@@ -848,8 +905,18 @@ pub mod request {
         Ok(String::new())
     }
 
-    pub fn get_referrer(_cx: &mut Cx<'_, '_, '_>, _this: Obj) -> R<String> {
-        Ok("about:client".into())
+    pub fn get_referrer(cx: &mut Cx<'_, '_, '_>, this: Obj) -> R<String> {
+        get(cx, this, |r| match &r.referrer {
+            Referrer::Client => "about:client".into(),
+            Referrer::Nobody => String::new(),
+            Referrer::Url(u) => u.to_string(),
+        })
+    }
+
+    pub fn get_referrer_policy(cx: &mut Cx<'_, '_, '_>, this: Obj) -> R<String> {
+        get(cx, this, |r| {
+            r.referrer_policy.map_or("", ReferrerPolicy::as_str).into()
+        })
     }
 
     pub fn get_mode(cx: &mut Cx<'_, '_, '_>, this: Obj) -> R<String> {
@@ -1631,8 +1698,10 @@ pub mod xml_http_request {
             redirect: Redirect::Follow,
             max_redirects: 20,
             client: Some(client),
-            pass: Default::default(),
+            pass: Pass::default(),
             form: None,
+            referrer: None,
+            by_user: false,
         };
         let now = cx.realm.shared.borrow().now;
         let generation = with(cx, this, |x| {

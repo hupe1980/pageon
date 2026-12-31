@@ -9,7 +9,7 @@ use base64::Engine as _;
 use sha2::Digest as _;
 use url::Url;
 
-use crate::Dest;
+use crate::{Dest, ReferrerPolicy};
 
 /// Most bytes of a policy that are read.
 const MAX_POLICY: usize = 64 << 10;
@@ -70,6 +70,8 @@ pub struct Pass {
     /// Asked for by code that runs already (`import()`), whose own nonce is not known here: a
     /// policy that lets scripts in by nonce lets this in.
     pub trusted: bool,
+    /// The referrer policy its element or `fetch()` asks for.
+    pub referrer: Option<ReferrerPolicy>,
 }
 
 /// Something a policy refused.
@@ -104,6 +106,8 @@ struct State {
     status: u16,
     /// The client asked to bypass policies: none is added.
     off: bool,
+    /// The document's referrer policy.
+    referrer: ReferrerPolicy,
 }
 
 /// The policies of one document: all must allow. Clones share them; [`Policies::copy`] is for
@@ -122,9 +126,22 @@ impl Policies {
         self.0.borrow().status
     }
 
-    /// Adds the policies of a response's `Content-Security-Policy` headers.
+    /// The document's referrer policy.
+    pub fn referrer(&self) -> ReferrerPolicy {
+        self.0.borrow().referrer
+    }
+
+    /// Another referrer policy, as a `<meta name="referrer">` says.
+    pub fn set_referrer(&self, policy: ReferrerPolicy) {
+        self.0.borrow_mut().referrer = policy;
+    }
+
+    /// Adds the policies of a response's `Content-Security-Policy` and `Referrer-Policy` headers.
     pub fn add_headers(&self, headers: &[(String, String)], own: &Url, status: u16) {
         self.0.borrow_mut().status = status;
+        if let Some(p) = ReferrerPolicy::of_headers(headers) {
+            self.set_referrer(p);
+        }
         for (k, v) in headers {
             if k.eq_ignore_ascii_case("content-security-policy") {
                 for one in v.split(',') {
@@ -409,6 +426,54 @@ impl Pass {
         own.iter()
             .filter(|h| h.kind == best)
             .any(|h| digest(h.kind, body).is_some_and(|d| d == h.value))
+    }
+}
+
+/// Whether the site of a document that came with `headers` from `url` refuses to be shown inside
+/// `ancestors` ([`crate::Client::ancestors`]): `frame-ancestors`, or else `X-Frame-Options`,
+/// asked for each of them.
+pub fn refuses_framing(headers: &[(String, String)], url: &Url, ancestors: &[Option<Url>]) -> bool {
+    if ancestors.is_empty() {
+        return false;
+    }
+    let policies = Policies::default();
+    policies.add_headers(headers, url, 0);
+    let st = policies.0.borrow();
+    let mut lists = st
+        .list
+        .iter()
+        .filter_map(|p| {
+            let (_, list) = p.directives.iter().find(|(n, _)| n == "frame-ancestors")?;
+            Some((p, list))
+        })
+        .peekable();
+    if lists.peek().is_some() {
+        // A source without a scheme is of the document's own; an opaque origin is of no source.
+        // An ancestor is an origin: a source with a path is never one.
+        let origin = |a: &Url| a.join("/").unwrap_or_else(|_| a.clone());
+        return !lists.all(|(p, list)| {
+            ancestors
+                .iter()
+                .all(|a| a.as_ref().is_some_and(|a| p.lists(list, &origin(a), false)))
+        });
+    }
+    let mut said: Vec<String> = headers
+        .iter()
+        .filter(|(k, _)| k.eq_ignore_ascii_case("x-frame-options"))
+        .flat_map(|(_, v)| v.split(','))
+        .map(|v| v.trim().to_ascii_lowercase())
+        .collect();
+    said.sort();
+    said.dedup();
+    let known = |v: &str| matches!(v, "deny" | "sameorigin" | "allowall");
+    match said.as_slice() {
+        [one] if one == "deny" => true,
+        [one] if one == "sameorigin" => !ancestors
+            .iter()
+            .all(|a| a.as_ref().is_some_and(|a| crate::site::same_origin(a, url))),
+        [] | [_] => false,
+        // Values that contradict each other forbid it; unknown ones alone say nothing.
+        several => several.iter().any(|v| known(v)),
     }
 }
 
@@ -757,6 +822,7 @@ mod tests {
             integrity: some(integrity),
             parsed,
             trusted: false,
+            referrer: None,
         }
     }
 

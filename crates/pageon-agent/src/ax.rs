@@ -1900,6 +1900,12 @@ impl<'a, 'b> Walker<'a, 'b> {
             if state != FrameState::Loaded {
                 text.push_str(&format!(" state:{state}"));
             }
+            if state == FrameState::Refused
+                && let Some(c) = child
+            {
+                let url = page.frames[c].url;
+                text.push_str(&format!(" (its site forbids framing: open {url})"));
+            }
             let fid = child
                 .map(|c| page.frames[c].frame_id.clone())
                 .unwrap_or_else(|| key_str(key));

@@ -329,6 +329,13 @@ A page's `Content-Security-Policy`, from the header or a `<meta>`, applies as in
 
 Some directives have [no effect](@/docs/platform.md#not-supported).
 
+## Other rules of a site {#site-rules}
+
+- **Framing.** A page whose `frame-ancestors`, or else `X-Frame-Options`, forbids a page around it is not loaded in a frame. The view marks the frame `state:refused` with the address to open instead.
+- **Referrer.** `Referrer-Policy`, `<meta name="referrer">`, `referrerpolicy` and `rel="noreferrer"` decide how much of a page's address its requests carry. The default is the origin only for other sites.
+- **Types.** Pictures, audio, video and CSV never run as scripts. With `X-Content-Type-Options: nosniff`, scripts and styles need the right type.
+- **Cookies.** Names, and values without a name, that start with `__Host-` or `__Secure-` need what the prefix promises.
+
 ## Protocol clients
 
 Puppeteer's and Playwright's helpers (utility worlds) and WebDriver BiDi sandboxes run in isolated worlds: their own JavaScript over the page's document, so a page that redefines built-ins cannot change what a client computes.
@@ -357,7 +364,7 @@ A [crawl](@/docs/crawl.md) runs with the session's origin sets, filters, guard a
 | Payload per session, both directions | None | `--max-payload-bytes`, `Browser(max_payload_bytes=…)` |
 | Renderer memory | None | [Rust on Linux](@/docs/rust.md#renderer-memory-on-linux) |
 
-The options work for `open` and `mcp` and need the sandbox. All tabs and previews share the session's limits.
+The options work for `open` and `mcp` and need the sandbox. All tabs, previews and crawls (`browser_crawl`) share the session's limits.
 
 ```sh
 pageon mcp --max-requests 100 --max-payload-bytes 8388608

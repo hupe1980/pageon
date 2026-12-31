@@ -246,6 +246,8 @@ pub(crate) struct Start<'a> {
     pub(crate) inherit: Option<(&'a str, &'a str)>,
     /// The frame's `sandbox` attribute (on top of its parent's sandbox).
     pub(crate) sandbox: Option<&'a str>,
+    /// The referrer policy the `<iframe>` asks for.
+    pub(crate) referrer: Option<pageon_net::ReferrerPolicy>,
     /// A download of the tab, opened as a page from its bytes (no request).
     pub(crate) preloaded: Option<&'a crate::Download>,
     /// The window the page is shown in (tabs).
@@ -470,6 +472,8 @@ pub(crate) fn inline(
 ) -> Result<Document, LoadError> {
     let started = env.now_ms()?;
     let mut client = parent.heir().sandboxed(start.sandbox);
+    let around = pageon_net::ReferrerPolicy::UnsafeUrl.sends(&parent.url, &parent.url);
+    client.referrer = around.map(String::from).unwrap_or_default().into();
     net.borrow_mut()
         .bind_document(&mut client, start.page.map_or(0, |(_, c)| c));
     let ran = crate::scripts::run(
@@ -643,6 +647,9 @@ pub(crate) fn fetch(
     pageon_js::within(env, || fetch_now(input, env, net, options, start))
 }
 
+/// Why a frame is empty whose site forbids framing.
+pub(crate) const NOT_FRAMED: &str = "the site does not let other pages show it in a frame";
+
 fn fetch_now(
     input: &str,
     env: &dyn Env,
@@ -668,7 +675,11 @@ fn fetch_now(
         return Err(LoadError::LocalFilesOff(url.to_string()));
     }
     let mut req = match (start.parent, start.initiator) {
-        (Some(p), None) => FetchRequest::subresource(url, Dest::Frame, p.clone()),
+        (Some(p), None) => {
+            let mut r = FetchRequest::subresource(url, Dest::Frame, p.clone());
+            r.pass.referrer = start.referrer;
+            r
+        }
         // For the document that asked; the policy of the one around the frame says what may be
         // in it.
         (Some(p), Some((client, nav))) => {
@@ -684,6 +695,8 @@ fn fetch_now(
                 r.headers.push(("content-type".into(), ct.clone()));
             }
             r.form = nav.form.then(|| client.policies.clone());
+            r.pass.referrer = nav.referrer.or(Some(client.policies.referrer()));
+            r.by_user = nav.activated;
             r
         }
         (None, Some((client, nav))) => {
@@ -695,6 +708,8 @@ fn fetch_now(
             }
             r.client = Some(client.clone());
             r.form = nav.form.then(|| client.policies.clone());
+            r.pass.referrer = nav.referrer;
+            r.by_user = nav.activated;
             r
         }
         (None, None) => FetchRequest::navigate(url),
@@ -710,6 +725,7 @@ fn fetch_now(
         url: req.url.clone(),
         redirected: false,
         chain: vec![req.url.to_string()],
+        referrer: String::new(),
     };
     let response = if let Some(d) = start.preloaded {
         here(&d.content_type, d.bytes.clone())
@@ -730,6 +746,15 @@ fn fetch_now(
             c
         }
     };
+    client.referrer = response.referrer.as_str().into();
+    if !options.bypass_csp
+        && pageon_net::csp::refuses_framing(&response.headers, &url, &client.ancestors)
+    {
+        return Err(LoadError::Blocked {
+            url: url.to_string(),
+            reason: NOT_FRAMED.into(),
+        });
+    }
     if options.bypass_csp {
         client.policies.bypass();
     } else if matches!(url.scheme(), "about" | "data" | "blob")
@@ -1000,7 +1025,8 @@ pub(crate) fn fetch_stylesheets(
             failed += 1;
             continue;
         };
-        let req = FetchRequest::subresource(href, Dest::Style, client.clone());
+        let mut req = FetchRequest::subresource(href, Dest::Style, client.clone());
+        req.pass.referrer = pageon_js::policy::referrer_of(node);
         match net.borrow_mut().fetch(env, req, now) {
             Ok(r) if (200..300).contains(&r.status) => {
                 let charset = r
