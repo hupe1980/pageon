@@ -309,11 +309,6 @@ export class Tab {
     return (await this.#run("browser_workflow_run", { workflow, params }, options)).structuredContent;
   }
 
-  /** The steps of this session as a test for `@playwright/test`. */
-  async playwrightTest(options?: CallOptions): Promise<string> {
-    return (await this.#run("browser_workflow_save", { playwright: true }, options)).structuredContent.playwright;
-  }
-
   async #view(args: Json, options?: CallOptions): Promise<string> {
     // The raw view: the text of the reply wraps it in marks for models.
     return (await this.#run("browser_view", args, options)).structuredContent.view;

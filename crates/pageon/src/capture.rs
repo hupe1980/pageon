@@ -347,7 +347,6 @@ pub(crate) fn build(doc: &Document) -> Capture {
             strings: strings.list,
         }],
         frames: out_frames,
-        baselines: BTreeMap::new(),
         extras,
         meta: Meta {
             tool_version: format!("pageon {}", env!("CARGO_PKG_VERSION")),

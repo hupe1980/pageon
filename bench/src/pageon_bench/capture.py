@@ -1,6 +1,6 @@
 """CDP capture of a live Playwright page.
 
-One capture = everything every observation format needs at one step: DOM snapshots with
+One capture = everything pageon's view needs at one step: DOM snapshots with
 layout, paint order and computed styles; the accessibility tree of every frame; the frame
 tree with origins; the viewport. Cross-origin (out-of-process) iframes are captured through
 their own CDP session.
@@ -67,9 +67,7 @@ def _walk(tree: dict, parent: str | None = None):
         yield from _walk(child, frame["id"])
 
 
-def capture_page(
-    page, *, step: int = 0, nav_counter: int = 0, baselines: dict | None = None, extras: dict | None = None
-) -> dict:
+def capture_page(page, *, step: int = 0, nav_counter: int = 0) -> dict:
     """Capture `page` (a Playwright sync Page) and return the capture dict."""
     context = page.context
     cdp = context.new_cdp_session(page)
@@ -171,8 +169,6 @@ def capture_page(
         },
         "snapshots": snapshots,
         "frames": frames,
-        "baselines": dict(baselines or {}),
-        "extras": dict(extras or {}),
         "meta": {
             "captured_at": _dt.datetime.now(_dt.UTC).strftime("%Y-%m-%dT%H:%M:%SZ"),
             "tool_version": __version__,
@@ -191,9 +187,3 @@ def write_capture(capture: dict, path: str | Path) -> Path:
     with path.open("wb") as stream, gzip.GzipFile(filename="", mode="wb", fileobj=stream, mtime=0) as f:
         f.write(data)
     return path
-
-
-def read_capture(path: str | Path) -> dict:
-    """Read a capture file into a dict."""
-    with gzip.open(path, "rb") as f:
-        return json.loads(f.read())

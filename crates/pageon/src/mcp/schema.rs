@@ -312,7 +312,7 @@ pub(super) fn tool_list() -> Vec<Value> {
             "browser_workflow_save",
             "Save this session as a workflow",
             "Export session steps as JSON for browser_workflow_run. Typed values become params. Secrets stay handles.",
-            json!({"playwright": {"type": "boolean", "description": "Also return a Playwright test"}}),
+            json!({}),
             &[],
             json!({"readOnlyHint": false, "destructiveHint": false, "idempotentHint": false, "openWorldHint": false}),
         ),

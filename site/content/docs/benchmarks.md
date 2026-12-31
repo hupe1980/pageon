@@ -1,9 +1,9 @@
 +++
 title = "Benchmarks"
-description = "pageon benchmark results: startup time, memory and tokens per page view, conformance against Chromium, and a MiniWoB++ study versus Playwright MCP."
+description = "pageon benchmark results: startup time, memory and tokens per page view, revisits, and conformance against Chromium."
 weight = 50
 [extra]
-seo_title = "Browser engine benchmarks: speed, tokens, MiniWoB++"
+seo_title = "Browser engine benchmarks: speed, memory, tokens"
 group = "Reference"
 +++
 
@@ -75,57 +75,6 @@ uv run python -m pageon_bench.journeys --binary ../target/release/pageon --runs 
 ```
 
 `--case confirm --surface mcp` runs one check. `--json` adds step timings, token counts and sampled memory.
-
-## Observation formats on MiniWoB++
-
-**Study of November 2026** with pageon 0.0.1, pageon-bench 0.0.2 and one model. pageon’s full views succeeded in 160 of 375 episodes, Playwright MCP snapshots in 148. The difference is not statistically significant.
-
-Each task used three paired seeds. The 95% intervals use 10,000 bootstrap samples of the 125 task means, the paired ones of per-task differences.
-
-| Setting | |
-| --- | --- |
-| Tasks | MiniWoB++ through BrowserGym, 125 tasks × 3 runs = 375 episodes per format, 1,875 total |
-| Model | Qwen3.5-9B (4-bit), temperature 0, fixed seed, local |
-| Budget | 4,000 tokens (o200k) for every format |
-| Actions | `click`, `fill`, `select`, `press`, `scroll` and `done` through BrowserGym, up to 10 turns |
-| Page state | Same starting seed per trial. Actions can lead to different later states. |
-
-| Format | Success | 95 % CI | Tokens/step | Invalid actions |
-| --- | --- | --- | --- | --- |
-| **pageon (full views)** | **0.427** | [0.355, 0.501] | 155.6 | 0.198 |
-| pageon (diffs) | 0.408 | [0.336, 0.483] | 106.9 | 0.173 |
-| Playwright MCP snapshot | 0.395 | [0.320, 0.472] | 157.9 | 0.111 |
-| BrowserGym AXTree | 0.344 | [0.272, 0.419] | 347.3 | **0.042** |
-| browser-use 1.0 | 0.240 | [0.173, 0.309] | **93.5** | 0.296 |
-
-Paired differences (pageon full views minus the baseline), with tokens measured on real pages:
-
-| Baseline | Difference | 95 % CI | Tokens on real pages |
-| --- | --- | --- | --- |
-| Playwright MCP | +3.2 points | [−3.2, +9.9] | 0.27× |
-| BrowserGym | +8.3 points | [+1.9, +14.9] | 0.16× |
-| browser-use 1.0 | +18.7 points | [+12.8, +24.8] | 1.02× |
-
-The interval for Playwright MCP includes zero, so this study establishes neither superiority nor equivalence. The other two intervals favor pageon. Diffs used 31% fewer tokens per step than full views.
-
-The token ratios are medians of per-page ratios on 11 separate, untruncated captures of real pages.
-
-Invalid actions are the share of turns with an unreadable reply or a target that was not found. For full views these were 211 turns: 56 unreadable replies and 155 targets not found, 90 of them in three tasks. The command set has no drag and no coordinates; tasks that need them still count.
-
-### Run a new comparison
-
-The runner requests one action per observation and uses the same prompt across formats; the study above allowed several commands per turn. Compare only runs that use the same protocol.
-
-```sh
-cd bench
-uv run pageon-bench setup            # once: Chromium and MiniWoB++, pinned
-mrun serve --model qwen3.5           # or any OpenAI-compatible local server
-uv run --locked --extra baselines pageon-bench smoke --model qwen3.5
-```
-
-The [runner guide](https://github.com/hupe1980/pageon/blob/main/bench/README.md#run) covers resumable
-runs, the comparison across two model families, how to read the report, and spatial actions
-(`--spatial`).
 
 ## Engine conformance
 

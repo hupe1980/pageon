@@ -31,10 +31,7 @@ pub struct Capture {
     pub snapshots: Vec<DomSnapshot>,
     /// Frames; the first entry is the top-level frame.
     pub frames: Vec<Frame>,
-    /// Baseline outputs computed live at the capture instant, keyed by format name.
-    #[serde(default)]
-    pub baselines: BTreeMap<String, String>,
-    /// Inputs some baselines need that only the live page has (e.g. browser-use's visible text).
+    /// Facts about the page that the raw data does not hold, by name.
     #[serde(default)]
     pub extras: BTreeMap<String, String>,
     /// Provenance; never read by the views.

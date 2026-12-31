@@ -47,7 +47,7 @@ link = "@/docs/replay.md"
 [[extra.features]]
 icon = "M3 3h7v6H3zM14 15h7v6h-7zM6 9v6q0 3 3 3h5"
 title = "Workflows and WebMCP"
-text = "Rerun a solved task without a model, export it as a Playwright test, or call a tool the page declares."
+text = "Rerun a solved task without a model, or call a tool the page declares."
 link = "@/docs/workflows.md"
 
 [[extra.features]]

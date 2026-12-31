@@ -42,14 +42,14 @@
 
 - [Record, replay and reset](https://hupe1980.github.io/pageon/docs/replay/index.md): Record browser responses and actions, replay a session offline, compare results with a live site and reset to a recorded step.
 - [Preview actions offline](https://hupe1980.github.io/pageon/docs/lookahead/index.md): Preview browser actions on a sandboxed copy of the page with pageon lookahead: see predicted changes, held writes and missing resources before acting.
-- [Workflows](https://hupe1980.github.io/pageon/docs/workflows/index.md): Compile a solved browser task into a workflow that reruns without a model, stops where the site drifted, renews sign-ins and exports as a Playwright test.
+- [Workflows](https://hupe1980.github.io/pageon/docs/workflows/index.md): Compile a solved browser task into a workflow that reruns without a model, stops where the site drifted and renews sign-ins.
 
 ## Reference
 
 - [Agent readiness audit](https://hupe1980.github.io/pageon/docs/audit/index.md): Run pageon audit to find unnamed controls, blocked clicks and costly page views. See which fixes help browser agents complete tasks.
-- [Benchmarks](https://hupe1980.github.io/pageon/docs/benchmarks/index.md): pageon benchmark results: startup time, memory and tokens per page view, conformance against Chromium, and a MiniWoB++ study versus Playwright MCP.
+- [Benchmarks](https://hupe1980.github.io/pageon/docs/benchmarks/index.md): pageon benchmark results: startup time, memory and tokens per page view, revisits, and conformance against Chromium.
 - [Architecture](https://hupe1980.github.io/pageon/docs/architecture/index.md): Follow a page from HTML parsing through V8, layout and accessibility to the agent view. See how sandboxed requests and replay work.
-- [FAQ](https://hupe1980.github.io/pageon/docs/faq/index.md): Answers on pageon versus Playwright MCP and headless Chrome, site compatibility, login, CAPTCHAs, credentials, replay, Playwright tests and platforms.
+- [FAQ](https://hupe1980.github.io/pageon/docs/faq/index.md): Answers on pageon versus Playwright MCP and headless Chrome, site compatibility, login, CAPTCHAs, credentials, replay and platforms.
 - [Web platform](https://hupe1980.github.io/pageon/docs/platform/index.md): What pages can use on pageon: scripts and modules, the DOM and CSS, forms, web components, frames, networking, streams, Web Crypto, files and drag and drop.
 
 ## Optional

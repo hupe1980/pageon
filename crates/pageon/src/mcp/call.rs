@@ -453,21 +453,7 @@ pub(super) fn call_tool(
                     )
                     .collect::<Vec<_>>()
                     .join("\n");
-                    if args.get("playwright").and_then(Value::as_bool) != Some(true) {
-                        return Ok(text_result(text, json!({"workflow": wf})));
-                    }
-                    match crate::workflow::playwright(&wf) {
-                        Ok(test) => text_result(
-                            format!("{text}\n\nPlaywright test:\n{test}"),
-                            json!({"workflow": wf, "playwright": test}),
-                        ),
-                        Err(e) => tool_error(
-                            "not_exportable",
-                            e,
-                            "save without playwright, or act on a unique element and save again"
-                                .into(),
-                        ),
-                    }
+                    text_result(text, json!({"workflow": wf}))
                 }
                 Err(e) => tool_error(
                     "no_page",

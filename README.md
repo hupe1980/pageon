@@ -31,7 +31,7 @@ step 1
 - **Checked actions.** An action reports what changed and what was sent. Expect `request POST /orders 2xx`, and read the [write receipt](https://hupe1980.github.io/pageon/docs/actions/#write-receipts) before repeating an interrupted one.
 - **Stable targets.** A ref follows its element when rows move. When the element is replaced, the agent [selects again](https://hupe1980.github.io/pageon/docs/views/#refs).
 - **Limited access.** Pages run in a sandbox. You name the origins, pass credentials as [secret handles](https://hupe1980.github.io/pageon/docs/secrets/) and approve writes.
-- **Offline replay.** [Replay a recording](https://hupe1980.github.io/pageon/docs/replay/) to reproduce a failure, or compile it into a [workflow](https://hupe1980.github.io/pageon/docs/workflows/) that runs without a model and exports as a Playwright test.
+- **Offline replay.** [Replay a recording](https://hupe1980.github.io/pageon/docs/replay/) to reproduce a failure, or compile it into a [workflow](https://hupe1980.github.io/pageon/docs/workflows/) that runs without a model.
 - **Markdown from pages, PDFs and Word files.** `pageon fetch URL --dump markdown` keeps the main content and the reading order ([documents](https://hupe1980.github.io/pageon/docs/documents/)).
 - **Site crawls.** `pageon crawl URL` saves a site as Markdown files, most relevant pages first with `--query`, within robots.txt by default ([crawl](https://hupe1980.github.io/pageon/docs/crawl/)).
 - **Structured data.** `pageon extract SCHEMA` turns repeated items into typed JSON with CSS selectors and no model call ([extract](https://hupe1980.github.io/pageon/docs/extract/)).

@@ -231,7 +231,6 @@ send, `run(response_content)` returns the results to send back. See
 | `lookahead(actions)` | What the agent would see after the actions, on a fork |
 | `call_tool(name, {...}, origin=None, dialog=None)` | The result of a page's [WebMCP](@/docs/webmcp.md) tool |
 | `workflow_save()`, `workflow_run(workflow, {...})` | [Workflows](@/docs/workflows.md) |
-| `playwright_test()` | This session as a [Playwright test](@/docs/workflows.md#export-to-playwright) (a string) |
 | `takeover(reason, timeout_s=600, on_url=None)` | Waits while a person uses a live view. A [`handoff` handler](@/docs/handlers.md) gets its link, or `on_url` (printed by default) |
 | `close()` | Closes the tab |
 

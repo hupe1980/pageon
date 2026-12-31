@@ -66,12 +66,6 @@ impl PyCapture {
         self.inner.meta.step
     }
 
-    /// Baseline outputs stored at capture time, keyed by format.
-    #[getter]
-    fn baselines(&self) -> std::collections::BTreeMap<String, String> {
-        self.inner.baselines.clone()
-    }
-
     /// Centre of a node's visible box in viewport CSS pixels (for coordinate clicks), searching
     /// the given frame or, if `None`, every frame.
     #[pyo3(signature = (backend_node_id, frame_id = None))]

@@ -803,13 +803,6 @@ class AsyncTab:
         workflow: Json = r["structuredContent"]["workflow"]
         return workflow
 
-    async def playwright_test(self) -> str:
-        """This session's steps as a Playwright test (``@playwright/test``): the same steps on
-        role-and-name locators, their checks as assertions. Parameters read
-        ``PAGEON_PARAM_<NAME>``, secrets ``PAGEON_SECRET_<NAME>``."""
-        r = await self._call("browser_workflow_save", {"playwright": True})
-        return str(r["structuredContent"]["playwright"])
-
     async def workflow_run(self, workflow: Json, params: Mapping[str, str] | None = None) -> Json:
         """Run a workflow without deciding each step; returns the report (``status`` is
         ``done`` or ``drifted``, with ``stop`` saying where, why and what the page offers).

@@ -20,7 +20,7 @@ The `pageon` command drives a sandboxed browser from the shell. Use `pageon open
 | `pageon cdp` (alias `pageon bidi`) | Serve Puppeteer, Playwright and WebDriver BiDi clients on one port |
 | `pageon bench URL…` | Measure how fast pages open: first view, cold sessions, warm opens, CPU, memory, layouts, tokens |
 | `pageon replay FILE` | Re-run a recorded session and check every step reaches the same page |
-| `pageon workflow compile/run/export` | Turn a recorded session into a workflow; run it without a model; [export it as a Playwright test](@/docs/workflows.md#export-to-playwright) |
+| `pageon workflow compile/run` | Turn a recorded session into a [workflow](@/docs/workflows.md); run it without a model |
 | `pageon identity new/directory` | Create and publish a Web Bot Auth identity |
 
 ## Sessions
@@ -179,7 +179,6 @@ Screenshot options: `--screenshot FILE` (`.png`, `.jpg`), `--full-page`, `--mark
 | `replay` | `--to N` (stop there and print the page, as `--dump` says), `--live`, `--approve`, `--trace FILE`, `--report` (what each step cost) |
 | `mcp` | `--local ADDRESS`, `--http [PORT]`, `--allow-origin`, `--otlp URL`, `--detail full\|compact`, `--allow-javascript-exec`, `--downloads DIR`, `--tools SET` ([tool groups](@/docs/mcp.md#tools)), `--crawl-dir DIR`, `--crawl-identity FILE`, `--ui`, `--approve` (viewer) or `--approve=client` ([the MCP client asks](@/docs/security.md#in-the-mcp-client)), `--sign-in FILE` |
 | `workflow run` | `--param NAME=VALUE`, `--downloads DIR`, `--approve` |
-| `workflow export` | `-o FILE` (default stdout); `-` reads the workflow from stdin |
 | `cdp` | `--local ADDRESS`, `--port`, `--allow-origin`, `--discovery` |
 
 ## bench

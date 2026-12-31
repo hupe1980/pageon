@@ -1,28 +1,23 @@
 [project]
 name = "pageon-bench"
 version = "0.0.2"
-description = "Compare browser observations, offline agent workflows and engine performance with pageon"
+description = "Measure pageon beside other builds and engines"
 license = "MIT OR Apache-2.0"
 requires-python = ">=3.11,<3.14"
 dependencies = [
     "pageon",
     "playwright>=1.49",
-    "browsergym-core>=0.13",
-    "browsergym-miniwob>=0.13",
-    "openai>=1.50",
     "numpy>=1.26",
     "pillow>=10",
     "psutil>=5.9",
 ]
 
-[project.optional-dependencies]
-baselines = ["browser-use==1.0.2"]
-
 [project.scripts]
 pageon-bench = "pageon_bench.cli:main"
 
 [dependency-groups]
-dev = ["pydantic>=2", "pyright>=1.1.414", "pytest>=8", "ruff>=0.6"]
+# BrowserGym: the tests of `pageon.browsergym` in bindings/python/tests.
+dev = ["browsergym-core>=0.13", "browsergym-miniwob>=0.13", "pydantic>=2", "pyright>=1.1.414", "pytest>=8", "ruff>=0.6"]
 
 [tool.uv.sources]
 pageon = { path = "../bindings/python", editable = true }

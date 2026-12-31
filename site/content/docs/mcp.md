@@ -130,7 +130,7 @@ each connection. The default is `core`. Name sets, groups or single tools, comma
 | `recover` | `browser_receipt` (the [write decisions](@/docs/actions.md#write-receipts) of a write that is not confirmed), `browser_reset`, `browser_lookahead` | yes |
 | `page` | `browser_call_tool` ([page tools](#page-tools-webmcp)) | yes |
 | `people` | `browser_takeover` | yes |
-| `workflow` | `browser_workflow_save` (`{"playwright": true}` adds a [Playwright test](@/docs/workflows.md#export-to-playwright)), `browser_workflow_run` | no |
+| `workflow` | `browser_workflow_save`, `browser_workflow_run` | no |
 | `crawl` | [`browser_crawl`](@/docs/crawl.md#mcp-and-python) saves a site as Markdown files under `--crawl-dir`; `query` visits the most relevant pages first, `external` adds linked sites one hop, `warc` archives every exchange, `extract` writes records to `data.jsonl`, `{"map": true}` lists its URLs | no |
 
 | `--tools` | Tools | About this many o200k tokens of `tools/list` |

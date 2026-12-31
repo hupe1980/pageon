@@ -1,4 +1,4 @@
-//! `pageon workflow`: compile a recording, export it as a test, run it.
+//! `pageon workflow`: compile a recording, run it.
 
 use std::path::PathBuf;
 use std::process::ExitCode;
@@ -18,15 +18,6 @@ pub enum WorkflowCommand {
         /// The recording.
         recording: PathBuf,
         /// Where to write the workflow [default: stdout].
-        #[arg(short, long, value_name = "FILE")]
-        out: Option<PathBuf>,
-    },
-    /// Write a workflow as a Playwright test (`@playwright/test`): the same steps on
-    /// role-and-name locators, its checks as assertions.
-    Export {
-        /// The workflow (`-` reads stdin).
-        file: PathBuf,
-        /// Where to write the test [default: stdout].
         #[arg(short, long, value_name = "FILE")]
         out: Option<PathBuf>,
     },
@@ -97,44 +88,6 @@ pub fn run(command: WorkflowCommand) -> ExitCode {
                     String::new()
                 } else {
                     format!("; parameters: {}", params.join(", "))
-                }
-            );
-            ExitCode::SUCCESS
-        }
-        WorkflowCommand::Export { file, out } => {
-            let wf = match read_workflow(&file) {
-                Ok(w) => w,
-                Err(code) => return code,
-            };
-            let test = match pageon::workflow::playwright(&wf) {
-                Ok(t) => t,
-                Err(e) => {
-                    eprintln!("error: cannot export {}: {e}", file.display());
-                    return ExitCode::from(2);
-                }
-            };
-            match &out {
-                Some(path) => {
-                    if let Err(e) = std::fs::write(path, &test) {
-                        eprintln!("error: cannot write {}: {e}", path.display());
-                        return ExitCode::from(1);
-                    }
-                }
-                None => print!("{test}"),
-            }
-            let mut vars: Vec<&str> = test
-                .split('"')
-                .filter(|v| v.starts_with("PAGEON_PARAM_") || v.starts_with("PAGEON_SECRET_"))
-                .collect();
-            vars.sort_unstable();
-            vars.dedup();
-            eprintln!(
-                "exported {} steps as a Playwright test{}",
-                wf.steps.len(),
-                if vars.is_empty() {
-                    String::new()
-                } else {
-                    format!("; it reads {}", vars.join(", "))
                 }
             );
             ExitCode::SUCCESS

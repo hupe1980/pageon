@@ -22,6 +22,8 @@ All notable changes to this project are documented here. The format follows
 - A view describes at most 40 page tools and names others; after the first view of a page it lists only new, changed and withdrawn ones.
 - `find` lists elements that match only some of the words only when nothing matches them all.
 - Rust: `takeover::Live::start` takes `LiveOptions`, `Live::wait` an answer from elsewhere, and `takeover::Ended` has `Refused` and is no longer `Copy`.
+- The Playwright test export of workflows is gone: `pageon workflow export`, the `playwright` argument of `browser_workflow_save`, `playwright_test()`, `playwrightTest()` and `workflow::playwright`. Playwright over CDP and `replay --trace` stay.
+- `Capture` has no `baselines` (Rust and Python).
 
 ### Added
 

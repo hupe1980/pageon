@@ -1,7 +1,7 @@
 # pageon-bench
 
-Measure pageon: speed and memory of builds, a comparison with Chromium, live fetching on Webstone,
-offline agent tasks, and observation formats with a local model. Published results are on the
+Measure pageon: speed and memory of builds, a comparison with Chromium, live fetching on Webstone
+and offline agent tasks. Published results are on the
 [benchmarks page](https://hupe1980.github.io/pageon/docs/benchmarks/).
 
 ## Compare browser builds on the same input
@@ -157,112 +157,20 @@ Each worker gets a private home, one approved loopback origin, a synthetic secre
 
 To compare two binaries, add `--against /absolute/path/to/other/pageon --runs 30 --json` on an idle host. The runner alternates pairs with the same installed binding and compares only complete matrices with matching settings. Intervals use 2,000 paired bootstrap resamples of the median difference (candidate minus comparison). Treat p95 as exploratory below 100 pairs.
 
-## Observation format study
-
-Compare observation formats on MiniWoB++ through BrowserGym using a local model. Record the browser, model and adapter versions with each run.
-
-| Format | Source |
-| --- | --- |
-| `pageon_full`, `pageon_diff` | pageon's `ax` view (`crates/pageon-agent`) |
-| `playwright_mcp` | Playwright's `page.aria_snapshot(mode="ai")`, the snapshot Playwright MCP sends |
-| `browsergym` | BrowserGym's `flatten_axtree_to_str` |
-| `browser_use` | browser-use 1.0's own `state()` code |
-
-### Comparison controls
-
-- **Same page state.** Each format starts with the same task seed. Its actions determine subsequent states.
-- **Same model and prompt.** One model and one prompt serve every format.
-- **Same budget.** Every format is cut to the same o200k budget.
-- **Same actions.** Each turn sends one of `click`, `fill`, `select`, `press`, `scroll` or `done`. Drag and coordinate-only tasks remain in the denominator for the default text protocol.
-
-## Run
-
-Start a local OpenAI-compatible server with the model you want to test. From `bench/` run
-
-```sh
-uv run pageon-bench setup
-uv run --locked --extra baselines pageon-bench smoke --model "$MODEL"
-```
-
-For a resumable run, set `MODEL_SHA256` to the 64 lowercase hex digits of the exact model
-artifact. Verify which weights the server is using. The runner records your declaration and
-cannot attest a remote server. Use the local MiniWoB++ fixtures installed by setup.
-
-```sh
-uv run --locked --extra baselines pageon-bench run --model "$MODEL" \
-  --model-family "$FAMILY" --model-digest "$MODEL_SHA256" --quantization "$PRECISION" \
-  --run-dir runs/first
-```
-
-Repeat with a distinct model family and `runs/second`. Set a time and spending limit before
-starting either run. `--max-hours` stops scheduling new episodes. It cannot stop a request
-already in flight or enforce a provider bill.
-
-```sh
-uv run --locked --extra baselines pageon-bench compare runs/first runs/second
-```
-
-This offline command reads 3,750 trials across 125 tasks, three seeds, five formats and two
-models. It compares `pageon_full` with `playwright_mcp` in that order. A pass requires a
-positive lower 95% bound on paired task success and no higher observation tokens per success
-in both families. The interval uses 10,000 bootstrap samples of tasks with seed 42. Exit 0
-means pass and 4 means inconclusive. The single-run `gate` is exploratory.
-
-## Read the report
-
-`report.md` and `report.json` count observation tokens from failed turns and failed episodes.
-Three 100-token attempts with two successes cost 150 observation tokens per success.
-Zero successes or missing token data make that ratio unavailable. Provider usage and elapsed
-time are separate. Automatic SDK retries are disabled. Running a new turn counts again.
-
-Resume with the same command and dependencies. A changed model, adapter, native extension or
-fixture requires a new directory. Missing, duplicate or interrupted trials prevent a decisive
-comparison. Reports use numbered task IDs in configuration order. Keep the configuration,
-captures, model replies and error logs private.
-
-## Spatial actions
-
-Use `--spatial` to test point selection and list reordering with the same extra information
-for every format. Start the model as above, then run a focused check.
-
-```sh
-uv run --locked --extra baselines pageon-bench run --spatial --tasks drag-items --runs 1
-```
-
-The observation lists up to 48 visible centers in the top document, grouped by row.
-Copy a displayed pair into `point X Y` or two pairs into `drag X1 Y1 X2 Y2`. Coordinates
-are viewport CSS pixels measured from the top left. The runner checks both endpoints again
-before sending input. The map uses at most half the observation budget. Its cost is included
-in tokens per step. Offline text-only ratios are unavailable for spatial runs.
-
-When a chart lists axes, use `plot X Y` with the printed values. For example, `plot 20 -5`
-selects the intersection of column 20 and row −5. The runner needs a regular SVG grid
-of at least three rows and three columns with unambiguous integer labels on both axes.
-It checks the labels again before clicking. For pixel actions on these grids, combine
-any listed pixel X with any listed pixel Y. Compare only runs with the same protocol.
-
-To verify actual fixture rewards with a scripted controller, install the fixtures and Chromium
-with `pageon-bench setup`, then run the following without a model.
-
-```sh
-PAGEON_TEST_CHROMIUM=1 PAGEON_TEST_MINIWOB=1 uv run --locked --extra baselines pytest -q tests/test_spatial.py
-```
-
 ## Other commands
 
 | Command | Purpose |
 | --- | --- |
-| `observe <url or capture> --all` | Every format side by side, with token counts |
+| `setup` | Install Chromium and the pinned MiniWoB++ pages that pageon's own tests load |
 | `capture <url> -o file` | Capture a real page for the corpus (honours robots.txt) |
 | `corpus` | Rebuild the constructed corpus from `fixtures/` |
 | `paint-parity [--out PATH]` | Compare screenshots with Chromium and write Markdown to stdout or a file |
-| `fidelity` | Check the baseline reproductions against their reference implementations |
 | `revisit` | First view cold and warm from the state directory's HTTP cache |
 | `geometry-oracle`, `scroll-oracle` | Refresh Chromium's reference values for the layout tests |
 
 ## Development
 
 ```sh
-uv run pytest           # statistics, gate rule, action parsing; no browser, no model
+uv run pytest           # no browser, no model
 uv run ruff check src tests
 ```

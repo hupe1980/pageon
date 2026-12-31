@@ -1,9 +1,9 @@
 +++
 title = "Workflows"
-description = "Compile a solved browser task into a workflow that reruns without a model, stops where the site drifted, renews sign-ins and exports as a Playwright test."
+description = "Compile a solved browser task into a workflow that reruns without a model, stops where the site drifted and renews sign-ins."
 weight = 42
 [extra]
-seo_title = "Rerun browser tasks without an LLM, export to Playwright"
+seo_title = "Rerun browser tasks without an LLM"
 group = "Reproducible sessions"
 +++
 
@@ -75,49 +75,6 @@ then save: the session compiles into the repaired workflow. Over MCP that is
 `--tools core,workflow`); in Python `tab.workflow_run(...)` and
 `tab.workflow_save()`. Workflows travel as JSON in tool arguments; the server never reads or
 writes files a model names.
-
-## Export to Playwright
-
-A workflow exports as a Playwright test, a regression test that runs in Chromium, Firefox and
-WebKit:
-
-```sh
-pageon workflow compile ep.json | pageon workflow export - -o sign-in.spec.ts
-PAGEON_SECRET_SHOP=… npx playwright test sign-in.spec.ts
-```
-
-{% raw %}
-```js
-test("workflow from https://shop.example/login", async ({ page }) => {
-  await page.goto("https://shop.example/login");
-
-  // 1. type textbox "User"
-  await page.getByRole("textbox", { name: "User", exact: true }).fill(params["user"]);
-
-  // 2. type textbox "Password"
-  await page.getByRole("textbox", { name: "Password", exact: true }).fill(secret("PAGEON_SECRET_SHOP"));
-
-  // 3. click button "Sign in"
-  await page.getByRole("button", { name: "Sign in", exact: true }).click();
-  await page.waitForURL(place(/^https:\/\/shop\.example\/account$/));
-
-  // 4. click link "Reports"
-  await page.getByRole("link", { name: "Reports", exact: true }).click();
-});
-```
-{% endraw %}
-
-- Each step becomes one statement on `getByRole(role, { name, exact: true })`.
-- Checks become assertions with pageon's meaning: URL patterns ignore query and fragment,
-  `see`/`no` ignore case and spacing, `request` and `download` waits start before the step.
-- Parameters read `PAGEON_PARAM_<NAME>` (the recorded value is the default); secrets read only
-  `PAGEON_SECRET_<NAME>` and never appear in the file.
-- Steps without a faithful Playwright form fail the export, naming the step: a recorded ref
-  without role and name, an ambiguous target, a WebMCP tool call, an upload of a download.
-- A pageon run follows a renamed label and reports soft drift; the exported test fails instead.
-
-Over MCP, `browser_workflow_save` with `{"playwright": true}` adds the test to its reply; in
-Python, `tab.playwright_test()`; in Rust, `pageon::workflow::playwright(&workflow)`.
 
 ## Sign-ins that renew
 

@@ -1,6 +1,6 @@
 +++
 title = "FAQ"
-description = "Answers on pageon versus Playwright MCP and headless Chrome, site compatibility, login, CAPTCHAs, credentials, replay, Playwright tests and platforms."
+description = "Answers on pageon versus Playwright MCP and headless Chrome, site compatibility, login, CAPTCHAs, credentials, replay and platforms."
 weight = 52
 [extra]
 group = "Reference"
@@ -22,10 +22,6 @@ Run `brew install hupe1980/tap/pageon`, `pip install pageon` or `npm install pag
 ## Which languages can I use?
 
 [Python](@/docs/python.md), [TypeScript and JavaScript](@/docs/typescript.md) and [Rust](@/docs/rust.md) have packages. Any MCP client can use the [MCP server](@/docs/mcp.md), any shell the [CLI](@/docs/cli.md), and [Puppeteer and Playwright](@/docs/cdp.md) connect over CDP.
-
-## Can I turn an agent's run into a Playwright test?
-
-Yes. Record the session, compile it into a [workflow](@/docs/workflows.md) and export it: `pageon workflow compile ep.json | pageon workflow export - -o task.spec.ts`. The test runs in Chromium, Firefox and WebKit.
 
 ## Will my site work?
 
