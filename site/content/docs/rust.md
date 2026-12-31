@@ -72,8 +72,8 @@ let config = pageon::Config::new()
 for warning in config.check()? {
     eprintln!("warning: {warning}");
 }
-let stdin = std::io::stdin();
-pageon::mcp::serve_with(&config, Default::default(), stdin.lock(), std::io::stdout())?;
+let stdin = std::io::BufReader::new(std::io::stdin());
+pageon::mcp::serve_with(&config, Default::default(), stdin, std::io::stdout())?;
 ```
 
 The agent's live writes need `.origin(...)` and `.approver(...)` or `.guard(...)`; [a page's own writes](@/docs/security.md#page-writes) before the agent acts are sent. `config.permissions()?` returns the grant counts. `Config::run_on` applies the live policy to caller-supplied environments. Direct `Policy::new` and raw `Config::network` are lower-level building blocks without these defaults: a `Policy` without origin sets lets everything through.

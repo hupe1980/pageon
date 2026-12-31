@@ -98,6 +98,8 @@ Pages send writes on their own, such as a feed that loads its next items with a 
 - it is not a crawl;
 - it goes to a public address. With `--local` or the private network allowed, only to the site of the page and of the document that sends it, so that a public page cannot change a router or a development server.
 
+A beacon (`navigator.sendBeacon`) is a write like any other, but nobody is asked about one: it is sent where a write is sent without a question, and counted as not sent otherwise. Pages use beacons for statistics and cannot read an answer.
+
 Holding these writes would keep nothing back: the page may send the same data in the address of a `GET`. To refuse them, name the task's [origins](#origin-sets) or [block trackers](#block-ads-and-trackers).
 
 Once the agent has acted on a site, every write of its pages and frames needs a grant and a decision. The broker keeps that record, but the page's process says which page sends a request, so a hijacked process could name another site. Origin sets, block lists, the private network and `HttpOnly` cookies do not depend on it. An approver or guard still sees a page's own writes, labelled `background`.

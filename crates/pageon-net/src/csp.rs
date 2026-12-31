@@ -264,7 +264,7 @@ impl Policies {
         let (about, what) = match dest {
             Dest::Script => (About::Script, "Loading the script"),
             Dest::Worker => (About::Worker, "Creating a worker from"),
-            Dest::Fetch | Dest::Xhr | Dest::WebSocket | Dest::EventSource => {
+            Dest::Fetch | Dest::Xhr | Dest::Beacon | Dest::WebSocket | Dest::EventSource => {
                 (About::Connect, "Connecting to")
             }
             Dest::Frame => (About::Frame, "Framing"),

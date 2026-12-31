@@ -1045,6 +1045,13 @@ impl<'s, E: Env> Tab<'s, E> {
             .map_or(0, |(_, i)| i)
     }
 
+    /// The frame that had the focus last, and the element that has it there.
+    fn focus(&self) -> (usize, Option<pageon_dom::NodeId>) {
+        let frame = self.focused_frame();
+        let live = self.frame_document(frame).and_then(|d| d.live.as_ref());
+        (frame, live.and_then(|l| l.engine.borrow().focused(l.realm)))
+    }
+
     /// The live state of frame `frame`, if its engine runs.
     pub(crate) fn live_if_started(&self, frame: usize) -> Option<Rc<LiveDoc>> {
         self.frame_document(frame)?.live.clone()

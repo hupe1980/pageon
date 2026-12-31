@@ -1,5 +1,6 @@
 //! Streamable HTTP for MCP 2026-07-28: one POST endpoint on 127.0.0.1 at a path with a
-//! per-run token, one request at a time. A reply is JSON, or an SSE stream once the call sends
+//! per-run token. Connections are read side by side, calls run one at a time, and a client that
+//! closes its connection cancels its call. A reply is JSON, or an SSE stream once the call sends
 //! a notification (a takeover's progress); the final response ends the stream.
 //!
 //! Refused before anything reaches the browser: a foreign `Host` (DNS rebinding), another
@@ -9,6 +10,7 @@
 
 use std::io::Write;
 use std::net::{TcpListener, TcpStream};
+use std::sync::{Arc, Condvar, Mutex, PoisonError};
 use std::time::Duration;
 
 use serde_json::{Value, json};
@@ -25,7 +27,10 @@ pub struct HttpOptions {
     pub allow_origins: Vec<String>,
 }
 
-/// How long a request's head and body may take to arrive: requests are served one at a time.
+/// Most connections read at a time.
+const READING: usize = 32;
+
+/// How long a request's head and body may take to arrive.
 const DEADLINE: Duration = Duration::from_secs(2);
 
 /// Binds, prints the endpoint URL on stderr, and serves until the process ends.
@@ -46,10 +51,38 @@ pub(super) fn serve(
     let path = format!("/mcp/{token}");
     eprintln!("MCP endpoint: http://127.0.0.1:{port}{path}");
     let mut server = Server::new(true, otlp, extras);
-    for stream in listener.incoming().flatten() {
-        // Replies go out in more than one write; Nagle would hold the tail for a delayed ACK.
-        let _ = stream.set_nodelay(true);
-        handle(b, &mut server, &stream, &path, &options.allow_origins);
+    // Each connection is read on a thread of its own: one that says nothing delays nobody.
+    let (calls, next) = std::sync::mpsc::sync_channel(READING);
+    let allow = options.allow_origins.clone();
+    std::thread::spawn(move || {
+        let (path, allow) = (Arc::new(path), Arc::new(allow));
+        let places = Arc::new((Mutex::new(0usize), Condvar::new()));
+        for stream in listener.incoming().flatten() {
+            {
+                let taken = places.0.lock().unwrap_or_else(PoisonError::into_inner);
+                let mut taken = places
+                    .1
+                    .wait_while(taken, |n| *n >= READING)
+                    .unwrap_or_else(PoisonError::into_inner);
+                *taken += 1;
+            }
+            let (path, allow, places, calls) =
+                (path.clone(), allow.clone(), places.clone(), calls.clone());
+            std::thread::spawn(move || {
+                // Replies go out in more than one write; Nagle would hold the tail for a
+                // delayed ACK.
+                let _ = stream.set_nodelay(true);
+                let msg = read(&stream, &path, &allow);
+                *places.0.lock().unwrap_or_else(PoisonError::into_inner) -= 1;
+                places.1.notify_one();
+                if let Some(msg) = msg {
+                    let _ = calls.send((stream, msg));
+                }
+            });
+        }
+    });
+    for (stream, msg) in next {
+        answer(b, &mut server, &stream, &msg);
         drop(stream);
         server.save(b);
     }
@@ -122,20 +155,32 @@ fn mismatch(req: &Request, msg: &Value) -> Option<String> {
     None
 }
 
-fn handle(
-    b: &mut dyn Backend,
-    server: &mut Server,
-    stream: &TcpStream,
-    path: &str,
-    allow: &[String],
-) {
+/// Reads the call of one connection; anything else is answered here and is `None`.
+fn read(stream: &TcpStream, path: &str, allow: &[String]) -> Option<Value> {
     let _ = stream.set_write_timeout(Some(Duration::from_secs(5)));
-    let Some(req) = Request::read(stream, DEADLINE, MAX_LINE) else {
-        return; // too slow, too large a head, or not HTTP: drop the connection
+    // Too slow, too large a head, or not HTTP: the connection is dropped.
+    let req = Request::read(stream, DEADLINE, MAX_LINE)?;
+    let msg = match call(stream, &req, path, allow) {
+        Ok(msg) => msg,
+        Err(()) => return None,
+    };
+    if let Some(m) = mismatch(&req, &msg) {
+        let body =
+            json!({"jsonrpc": "2.0", "id": msg["id"], "error": {"code": -32020, "message": m}});
+        respond(stream, "400 Bad Request", "", body.to_string().as_bytes());
+        return None;
+    }
+    Some(msg)
+}
+
+/// The call in `req`, or it was answered.
+fn call(stream: &TcpStream, req: &Request, path: &str, allow: &[String]) -> Result<Value, ()> {
+    let refuse = |status: &str, code: i64, message: &str| {
+        refuse(stream, status, code, message);
+        Err(())
     };
     if !req.is_for_loopback() {
         return refuse(
-            stream,
             "400 Bad Request",
             -32600,
             "Host header is not a loopback name (pageon only serves 127.0.0.1)",
@@ -143,14 +188,14 @@ fn handle(
     }
     if req.path.split('?').next() != Some(path) {
         return refuse(
-            stream,
             "404 Not Found",
             -32600,
             "not found: use the URL pageon mcp --http printed",
         );
     }
     if req.method != "POST" {
-        return respond(stream, "405 Method Not Allowed", "Allow: POST\r\n", b"");
+        respond(stream, "405 Method Not Allowed", "Allow: POST\r\n", b"");
+        return Err(());
     }
     if let Some(origin) = req.header("origin")
         && !allow
@@ -158,7 +203,6 @@ fn handle(
             .any(|a| a == "*" || a.eq_ignore_ascii_case(origin))
     {
         return refuse(
-            stream,
             "403 Forbidden",
             -32600,
             &format!(
@@ -173,7 +217,6 @@ fn handle(
     };
     if let Some(status) = status {
         return refuse(
-            stream,
             status,
             -32600,
             "send the body with a Content-Length of at most 4 MiB",
@@ -183,23 +226,31 @@ fn handle(
     let msg: Value = match serde_json::from_slice(body) {
         Ok(v) => v,
         Err(e) => {
-            return refuse(
-                stream,
-                "400 Bad Request",
-                -32700,
-                &format!("parse error: {e}"),
-            );
+            return refuse("400 Bad Request", -32700, &format!("parse error: {e}"));
         }
     };
-    // Notifications and responses: accepted, nothing to answer.
-    if msg.get("id").is_none() || msg.get("method").is_none() {
-        return respond(stream, "202 Accepted", "", b"");
+    match super::transport::kind(&msg) {
+        Ok(super::transport::Kind::Request) => Ok(msg),
+        // Notifications and responses: accepted, nothing to answer.
+        Ok(_) => {
+            respond(stream, "202 Accepted", "", b"");
+            Err(())
+        }
+        Err(answer) => {
+            let body = answer.to_string();
+            respond(stream, "400 Bad Request", "", body.as_bytes());
+            Err(())
+        }
     }
-    if let Some(m) = mismatch(&req, &msg) {
-        let body =
-            json!({"jsonrpc": "2.0", "id": msg["id"], "error": {"code": -32020, "message": m}});
-        return respond(stream, "400 Bad Request", "", body.to_string().as_bytes());
-    }
+}
+
+/// Runs a call and answers it, unless its client is gone by then.
+fn answer(b: &mut dyn Backend, server: &mut Server, stream: &TcpStream, msg: &Value) {
+    let watch = {
+        use std::os::fd::AsFd as _;
+        super::backend::Watch::new(stream.as_fd())
+    };
+    *b.client() = watch.1.clone();
     // A notification turns the reply into an event stream; the reply ends it.
     let mut streaming = false;
     let event = |m: &Value, streaming: &mut bool| {
@@ -211,7 +262,12 @@ fn handle(
         let _ = write!(s, "event: message\ndata: {m}\n\n");
         let _ = s.flush();
     };
-    let reply = server.handle(b, &msg, &mut |n| event(&n, &mut streaming));
+    let reply = server.handle(b, msg, &mut |n| event(&n, &mut streaming));
+    let gone = b.client().stopped();
+    *b.client() = super::Client::default();
+    if gone {
+        return;
+    }
     let Some(reply) = reply else {
         return respond(stream, "202 Accepted", "", b"");
     };

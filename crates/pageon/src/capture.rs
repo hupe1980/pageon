@@ -663,6 +663,7 @@ fn view_role(dom: &pageon_dom::Dom, node: &pageon_ax::AxNode, root: bool) -> Str
             "time" => "InputTime".into(),
             "datetime-local" => "DateTime".into(),
             "color" => "ColorWell".into(),
+            "file" => "file".into(),
             _ => node.role.into(),
         },
         _ if node.role == "graphics-document" => "image".into(),

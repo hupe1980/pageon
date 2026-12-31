@@ -450,10 +450,10 @@ def test_upload_a_staged_file(tmp_path: Path, sandbox: bool) -> None:
     with Browser(replay=rec, sandbox=sandbox, files=staged, robots="ignore", binary=BIN) as browser:
         tab = browser.open("https://jobs.test/")
         page = tab.observe(full=True)
-        tab.upload(ref(page, "button", "CV"), "cv")
+        tab.upload(ref(page, "file", "CV"), "cv")
         assert "got cv.txt" in tab.observe(full=True)
         with pytest.raises(ActionError) as err:
-            tab.upload(ref(page, "button", "CV"), "/etc/passwd")
+            tab.upload(ref(page, "file", "CV"), "/etc/passwd")
         assert "is not staged" in str(err.value)
 
 

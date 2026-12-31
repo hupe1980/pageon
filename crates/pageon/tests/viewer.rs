@@ -437,11 +437,27 @@ fn supervise(caged: bool) {
         mcp.reply(Duration::from_millis(400)).is_none(),
         "a paused session answered"
     );
+    // A vendor toolset's click waits as well.
+    let before = posts.lock().map(|p| p.len()).unwrap_or(0);
+    let turn = json!({"jsonrpc": "2.0", "id": 900, "method": "pageon/toolset/run", "params": {
+        "toolset": "browser_toolset_20260801", "calls": [{"type": "tool_use", "id": "t1",
+            "toolset_name": "browser", "name": "left_click",
+            "input": {"target": {"type": "ref", "ref": "e1"}}}]}});
+    let _ = writeln!(mcp.input, "{turn}");
+    assert!(
+        mcp.reply(Duration::from_millis(400)).is_none(),
+        "a paused session ran a toolset"
+    );
+    assert_eq!(posts.lock().map(|p| p.len()).unwrap_or(0), before);
     assert_eq!(
         viewer.post("/resume", "", &viewer.token.clone(), Some(&own)),
         204
     );
     assert!(mcp.reply(Duration::from_secs(30)).is_some());
+    let turn = mcp.replies.recv_timeout(Duration::from_secs(30));
+    let turn = turn.unwrap_or_else(|e| panic!("{e}"));
+    assert_eq!(turn["id"], 900, "{turn}");
+    assert!(turn["result"]["results"][0]["is_error"] != true, "{turn}");
 
     // Nothing the viewer streamed holds the secret.
     let (s, js) = viewer.get("/app.js");

@@ -574,10 +574,15 @@ fn in_process_mcp_refuses_required_run_memory() {
         },
         ..Default::default()
     };
-    let mut output = Vec::new();
-    let result = pageon::mcp::serve(Replay::new(Log::default()), opts, &b""[..], &mut output);
+    let output = Written::default();
+    let result = pageon::mcp::serve(
+        Replay::new(Log::default()),
+        opts,
+        std::io::empty(),
+        output.clone(),
+    );
     assert!(matches!(result, Err(e) if e.contains("memory") && e.contains("sandbox")));
-    assert!(output.is_empty());
+    assert!(output.text().is_empty());
 }
 
 #[cfg(target_os = "linux")]

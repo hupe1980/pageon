@@ -96,6 +96,7 @@ pub(super) fn call(
     ready: Option<&Ready>,
     args: &Value,
     token: Option<Value>,
+    stop: &AtomicBool,
     notify: &mut dyn FnMut(Value),
 ) -> Value {
     let Some(ready) = ready else {
@@ -188,13 +189,12 @@ pub(super) fn call(
             );
         }
     };
-    let stop = AtomicBool::new(false);
     let r = crate::crawl::crawl(
         &ready.config,
         &options,
         ready.sandbox.clone(),
         &mut progress,
-        &stop,
+        stop,
     );
     let s = match r {
         Ok(s) => s,

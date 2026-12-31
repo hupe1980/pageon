@@ -379,8 +379,8 @@ pub fn value(dom: &Dom, id: NodeId) -> String {
     attr(dom, id, "value").unwrap_or_default().to_string()
 }
 
-/// What to write into an input whose type takes only values of one format: its name and an
-/// example, when `v` is no such value. Empty clears those that can be empty.
+/// What to write into an input whose type takes only values of one format: its name and the
+/// format with an example, when `v` is no such value. Empty clears those that can be empty.
 pub fn malformed(dom: &Dom, id: NodeId, v: &str) -> Option<(&'static str, &'static str)> {
     if !html(dom, id, "input") {
         return None;
@@ -388,14 +388,17 @@ pub fn malformed(dom: &Dom, id: NodeId, v: &str) -> Option<(&'static str, &'stat
     let t = input_type(dom, id);
     let v = v.trim();
     let (kind, example) = match t.as_str() {
-        "date" => ("date", "2027-03-05"),
-        "month" => ("month", "2027-03"),
-        "week" => ("week", "2027-W09"),
-        "time" => ("time", "14:30"),
-        "datetime-local" => ("date and time", "2027-03-05T14:30"),
-        "number" => ("number", "12.5"),
-        "range" => ("number", "12.5"),
-        "color" => ("colour", "#1a73e8"),
+        "date" => ("date", "YYYY-MM-DD, for example 2027-03-05"),
+        "month" => ("month", "YYYY-MM, for example 2027-03"),
+        "week" => ("week", "YYYY-Www, for example 2027-W09"),
+        "time" => ("time", "HH:MM in 24 hours, for example 14:30"),
+        "datetime-local" => (
+            "date and time",
+            "YYYY-MM-DDTHH:MM, for example 2027-03-05T14:30",
+        ),
+        "number" => ("number", "digits with a point, for example 12.5"),
+        "range" => ("number", "digits with a point, for example 12.5"),
+        "color" => ("colour", "#RRGGBB, for example #1a73e8"),
         _ => return None,
     };
     let fits = match Numeric::of(&t) {

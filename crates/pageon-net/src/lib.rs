@@ -85,6 +85,8 @@ pub enum Dest {
     Fetch,
     /// `XMLHttpRequest`.
     Xhr,
+    /// `navigator.sendBeacon()`: a report whose answer no script gets.
+    Beacon,
     /// The site's robots.txt, fetched before its first page.
     Robots,
     /// A WebSocket's handshake (`GET`) and frames (`SEND`).
@@ -106,6 +108,7 @@ impl Dest {
             Self::Image => "image",
             Self::Fetch => "fetch",
             Self::Xhr => "xhr",
+            Self::Beacon => "beacon",
             Self::Robots => "robots",
             Self::WebSocket => "websocket",
             Self::EventSource => "eventsource",

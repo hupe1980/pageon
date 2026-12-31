@@ -25,6 +25,7 @@ const MAX_HELD: usize = 6;
 /// Roles rendered as actionable element lines without descending.
 const LEAF: &[&str] = &[
     "button",
+    "file",
     "link",
     "textbox",
     "searchbox",
@@ -1757,7 +1758,9 @@ fn role_label(role: &str) -> &str {
     match role {
         "DisclosureTriangle" => "disclosure",
         "ColorWell" => "color",
-        "Date" | "DateTime" | "InputTime" => "date",
+        "Date" => "date",
+        "DateTime" => "datetime",
+        "InputTime" => "time",
         r => r,
     }
 }

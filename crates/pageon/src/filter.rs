@@ -135,6 +135,7 @@ impl RequestFilter for BlockList {
             "style" => "stylesheet",
             "fetch" | "xhr" | "eventsource" => "xmlhttprequest",
             "worker" => "script",
+            "beacon" => "ping",
             other => other,
         };
         let host = r.url.host_str()?;

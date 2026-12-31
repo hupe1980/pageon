@@ -101,33 +101,95 @@ impl crate::replay::Driver for Steps<'_> {
     }
 }
 
-/// The connection of the client that waits for the running call, where one can be watched.
-#[derive(Default)]
-pub(super) struct Client(#[cfg(unix)] pub(super) Option<std::os::fd::OwnedFd>);
+/// Something to stop at, from another thread.
+#[derive(Clone, Default)]
+pub(super) struct Stop(std::sync::Arc<std::sync::atomic::AtomicBool>);
+
+impl Stop {
+    pub(super) fn now(&self) {
+        self.0.store(true, std::sync::atomic::Ordering::Relaxed);
+    }
+
+    pub(super) fn stopped(&self) -> bool {
+        self.flag().load(std::sync::atomic::Ordering::Relaxed)
+    }
+
+    pub(super) fn flag(&self) -> &std::sync::atomic::AtomicBool {
+        &self.0
+    }
+}
+
+/// The client that waits for the call at work.
+#[derive(Clone, Default)]
+pub(super) struct Client {
+    /// It wants the call no more: nothing new begins.
+    pub(super) stop: Stop,
+    /// Its input ended. A call runs to its end, but nobody is waited for.
+    pub(super) ended: Stop,
+}
 
 impl Client {
-    /// Watches `fd` until the next call of this.
-    #[cfg(unix)]
-    pub(super) fn watch(&mut self, fd: Option<std::os::fd::BorrowedFd<'_>>) {
-        self.0 = fd.and_then(|fd| fd.try_clone_to_owned().ok());
+    pub(super) fn stopped(&self) -> bool {
+        self.stop.stopped()
     }
 
-    /// Whether the client closed its end.
     pub(super) fn gone(&self) -> bool {
-        #[cfg(unix)]
-        if let Some(fd) = &self.0 {
-            // Input is asked for only because macOS tells of an end with nothing else.
-            use rustix::event::{PollFd, PollFlags, Timespec, poll};
-            let mut fds = [PollFd::new(fd, PollFlags::IN)];
-            let now = Timespec {
-                tv_sec: 0,
-                tv_nsec: 0,
-            };
-            let _ = poll(&mut fds, Some(&now));
-            return fds[0].revents().contains(PollFlags::HUP);
-        }
-        false
+        self.stopped() || self.ended.stopped()
     }
+}
+
+/// Watches a connection for as long as it lives, and stops `Client::stop` when the other side
+/// closes it.
+#[cfg(unix)]
+pub(super) struct Watch(Stop);
+
+#[cfg(unix)]
+impl Watch {
+    /// The connection `fd` and what its end stops. One that is closed already has stopped.
+    pub(super) fn new(fd: std::os::fd::BorrowedFd<'_>) -> (Self, Client) {
+        let (client, done) = (Client::default(), Stop::default());
+        if closed(fd) {
+            client.stop.now();
+        } else if let Ok(fd) = fd.try_clone_to_owned() {
+            let (stop, done) = (client.stop.clone(), done.clone());
+            std::thread::spawn(move || {
+                use std::os::fd::AsFd as _;
+                while !done.stopped() {
+                    if closed(fd.as_fd()) {
+                        return stop.now();
+                    }
+                    std::thread::sleep(std::time::Duration::from_millis(50));
+                }
+            });
+        }
+        (Self(done), client)
+    }
+}
+
+#[cfg(unix)]
+impl Drop for Watch {
+    fn drop(&mut self) {
+        self.0.now();
+    }
+}
+
+/// Whether the other side of a connection closed it, or its sending half: whoever waits for an
+/// answer keeps both open.
+#[cfg(unix)]
+fn closed(fd: std::os::fd::BorrowedFd<'_>) -> bool {
+    use rustix::event::{PollFd, PollFlags, Timespec, poll};
+    #[cfg(target_os = "linux")]
+    let ended = PollFlags::HUP | PollFlags::RDHUP;
+    // macOS tells of the closed half as HUP, and only when input is asked for.
+    #[cfg(not(target_os = "linux"))]
+    let ended = PollFlags::HUP;
+    let mut fds = [PollFd::from_borrowed_fd(fd, PollFlags::IN | ended)];
+    let now = Timespec {
+        tv_sec: 0,
+        tv_nsec: 0,
+    };
+    let _ = poll(&mut fds, Some(&now));
+    fds[0].revents().intersects(ended)
 }
 
 /// The live view drives the current tab through the backend (caged or in-process).
@@ -641,6 +703,9 @@ impl crate::verify::OpenPage for BackendFacts<'_> {
     }
 
     fn act(&mut self, action: Action) -> Result<Outcome, ActionError> {
+        if self.0.client().stopped() {
+            return Err(ActionError::Unsupported("the call was cancelled".into()));
+        }
         self.0.act(action)
     }
 }

@@ -6,6 +6,31 @@ use std::cell::RefCell;
 use pageon::Replay;
 use pageon_env::{Env, Exchange, Log, NetError, Request, Response};
 
+/// What a server in this process writes; every copy reads the same.
+#[derive(Clone, Default)]
+pub struct Written(std::sync::Arc<std::sync::Mutex<Vec<u8>>>);
+
+impl Written {
+    pub fn text(&self) -> String {
+        let out = self.0.lock();
+        String::from_utf8_lossy(&out.unwrap_or_else(std::sync::PoisonError::into_inner))
+            .into_owned()
+    }
+}
+
+impl std::io::Write for Written {
+    fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+        let out = self.0.lock();
+        out.unwrap_or_else(std::sync::PoisonError::into_inner)
+            .extend_from_slice(bytes);
+        Ok(bytes.len())
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
 pub fn page(url: &str, status: u16, headers: &[(&str, &str)], body: &str) -> Exchange {
     Exchange {
         method: "GET".into(),

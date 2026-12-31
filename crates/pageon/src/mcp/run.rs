@@ -156,8 +156,14 @@ pub(super) fn run(b: &mut dyn Backend, steps: Vec<Action>) -> Ran {
         not_run: Vec::new(),
         steps: total,
     };
+    let clip = |a: Action| pageon_agent::quote::clip(&a.to_string(), 80);
     let mut steps = steps.into_iter();
     for step in steps.by_ref() {
+        if b.client().stopped() {
+            out.stopped = Some("the call was cancelled".into());
+            out.not_run.push(clip(step));
+            break;
+        }
         match b.act(step) {
             Ok(o) => {
                 out.ran += 1;
@@ -180,8 +186,7 @@ pub(super) fn run(b: &mut dyn Backend, steps: Vec<Action>) -> Ran {
             }
         }
     }
-    let clip = |a: Action| pageon_agent::quote::clip(&a.to_string(), 80);
-    out.not_run = steps.map(clip).collect();
+    out.not_run.extend(steps.map(clip));
     out
 }
 

@@ -133,6 +133,7 @@ pub(super) fn run(
                 .is_none_or(|t| t == kind.toolset_name())
     }) {
         let id = call["id"].as_str().unwrap_or_default();
+        failed |= b.client().stopped();
         if failed {
             out.push(result(kind, id, vec![text(kind.not_executed())], true));
             continue;

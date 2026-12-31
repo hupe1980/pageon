@@ -58,7 +58,15 @@ pub(super) fn call_tool(
     let action = match name {
         "browser_crawl" => {
             let token = params.pointer("/_meta/progressToken").cloned();
-            return Ok(crawl::call(surface, b.crawls(), &args, token, notify));
+            let stop = b.client().stop.clone();
+            return Ok(crawl::call(
+                surface,
+                b.crawls(),
+                &args,
+                token,
+                stop.flag(),
+                notify,
+            ));
         }
         "browser_receipt" => {
             if args

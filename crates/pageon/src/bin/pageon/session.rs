@@ -19,6 +19,20 @@ use crate::mcp::Watch;
 use crate::options::{SessionArgs, ViewBudget, local_options, local_origin, read_schema};
 use crate::output::{Output, config_failed, diagnostic, terminal_safe};
 
+/// The steps of `pageon do`.
+const STEPS: &str = "\
+Steps:
+  click e5 | click 120,40      a ref, or a point of the viewport
+  type e3 \"ada\"               replaces the text; secret://NAME types a secret
+  select e7 Germany            an option by its text or value
+  press Enter | press ctrl+a   keys, also in a row: press Down Down
+  hover e2 | drag e3 e7        the pointer
+  scroll down | scroll e12     a page on, or an element into view
+  upload e4 cv                 a file given with --file when the session started
+  paste e3 \"text\"              from the clipboard
+  wait 500                     milliseconds
+  goto URL | back | forward    another page";
+
 /// The agent skill `pageon skill` prints.
 const SKILL: &str = include_str!("skill.md");
 
@@ -97,7 +111,7 @@ pub enum SessionCommand {
     ///
     /// Session options apply when the session starts; `pageon close` ends it (writing
     /// --save-state and --record). Then: click, type, press, view, find, screenshot, …
-    #[command(verbatim_doc_comment)]
+    #[command(verbatim_doc_comment, visible_alias = "goto")]
     Open {
         /// Allow the target's loopback origin, including its port (plus any --origin and
         /// --read-origin).
@@ -337,6 +351,7 @@ pub enum SessionCommand {
     },
     /// Do several steps in one call. Ends early at a failed step, a refused request, an
     /// invalid form or a new page, and says what did not run.
+    #[command(after_help = STEPS)]
     Do {
         /// Steps as text: 'type e3 "ada"' 'select e7 Germany' 'click e5' (at most 16).
         #[arg(required = true, value_name = "STEP")]

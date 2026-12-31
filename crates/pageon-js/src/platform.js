@@ -3,7 +3,7 @@
 // Task Scheduling API, the animated attributes of SVG elements (never animated), Cache Storage, and navigator.sendBeacon (a POST through the page's own fetch, so the egress policy,
 // guard and recording see it like any write). Evaluated on first use: the prelude installs
 // stubs that call it with the page's original fetch.
-((fetch, svg, cached, animated) => {
+((fetch, svg, cached, animated, beacon) => {
   const define = (o, name, value) =>
     Object.defineProperty(o, name, { value, writable: true, configurable: true, enumerable: false });
   const hidden = (o, values) => {
@@ -939,7 +939,15 @@
         throw new TypeError("Failed to execute 'sendBeacon' on 'Navigator': Beacons are only supported over HTTP(S).");
       }
       if (size(data) > 65536) return false;
-      fetch(u.href, { method: 'POST', body: data, keepalive: true, credentials: 'include' }).catch(() => {});
+      // A type that no form can send needs the server's consent.
+      const type = data instanceof Blob ? data.type : '';
+      const simple = !type || /^(text\/plain|multipart\/form-data|application\/x-www-form-urlencoded)\s*(;|$)/i.test(type);
+      beacon(true);
+      try {
+        fetch(u.href, { method: 'POST', body: data, keepalive: true, credentials: 'include', mode: simple ? 'no-cors' : 'cors' }).catch(() => {});
+      } finally {
+        beacon(false);
+      }
       return true;
     });
     Object.defineProperty(Navigator.prototype, 'sendBeacon', { enumerable: true });

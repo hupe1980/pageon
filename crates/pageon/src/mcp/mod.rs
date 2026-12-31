@@ -138,9 +138,6 @@ pages in-process (--no-sandbox)";
 /// How the server runs pages.
 #[derive(Debug, Clone)]
 pub struct McpOptions {
-    /// The client's messages come on this process's standard input: when the client closes it,
-    /// a takeover ends instead of waiting for a person nobody waits for.
-    pub on_stdin: bool,
     /// Vocabulary for recovery hints. Has no effect on access policy.
     pub surface: crate::Surface,
     /// Give an MCP client the fields of each reply too (`structuredContent`), for a program
@@ -200,7 +197,6 @@ pub struct McpOptions {
 impl Default for McpOptions {
     fn default() -> Self {
         Self {
-            on_stdin: false,
             surface: crate::Surface::Mcp,
             structured: false,
             sandbox: true,
@@ -240,8 +236,8 @@ impl Default for McpOptions {
 pub fn serve_with(
     config: &crate::Config,
     mut options: McpOptions,
-    input: impl BufRead,
-    output: impl Write,
+    input: impl BufRead + Send + 'static,
+    output: impl Write + Send + 'static,
 ) -> Result<StorageState, String> {
     options.staged_files |= config.has_files();
     let permissions = config
@@ -278,8 +274,8 @@ pub fn serve_with(
 pub fn serve<E: Env>(
     env: E,
     options: McpOptions,
-    input: impl BufRead,
-    output: impl Write,
+    input: impl BufRead + Send + 'static,
+    output: impl Write + Send + 'static,
 ) -> Result<StorageState, String> {
     serve_session(env, options, input, output, None, None)
 }
@@ -348,8 +344,8 @@ fn tell(result: &mut Value, line: &str) {
 fn serve_session<E: Env>(
     env: E,
     options: McpOptions,
-    input: impl BufRead,
-    output: impl Write,
+    input: impl BufRead + Send + 'static,
+    output: impl Write + Send + 'static,
     permissions: Option<Permissions>,
     crawls: Option<crawl::Setup>,
 ) -> Result<StorageState, String> {

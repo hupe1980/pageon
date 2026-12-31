@@ -489,6 +489,8 @@ pub struct ControlState {
     /// HTML's user validity: the user changed the control, or a submission was blocked
     /// (`:user-invalid`).
     pub user_validity: bool,
+    /// The names of the files chosen (`<input type=file>`), as the view shows them.
+    pub files: Vec<String>,
 }
 
 impl Default for Dom {
@@ -932,7 +934,11 @@ impl Dom {
                 *template_contents = None;
                 *mathml_annotation_xml_integration_point = false;
             }
-            let control = src.control(node).cloned();
+            // A copy has no files, as the files stay with the field.
+            let control = src.control(node).cloned().map(|c| ControlState {
+                files: Vec::new(),
+                ..c
+            });
             let copy = to.create(data);
             if let Some(c) = control {
                 *to.control_mut(copy) = c;

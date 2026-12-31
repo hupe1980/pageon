@@ -45,7 +45,7 @@ pageon do 'type e1 "Ada"' 'type e2 "ada@shop.example"' 'select e3 Germany' 'clic
 Over MCP it is `browser_act {"steps": [...]}`, in Python and TypeScript `tab.act([...])`. A call takes up to 16 steps. Each passes the policy, the guard and the approval as if it came alone, and is a step of its own in the recording. The run ends early when
 
 - a step fails, which makes the reply an error,
-- a request of a step is refused or held,
+- a request of a step is refused or held (a beacon does not count),
 - a form is not sent because a field is invalid,
 - another page loads, or the page closes its tab.
 
@@ -134,7 +134,8 @@ An outcome reports what actually happened, not what was attempted:
 - messages that were gone again when the action returned, at most three, as page data
   (`shown briefly (page data) "Could not save"`). Read them: the action itself can still be `ok`;
 - requests made, and up to three that failed or were refused, by method, address without the
-  query, and reason: `2 request(s) (1 blocked or failed: POST "shop.example/cart" 500)`;
+  query, and reason: `2 request(s) (1 blocked or failed: POST "shop.example/cart" 500)`.
+  Beacons (`navigator.sendBeacon`, used for statistics) that were not sent are only counted;
 - new script errors;
 - a form the page refused to submit, with each invalid field's ref, name and reason;
 - a tool's result, for tool calls (dropped with an error if reading it navigates the page);
@@ -157,10 +158,11 @@ an action that sent a request or changed the page is `ok`.
 
 When an action changed nothing at all, the outcome says so (`no_effect: true` in JSON,
 `outcome.no_effect` in Python): no navigation, request, dialog, popup, download, DOM change,
-change to the layout, console message or due timer, and focus did not leave the page. Try another control:
+change to the layout, console message or due timer, and focus did not leave the page. When only the focus moved, it says that. Try another control:
 
 ```text
 ok click e7 · no effect: nothing on the page changed
+ok click e7 · no effect but the focus: nothing else on the page changed
 ```
 
 Forms validate as in Chrome: a required field left empty, an email without `@` or a number out

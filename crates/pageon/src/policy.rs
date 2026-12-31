@@ -646,6 +646,8 @@ impl<E: Env> Policy<E> {
         let refused = self.weigh(req, destination).map(|why| {
             if is_leaving(req) {
                 format!("{why}{AS_LEFT}")
+            } else if is_beacon(req) {
+                format!("{why}{AS_BEACON}")
             } else {
                 why
             }
@@ -779,9 +781,9 @@ impl<E: Env> Policy<E> {
             }
         }
         if ask || held || cross || (sets && class == EffectClass::Write && !unasked) {
-            // Pages report to their analytics whenever they are left: a person who is asked
-            // each time stops reading what they approve.
-            if self.approver.is_some() && is_leaving(req) {
+            // Pages report to their analytics whenever they are left or clicked: a person who
+            // is asked each time stops reading what they approve.
+            if self.approver.is_some() && (is_leaving(req) || is_beacon(req)) {
                 return Some(format!(
                     "held: {} {} needs approval, and nobody is asked",
                     req.method, shown
@@ -870,6 +872,15 @@ pub(crate) const NO_APPROVER: &str =
 
 /// Ends the reason why a request was refused that a page sent as it was left.
 const AS_LEFT: &str = " (sent as the page was left)";
+
+/// Ends the reason why a beacon was refused.
+const AS_BEACON: &str = " (a beacon)";
+
+/// Whether the page says that it sends a report whose answer it does not get. That is the
+/// page's word: it only ever leads to a refusal nobody is asked about.
+fn is_beacon(req: &Request) -> bool {
+    req.source.destination == pageon_net::Dest::Beacon.as_str()
+}
 
 fn is_leaving(req: &Request) -> bool {
     req.labels.iter().any(|l| l == pageon_net::LEAVING)

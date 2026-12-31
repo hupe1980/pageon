@@ -6,6 +6,26 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Breaking changes
+
+- The view names a file field `file` (was `button`) with the names of its files, a time field `time` and a date with a time `datetime` (both were `date`).
+- MCP over HTTP answers a message that is no JSON-RPC request, notification or response with status 400, a batch too. It was 202.
+- Rust: `mcp::serve` and `mcp::serve_with` own their input and output (`Send + 'static`): give `BufReader::new(std::io::stdin())`. `McpOptions::on_stdin` is gone.
+
+### Changed
+
+- A beacon that is not sent (`navigator.sendBeacon`) no longer stops the steps of a call, asks a person or marks the page as incomplete. The outcome counts it.
+- A click that only moves the focus says `no effect but the focus`.
+- Hints about dates give the format and an example. Hints about options say that a running session keeps its own.
+- `pageon do --help` lists the steps, and `pageon goto` is `pageon open`.
+
+### Fixed
+
+- A cancelled MCP call begins no further step, page or question, and the next reply says what had run. Over HTTP, a client that hangs up cancels its call and closes the live view.
+- `ping` is answered while a call runs.
+- A pause in the viewer holds the calls of vendor toolsets.
+- Connections that send nothing no longer delay other clients of `pageon mcp --http`.
+
 ## [0.17.0] - 2026-12-31
 
 ### Highlights

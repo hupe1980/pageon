@@ -111,7 +111,6 @@ impl McpArgs {
         };
         let approvals = self.watch.client(&mut prepared.config);
         let options = pageon::mcp::McpOptions {
-            on_stdin: true,
             structured: self.structured,
             sandbox: !s.network.no_sandbox,
             max_requests: self.watch.max_requests,
@@ -134,8 +133,8 @@ impl McpArgs {
             ..pageon::mcp::McpOptions::default()
         };
         // The same assembly an embedder gets.
-        let stdin = std::io::stdin();
-        match pageon::mcp::serve_with(&prepared.config, options, stdin.lock(), std::io::stdout()) {
+        let stdin = std::io::BufReader::new(std::io::stdin());
+        match pageon::mcp::serve_with(&prepared.config, options, stdin, std::io::stdout()) {
             Ok(_) => ExitCode::SUCCESS,
             Err(e) => {
                 eprintln!("error: {e}");

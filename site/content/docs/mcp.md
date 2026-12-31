@@ -55,6 +55,16 @@ printed URL private. Requests from web pages (with an `Origin`) are refused unle
 `--allow-origin` names them. Replies are JSON, or a short event stream when a call sends
 progress. Clients on older revisions use stdio.
 
+### Cancel a call
+
+A call ends early on `notifications/cancelled`, or over HTTP when its client closes the connection. The step
+that runs ends first (at most 30 s of page work). No further step, page or question begins, and an
+open [live view](#handing-over-to-a-person) closes. The next reply says what had run:
+
+```text
+note: the last call, browser_act, was cancelled; 1 of its 2 steps had run
+```
+
 ### For programs
 
 A reply holds text and pictures, complete for a model. A program that calls the tools itself

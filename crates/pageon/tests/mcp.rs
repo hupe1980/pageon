@@ -773,7 +773,7 @@ fn a_reset_that_fails_changes_nothing() {
     let add = find(&t, "button", "Add");
     let r = s.call(
         "browser_upload",
-        json!({"ref": find(&t, "button", "File"), "files": ["cv"]}),
+        json!({"ref": find(&t, "file", "File"), "files": ["cv"]}),
     );
     assert!(r["isError"].is_null(), "{r}");
     s.call("browser_click", json!({"ref": add}));

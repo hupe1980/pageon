@@ -61,6 +61,8 @@ inside them.
   button), `disabled`, `readonly`, `required`, `invalid`, `expanded` or `collapsed`, `selected`,
   `focused`. The value of a rich text editor is the text a person sees in it. A checkbox, radio
   button or file field that shows only its label is listed like any other.
+- **Fields name what they take** by their role: `textbox`, `date`, `time`, `datetime`, `slider`, `file`. A
+  file field shows the names of its files: `file e4 "CV" ="cv.pdf"`.
 - **Controls inside a control** (the items of a tree item, the close button of a tab) follow it one level deeper. One with the same name, like the button in a link, is not repeated.
 - **Text** an agent may need is quoted, also text a stylesheet adds (`::before`, `::after`); long runs keep their head and tail. A word made of several
   elements stays one word, boxes with a gap between them stay apart, and raised cents do not

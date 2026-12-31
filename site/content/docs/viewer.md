@@ -60,7 +60,7 @@ taken only while the viewer is open. Each step shows the tokens of what the mode
 status at the top the session's total.
 
 The status also says what the agent is doing: **Working**, **Needs you** (a write
-waits), **Paused** or **Idle**. `Space` pauses: the agent's next call waits until you resume
+waits), **Paused** or **Idle**. `Space` pauses: the agent's next call, one of a [vendor's toolset](@/docs/toolsets.md) too, waits until you resume
 (a call already running finishes; the CLI says it is paused). `j` and `k` move between steps.
 
 ## Safety

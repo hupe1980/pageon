@@ -134,9 +134,13 @@ fn accept(dest: Dest) -> &'static str {
         }
         Dest::Style => "text/css,*/*;q=0.1",
         Dest::Image => "image/jxl,image/avif,image/webp,image/apng,image/svg+xml,image/*,*/*;q=0.8",
-        Dest::Script | Dest::Worker | Dest::Fetch | Dest::Xhr | Dest::Robots | Dest::WebSocket => {
-            "*/*"
-        }
+        Dest::Script
+        | Dest::Worker
+        | Dest::Fetch
+        | Dest::Xhr
+        | Dest::Beacon
+        | Dest::Robots
+        | Dest::WebSocket => "*/*",
         Dest::EventSource => "text/event-stream",
     }
 }
@@ -149,7 +153,7 @@ fn sec_dest(dest: Dest) -> &'static str {
         Dest::Worker => "worker",
         Dest::Style => "style",
         Dest::Image => "image",
-        Dest::Fetch | Dest::Xhr | Dest::Robots | Dest::EventSource => "empty",
+        Dest::Fetch | Dest::Xhr | Dest::Beacon | Dest::Robots | Dest::EventSource => "empty",
         Dest::WebSocket => "websocket",
     }
 }
@@ -591,7 +595,7 @@ fn same_but_cookies(a: &Request, b: &Request) -> bool {
 /// nothing: cookies and the cache are left to the fetch.
 fn probe(net: &mut Net, env: &dyn Env, req: &FetchRequest, now: u64) -> Option<Request> {
     let mut req = req.clone();
-    if matches!(req.dest, Dest::Fetch | Dest::Xhr) {
+    if matches!(req.dest, Dest::Fetch | Dest::Xhr | Dest::Beacon) {
         req.headers.retain(|(k, v)| !forbidden_request_header(k, v));
     }
     let probe = Probe {
@@ -997,7 +1001,7 @@ pub(crate) fn fetch(
     if let Some(answer) = inline(net, &req) {
         return answer;
     }
-    if matches!(req.dest, Dest::Fetch | Dest::Xhr) {
+    if matches!(req.dest, Dest::Fetch | Dest::Xhr | Dest::Beacon) {
         req.headers.retain(|(k, v)| !forbidden_request_header(k, v));
     }
     let mut run = Run {
@@ -1300,7 +1304,7 @@ fn main(
         if cors {
             cors_check(&resp.headers, &origin, include)?;
         }
-        let kind = if same_origin || !matches!(req.dest, Dest::Fetch | Dest::Xhr) {
+        let kind = if same_origin || !matches!(req.dest, Dest::Fetch | Dest::Xhr | Dest::Beacon) {
             Kind::Basic
         } else if cors {
             Kind::Cors

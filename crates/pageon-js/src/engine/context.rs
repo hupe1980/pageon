@@ -374,6 +374,7 @@ pub(crate) fn fill_seam(scope: &mut v8::PinScope<'_, '_>, global: v8::Local<'_, 
             "animated",
             v8::Function::new(scope, crate::dom::animations::animated),
         ),
+        ("beacon", v8::Function::new(scope, crate::dom::net::beacon)),
         (
             "helpers",
             v8::Function::new(scope, crate::dom::bodies::keep_helpers),
@@ -433,6 +434,9 @@ pub(crate) fn seam_refs(out: &mut Vec<v8::ExternalReference>) {
         },
         R {
             function: crate::dom::animations::animated.map_fn_to(),
+        },
+        R {
+            function: crate::dom::net::beacon.map_fn_to(),
         },
         R {
             function: crate::dom::bodies::keep_helpers.map_fn_to(),
@@ -583,6 +587,7 @@ pub(crate) fn new_realm(
             remote: Default::default(),
             closed: false,
             leaving: false,
+            beacon: false,
             hidden: false,
         }),
         templates,

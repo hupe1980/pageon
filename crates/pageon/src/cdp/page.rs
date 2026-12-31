@@ -202,6 +202,7 @@ impl<E: Env> Session<'_, E> {
                 Dest::Image => "Image",
                 Dest::Fetch => "Fetch",
                 Dest::Xhr => "XHR",
+                Dest::Beacon => "Ping",
                 Dest::EventSource => "EventSource",
                 Dest::Robots | Dest::WebSocket => "Other",
             };

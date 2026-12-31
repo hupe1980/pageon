@@ -97,7 +97,9 @@ impl Fix {
     pub(crate) fn render(self, surface: Surface) -> String {
         use Surface::*;
         let option = |flag: &str, python: &str, ts: &str, rust: &str| match surface {
-            Cli => format!("start a new session with {flag} or pass it to the command"),
+            Cli => format!(
+                "give {flag} to pageon fetch, or to pageon open when it starts a session: one that runs keeps its options"
+            ),
             Mcp => format!("ask the user to start the server with {flag}"),
             Python => python.to_owned(),
             TypeScript => ts.to_owned(),

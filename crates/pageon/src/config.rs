@@ -138,8 +138,8 @@ enum Guard {
 /// for warning in config.check()? {
 ///     eprintln!("warning: {warning}");
 /// }
-/// let stdin = std::io::stdin();
-/// pageon::mcp::serve_with(&config, Default::default(), stdin.lock(), std::io::stdout())?;
+/// let stdin = std::io::BufReader::new(std::io::stdin());
+/// pageon::mcp::serve_with(&config, Default::default(), stdin, std::io::stdout())?;
 /// # Ok(())
 /// # }
 /// ```

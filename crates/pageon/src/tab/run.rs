@@ -106,6 +106,7 @@ impl<'s, E: Env> Tab<'s, E> {
             es.iter().map(|e| e.borrow().page_changes()).sum()
         };
         let changed_before = changes(&engines);
+        let focus = self.focus();
         self.push_clipboard();
         let mut result = self.run(&action, &mut out);
         if result.is_ok() {
@@ -151,6 +152,7 @@ impl<'s, E: Env> Tab<'s, E> {
                 out.status = Status::Unknown;
             } else {
                 out.no_effect = !out.unfocused;
+                out.refocused = self.focus() != focus;
             }
         }
         self.collect_console(&mut out);

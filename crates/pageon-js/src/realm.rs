@@ -988,6 +988,8 @@ pub struct State {
     pub closed: bool,
     /// The document is being left: it goes nowhere, opens nothing and asks nobody.
     pub leaving: bool,
+    /// The `fetch()` that runs is one of `navigator.sendBeacon()`.
+    pub beacon: bool,
     /// What runs is the default of a user's click.
     pub by_user: bool,
     /// Another document is about to take its place.

@@ -94,10 +94,16 @@ pub mod html_input_element {
 
     pub fn get_value(cx: &mut Cx<'_, '_, '_>, this: Obj) -> R<String> {
         let id = this.node()?;
+        let t = ty(cx, id);
+        if t == "file" {
+            // As in every browser: the first name behind a folder that does not exist.
+            let dom = cx.dom();
+            let first = dom.control(id).and_then(|c| c.files.first());
+            return Ok(first.map_or(String::new(), |n| format!("C:\\fakepath\\{n}")));
+        }
         if let Some(v) = cx.dom().control(id).and_then(|c| c.value.clone()) {
             return Ok(forms::sanitize(&cx.dom(), id, &v));
         }
-        let t = ty(cx, id);
         Ok(match attr(cx, id, "value") {
             Some(v) => forms::sanitize(&cx.dom(), id, &v),
             None if t == "checkbox" || t == "radio" => "on".into(),
@@ -114,11 +120,15 @@ pub mod html_input_element {
         ) {
             return cx.dom_mut().set_attr(id, "value", &v).map_err(|_| gone());
         }
-        if t == "file" && !v.is_empty() {
-            return Err(Error::dom(
-                "InvalidStateError",
-                "A file input's value can only be set to the empty string.",
-            ));
+        if t == "file" {
+            if !v.is_empty() {
+                return Err(Error::dom(
+                    "InvalidStateError",
+                    "A file input's value can only be set to the empty string.",
+                ));
+            }
+            crate::dom::input::put_files(cx, id, Vec::new());
+            return Ok(());
         }
         let v = forms::sanitize(&cx.dom(), id, &v);
         {
@@ -233,7 +243,7 @@ pub mod html_input_element {
             _ => return Err(Error::Type("not a FileList".into())),
         };
         if ty(cx, id) == "file" {
-            cx.st().files.insert(id, files);
+            crate::dom::input::put_files(cx, id, files);
         }
         Ok(())
     }

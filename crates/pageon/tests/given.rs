@@ -36,9 +36,16 @@ fn replies<E: pageon_env::Env>(env: E, structured: bool, calls: &[(&str, Value)]
         tools: pageon::mcp::Tools::parse("all").unwrap_or_else(|e| panic!("{e}")),
         ..Default::default()
     };
-    let mut out = Vec::new();
-    pageon::mcp::serve(env, options, input.as_bytes(), &mut out).unwrap_or_else(|e| panic!("{e}"));
-    let out: Vec<Value> = String::from_utf8_lossy(&out)
+    let out = Written::default();
+    pageon::mcp::serve(
+        env,
+        options,
+        std::io::Cursor::new(input.into_bytes()),
+        out.clone(),
+    )
+    .unwrap_or_else(|e| panic!("{e}"));
+    let out: Vec<Value> = out
+        .text()
         .lines()
         .filter_map(|l| serde_json::from_str(l).ok())
         .collect();

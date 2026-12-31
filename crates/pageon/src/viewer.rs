@@ -206,19 +206,21 @@ impl Viewer {
         n
     }
 
-    /// Waits while the person has paused the session; `note` is told once that it waits.
-    pub fn wait_if_paused(&self, note: &mut dyn FnMut(&str)) {
+    /// Waits while the person has paused the session, and nobody `stopped` the call; `note` is
+    /// told once that it waits.
+    pub fn wait_if_paused(&self, stopped: &dyn Fn() -> bool, note: &mut dyn FnMut(&str)) {
         let mut s = self.inner.lock();
         if !s.paused {
             return;
         }
         note("paused by the person watching; waiting for them to resume");
-        while s.paused {
+        while s.paused && !stopped() {
             s = self
                 .inner
                 .changed
-                .wait(s)
-                .unwrap_or_else(std::sync::PoisonError::into_inner);
+                .wait_timeout(s, Duration::from_millis(100))
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .0;
         }
     }
 

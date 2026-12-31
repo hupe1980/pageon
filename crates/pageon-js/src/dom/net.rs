@@ -626,6 +626,19 @@ pub(crate) fn fetch(cx: &mut Cx<'_, '_, '_>, input: Value, init: RequestInit) ->
     Ok(p)
 }
 
+/// `host.beacon(on)`: whether the `fetch()` that follows is one of `navigator.sendBeacon()`.
+pub(crate) fn beacon(
+    scope: &mut v8::PinScope,
+    args: v8::FunctionCallbackArguments,
+    mut rv: v8::ReturnValue,
+) {
+    cv::call(scope, &args, &mut rv, |cx, args| {
+        let on = args.get(0).is_true();
+        cx.st().beacon = on;
+        cx.ret(())
+    });
+}
+
 /// Queues the request `id` (a `Request`'s slab id, its body no stream) of the `fetch()` that
 /// `resolver` belongs to.
 pub(super) fn send(
@@ -650,12 +663,17 @@ pub(super) fn send(
         _ => Vec::new(),
     };
     let client = cx.realm.st.borrow().client.clone();
+    let dest = if cx.st().beacon {
+        Dest::Beacon
+    } else {
+        Dest::Fetch
+    };
     let req = FetchRequest {
         headers: header_list(cx, data.headers),
         method: data.method,
         url: data.url,
         body,
-        dest: Dest::Fetch,
+        dest,
         mode: data.mode,
         credentials: data.credentials,
         redirect: data.redirect,

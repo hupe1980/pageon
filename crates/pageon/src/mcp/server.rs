@@ -107,6 +107,8 @@ pub(super) struct Server {
     full_told: bool,
     /// It was said how the operator can allow writes.
     held_told: bool,
+    /// What the last cancelled call did, until the client is told.
+    cancelled: Option<String>,
     /// Serve 2026-07-28 only (Streamable HTTP).
     pub(super) modern_only: bool,
     /// The vendor toolsets' pointer and read buffers.
@@ -224,6 +226,7 @@ impl Server {
             structured: extras.structured,
             full_told: false,
             held_told: false,
+            cancelled: None,
             viewer: extras.viewer,
             sign_ins: extras.sign_ins,
             renewals: std::collections::HashMap::new(),
@@ -379,6 +382,26 @@ impl Server {
             return Some(error(id, -32600, "invalid request: no method"));
         };
         let params = msg.get("params").cloned().unwrap_or(Value::Null);
+        // Reads of what pageon itself keeps.
+        let lookup = method == "tools/call"
+            && (params["name"] == "browser_receipt"
+                || (params["name"] == "browser_tabs" && params["arguments"]["action"] == "usage"));
+        let watch = (method == "tools/call" && !lookup || method == "pageon/toolset/run")
+            .then(|| self.viewer.clone())
+            .flatten();
+        if let Some(v) = &watch {
+            let token = params.pointer("/_meta/progressToken").cloned();
+            let client = b.client().clone();
+            v.wait_if_paused(&|| client.stopped(), &mut |note| {
+                if let Some(t) = &token {
+                    peer.notify(json!({"jsonrpc": "2.0", "method": "notifications/progress",
+                        "params": {"progressToken": t, "progress": 0, "message": note}}));
+                }
+            });
+        }
+        if b.client().stopped() {
+            return Some(error(id, -32800, "cancelled before it began"));
+        }
         // The vendor toolsets: pageon's own methods, never in `tools/list`, served on either
         // era with or without `_meta`.
         if let Some(op) = method.strip_prefix("pageon/toolset/") {
@@ -432,21 +455,6 @@ impl Server {
             .and_then(|m| m.get(META_VERSION))
             .map(|v| v.as_str().unwrap_or_default().to_string());
         let start = crate::otlp::now_ns();
-        let lookup = method == "tools/call"
-            && (params["name"] == "browser_receipt"
-                || (params["name"] == "browser_tabs" && params["arguments"]["action"] == "usage"));
-        let watch = (method == "tools/call" && !lookup)
-            .then(|| self.viewer.clone())
-            .flatten();
-        if let Some(v) = &watch {
-            let token = params.pointer("/_meta/progressToken").cloned();
-            v.wait_if_paused(&mut |note| {
-                if let Some(t) = &token {
-                    peer.notify(json!({"jsonrpc": "2.0", "method": "notifications/progress",
-                        "params": {"progressToken": t, "progress": 0, "message": note}}));
-                }
-            });
-        }
         let began = viewer_clock();
         let steps_before = b.recorder().map_or(0, |r| r.len());
         let written: Vec<String> = if method == "tools/call" && !lookup {
@@ -505,6 +513,7 @@ impl Server {
             && !lookup
             && !interim
             && !self.sign_ins.is_empty()
+            && !b.client().stopped()
             && let Ok(result) = &mut reply
         {
             self.renew(b, &params, result);
@@ -524,6 +533,13 @@ impl Server {
             }
             if let Some(lost) = b.lost() {
                 tell(result, &lost);
+            }
+            if b.client().stopped() {
+                self.cancelled = Some(did(params["name"].as_str().unwrap_or_default(), result));
+            } else if let Some(did) = self.cancelled.take() {
+                tell(result, &did);
+                // It may have opened or closed a tab, and nobody was told.
+                result["structuredContent"]["tabs"] = tab_fields(b);
             }
             if let Some(url) = b.current_url()
                 && result["structuredContent"]["outcome"].is_object()
@@ -922,7 +938,7 @@ impl Server {
                 let text = result["content"][0]["text"].as_str().unwrap_or_default();
                 result["content"][0]["text"] = json!(format!("{}\n{text}", ran_before(earlier)));
             }
-            let Some(asked) = asked else {
+            let Some(asked) = asked.filter(|_| !b.client().stopped()) else {
                 return Ok(result);
             };
             // The steps recorded: those that ran, and a last one whose navigation was refused.
@@ -1030,6 +1046,21 @@ impl Server {
         approvals.grant(a.asked.effect);
         Some(self.asked_call(b, id, a.call, None, Ask::Interim, peer))
     }
+}
+
+/// What a call that the client cancelled had done by then, for the next reply.
+fn did(tool: &str, result: &Value) -> String {
+    let run = &result["structuredContent"]["run"];
+    let how = match (run["ran"].as_u64(), run["steps"].as_u64()) {
+        (Some(ran), Some(steps)) => format!("{ran} of its {steps} steps had run"),
+        _ if ACTING.contains(&tool) && result["isError"] != true => "its action had run".into(),
+        _ if tool == "browser_takeover" => "the person may have used the page".into(),
+        _ if ACTING.contains(&tool) => {
+            "it may have acted: see the page before you repeat it".into()
+        }
+        _ => "it changed nothing on the page".into(),
+    };
+    format!("note: the last call, {tool}, was cancelled; {how}")
 }
 
 /// When an answer must have come.

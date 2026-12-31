@@ -162,6 +162,9 @@ pub struct Outcome {
     /// hover or pointer state may have moved.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub no_effect: bool,
+    /// With `no_effect`: the focus moved to another element.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub refocused: bool,
     /// Challenge widgets (CAPTCHAs) on the page afterwards, by vendor: a person clears one in
     /// takeover; pageon never operates it.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -270,6 +273,7 @@ impl Outcome {
         self.opened = more.opened.or(self.opened.take());
         self.refusal = more.refusal.or(self.refusal.take());
         self.no_effect &= more.no_effect;
+        self.refocused |= more.refocused;
         if !more.no_effect {
             self.status = Status::Ok;
             self.due_ms = None;
@@ -478,11 +482,22 @@ impl fmt::Display for Outcome {
             let failed = requests
                 .iter()
                 .filter(|r| {
-                    !matches!(r.outcome, crate::RequestOutcome::Ok)
-                        || crate::policy::failure(r).is_some()
+                    r.dest != pageon_net::Dest::Beacon
+                        && (!matches!(r.outcome, crate::RequestOutcome::Ok)
+                            || crate::policy::failure(r).is_some())
+                })
+                .count();
+            let unsent = requests
+                .iter()
+                .filter(|r| {
+                    r.dest == pageon_net::Dest::Beacon
+                        && matches!(r.outcome, crate::RequestOutcome::Blocked(_))
                 })
                 .count();
             let mut r = format!("{} request(s)", requests.len());
+            if unsent > 0 {
+                r.push_str(&format!(" ({unsent} beacon(s) not sent)"));
+            }
             if failed > 0 {
                 r.push_str(&format!(" ({failed} blocked or failed"));
                 if !named.is_empty() {
@@ -545,7 +560,14 @@ impl fmt::Display for Outcome {
             return f.write_str(&parts.join(" · "));
         }
         if self.no_effect {
-            parts.push("no effect: nothing on the page changed".into());
+            parts.push(
+                if self.refocused {
+                    "no effect but the focus: nothing else on the page changed"
+                } else {
+                    "no effect: nothing on the page changed"
+                }
+                .into(),
+            );
         }
         for c in &self.challenge {
             parts.push(format!("challenge: {c}"));

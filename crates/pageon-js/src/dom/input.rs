@@ -1081,14 +1081,31 @@ fn send(
     }
 }
 
+/// Gives a file input its files.
+pub(crate) fn put_files(
+    cx: &mut Cx<'_, '_, '_>,
+    el: NodeId,
+    files: Vec<std::rc::Rc<crate::dom::blobs::BlobData>>,
+) {
+    let names = files
+        .iter()
+        .filter_map(|f| Some(f.file.as_ref()?.0.clone()))
+        .collect();
+    cx.dom_mut().control_mut(el).files = names;
+    if files.is_empty() {
+        cx.st().files.remove(&el);
+    } else {
+        cx.st().files.insert(el, files);
+    }
+}
+
 /// Sets a file input's files as a person picking them does: `input`, then `change`.
 pub(crate) fn set_files(
     cx: &mut Cx<'_, '_, '_>,
     el: NodeId,
     files: Vec<crate::dom::blobs::BlobData>,
 ) -> R<()> {
-    let files: Vec<_> = files.into_iter().map(std::rc::Rc::new).collect();
-    cx.st().files.insert(el, files);
+    put_files(cx, el, files.into_iter().map(std::rc::Rc::new).collect());
     input_event(cx, el, "input", false)?;
     input_event(cx, el, "change", false)?;
     Ok(())
@@ -1103,6 +1120,7 @@ pub(crate) fn reset_form(cx: &mut Cx<'_, '_, '_>, form: NodeId) -> R<()> {
     }
     let controls = pageon_dom::forms::listed(&cx.dom(), form);
     for c in controls {
+        put_files(cx, c, Vec::new());
         crate::dom::written::output::reset(cx, c)?;
         let (select, face) = {
             let dom = cx.dom();

@@ -339,6 +339,13 @@ pub(crate) fn value(dom: &Dom, id: NodeId, role: &str) -> Option<String> {
         let v = forms::sanitize(dom, id, &forms::value(dom, id));
         return Some(v).filter(|v| !v.is_empty());
     }
+    if n.is_html("input")
+        && n.attr("type")
+            .is_some_and(|t| t.eq_ignore_ascii_case("file"))
+    {
+        let files = &dom.control(id)?.files;
+        return (!files.is_empty()).then(|| files.join(", "));
+    }
     match role {
         "textbox" | "searchbox" | "combobox" | "spinbutton" | "slider" if n.is_html("input") => {
             let ty = n

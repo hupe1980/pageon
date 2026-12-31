@@ -72,7 +72,7 @@ pub(super) fn serve(
     for stream in listener.incoming() {
         let Ok(stream) = stream else { continue };
         let close = connection(b, &mut server, &stream);
-        b.client().watch(None);
+        *b.client() = super::Client::default();
         drop(stream);
         server.save(b);
         last.store(start.elapsed().as_millis() as u64, Ordering::Relaxed);
@@ -127,10 +127,11 @@ fn connection(b: &mut dyn Backend, server: &mut Server, stream: &UnixStream) -> 
     let mut input = BufReader::new(stream);
     let mut out = stream;
     let mut line = String::new();
-    {
+    let watch = {
         use std::os::fd::AsFd as _;
-        b.client().watch(Some(stream.as_fd()));
-    }
+        super::backend::Watch::new(stream.as_fd())
+    };
+    *b.client() = watch.1.clone();
     loop {
         // The deadline is per line; a running tool call (a takeover) may take as long as it
         // needs.
@@ -160,6 +161,10 @@ fn connection(b: &mut dyn Backend, server: &mut Server, stream: &UnixStream) -> 
                 continue;
             }
         };
+        if let Err(answer) = super::transport::kind(&msg) {
+            send(&mut out, &answer);
+            continue;
+        }
         let id = msg.get("id").cloned().unwrap_or(Value::Null);
         match msg.get("method").and_then(Value::as_str) {
             Some("pageon/close" | "pageon/closeIfEmpty") => {

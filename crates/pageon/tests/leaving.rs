@@ -199,7 +199,7 @@ fn nobody_is_asked_for_a_beacon() {
     let o = click(&mut tab, "link", "Two");
     assert_eq!((asked.get(), sent(&env, "/beacon")), (1, false));
     let told = o.to_string();
-    assert!(told.contains("held") && told.contains("/beacon"), "{o}");
+    assert!(told.contains("(1 beacon(s) not sent)"), "{o}");
     let view = tab.observe_full();
     assert!(!view.contains("held:"), "not of this page: {view}");
 

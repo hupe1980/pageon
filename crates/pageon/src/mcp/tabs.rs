@@ -337,11 +337,17 @@ pub(super) fn tab_list(surface: Surface, b: &mut dyn Backend, head: String) -> V
         })
         .collect();
     text.push_str(&lines.join("\n"));
-    let list: Vec<Value> = tabs
+    let list = tab_fields(b);
+    text_result(text, json!({"tabs": list}))
+}
+
+/// The open tabs as fields.
+pub(super) fn tab_fields(b: &mut dyn Backend) -> Value {
+    let current = b.tabs().current_id();
+    b.list()
         .iter()
         .map(|(h, url, title)| json!({"id": format!("t{h}"), "title": title, "url": pageon_env::redact_params(url), "current": Some(*h) == current}))
-        .collect();
-    text_result(text, json!({"tabs": list}))
+        .collect()
 }
 
 /// Why reset and workflows refuse once several tabs were open.

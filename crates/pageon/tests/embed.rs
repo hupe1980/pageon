@@ -57,16 +57,21 @@ fn an_embedder_serves_a_configured_browser() {
         call(7, "browser_tabs", json!({"action":"usage"})),
         json!({"jsonrpc": "2.0", "id": 6, "method": "pageon/toolset/definition", "params": {"toolset": "browser_toolset_20260801"}}),
     ]);
-    let mut out = Vec::new();
+    let out = Written::default();
     let options = pageon::mcp::McpOptions {
         structured: true,
         sandbox: false,
         load: LoadOptions::default(),
         ..Default::default()
     };
-    pageon::mcp::serve_with(&config, options, input.as_bytes(), &mut out)
-        .unwrap_or_else(|e| panic!("{e}"));
-    let out = String::from_utf8_lossy(&out);
+    pageon::mcp::serve_with(
+        &config,
+        options,
+        std::io::Cursor::new(input.into_bytes()),
+        out.clone(),
+    )
+    .unwrap_or_else(|e| panic!("{e}"));
+    let out = out.text();
     let replies: Vec<Value> = out
         .lines()
         .map(|l| serde_json::from_str(l).unwrap_or_else(|e| panic!("{e}: {l}")))
@@ -201,10 +206,11 @@ fn session_limits_need_the_sandbox() {
             max_payload_bytes,
             ..Default::default()
         };
-        let mut output = Vec::new();
-        let err = pageon::mcp::serve_with(&Config::new(), options, std::io::empty(), &mut output)
-            .expect_err("a limit nobody enforces was accepted");
+        let output = Written::default();
+        let err =
+            pageon::mcp::serve_with(&Config::new(), options, std::io::empty(), output.clone())
+                .expect_err("a limit nobody enforces was accepted");
         assert!(err.contains("sandboxed renderer"), "{err}");
-        assert!(output.is_empty());
+        assert!(output.text().is_empty());
     }
 }

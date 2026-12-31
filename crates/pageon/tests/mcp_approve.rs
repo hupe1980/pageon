@@ -413,8 +413,14 @@ fn a_previous_protocol_client_is_asked_and_answers_in_the_call() {
         &json!({"jsonrpc": "2.0", "method": "notifications/cancelled",
         "params": {"requestId": id, "reason": "timeout"}}),
     );
-    let d = m.until(|v| v["id"] == id)["result"].clone();
-    assert_eq!(d["structuredContent"]["error"]["kind"], "declined", "{d}");
+    // The cancelled call has no reply; the next one says what became of it.
+    let next = m.start_call("browser_observe", json!({}), json!({}));
+    let r = m.until(|v| v["id"] == id || v["id"] == next);
+    assert_eq!(r["id"], next, "{r}");
+    assert!(
+        r.to_string().contains("browser_click, was cancelled"),
+        "{r}"
+    );
     assert_eq!(posts(&log).len(), 1);
 }
 
