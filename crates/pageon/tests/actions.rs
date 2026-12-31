@@ -142,7 +142,7 @@ fn us1_errors_are_typed_and_change_nothing() {
     let e = check(&mut tab, format!("select {country} Spain"), &|e| {
         matches!(e, ActionError::NoSuchOption { .. })
     });
-    assert_eq!(e.guidance(), "use one of: Germany, France");
+    assert_eq!(e.guidance(), r#"use one of: "Germany", "France""#);
     // Hidden: hide the field, then act on its ref.
     act(&mut tab, &format!("click {outside}"));
     check(&mut tab, format!("type {name} x"), &|e| {

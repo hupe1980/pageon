@@ -363,6 +363,32 @@ fn tell_writes(result: &mut Value, writes: crate::policy::WriteAccess) {
     tell(result, writes.line());
 }
 
+/// What to do instead of writing a password, or a handle that is none, on a site with `handles`.
+fn type_handle(handles: &[String]) -> String {
+    match handles {
+        [one] => format!("type the text {one} into it: pageon puts the value in"),
+        many => format!(
+            "type one of these texts into it, pageon puts the value in: {}",
+            many.join(", ")
+        ),
+    }
+}
+
+/// Puts `advice` in the place of the guidance of an error, in the text and in the data.
+fn advise(result: &mut Value, advice: &str) {
+    let error = &mut result["structuredContent"]["error"];
+    let old = error["guidance"].as_str().unwrap_or_default().to_string();
+    error["guidance"] = json!(advice);
+    if let Some(Value::String(text)) = result.pointer_mut("/content/0/text")
+        && !old.is_empty()
+        && text.contains(&old)
+    {
+        *text = text.replacen(&old, advice, 1);
+    } else {
+        tell(result, advice);
+    }
+}
+
 /// Adds a line to a reply's text.
 fn tell(result: &mut Value, line: &str) {
     if let Some(Value::String(text)) = result.pointer_mut("/content/0/text") {

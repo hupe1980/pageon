@@ -581,14 +581,19 @@ impl Server {
                 tell_writes(result, writes);
             }
             if let Some(url) = b.current_url()
-                && result["structuredContent"]["outcome"].is_object()
                 && let Some(permissions) = &self.permissions
-                && let origin = crate::frames::origin_of(&url)
-                && self.handles_told.borrow_mut().insert(origin.clone())
             {
+                let origin = crate::frames::origin_of(&url);
                 let handles = permissions.handles_at(&origin);
-                if !handles.is_empty() {
-                    let line = format!("@secrets for this site: {}", handles.join(", "));
+                let kind = result["structuredContent"]["error"]["kind"].as_str();
+                if handles.is_empty() {
+                } else if matches!(kind, Some("password_requires_secret" | "secret")) {
+                    advise(result, &type_handle(&handles));
+                    self.handles_told.borrow_mut().insert(origin);
+                } else if result["structuredContent"]["outcome"].is_object()
+                    && self.handles_told.borrow_mut().insert(origin)
+                {
+                    let line = format!("@secrets to type on this site: {}", handles.join(", "));
                     tell(result, &line);
                 }
             }

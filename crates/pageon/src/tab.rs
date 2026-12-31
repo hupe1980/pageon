@@ -21,6 +21,7 @@ use crate::{
 };
 
 mod action;
+mod cell;
 mod error;
 mod files;
 mod history;

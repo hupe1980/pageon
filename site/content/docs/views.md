@@ -57,12 +57,13 @@ inside them.
   of the lines below it. After a nested region it stands again: `## main`, or `## page` for what is
   outside every region.
 - **Elements** are `role ref "name"`, followed by their value (`="ann@example.com"`), options
-  (`{"Germany"|"France"|+3}`) and states: `checked`, `mixed`, `pressed` or `unpressed` (a toggle
+  (`{"Germany"|"France"|"Spain"}`) and states: `checked`, `mixed`, `pressed` or `unpressed` (a toggle
   button), `disabled`, `readonly`, `required`, `invalid`, `expanded` or `collapsed`, `selected`,
   `focused`. The value of a rich text editor is the text a person sees in it. A checkbox, radio
   button or file field that shows only its label is listed like any other.
 - **Fields name what they take** by their role: `textbox`, `date`, `time`, `datetime`, `slider`, `file`. A
   file field shows the names of its files: `file e4 "CV" ="cv.pdf"`.
+- **Long lists** (more than 12 options) name the first three and how many follow: `{"Germany"|"France"|"Spain"|+190}`. `observe` with the `ref` of the list names up to 300.
 - **Limits** follow the value when the page states them: `slider e6 "Price" ="200" range:0..500 step:10`, `date e8 "Day" range:2027-01-01..`. A divider that takes the focus is `separator e9 "Panel width" ="30" range:10..90`.
 - **Controls inside a control** (the items of a tree item, the close button of a tab) follow it one level deeper. One with the same name, like the button in a link, is not repeated.
 - **Text** an agent may need is quoted, also text a stylesheet adds (`::before`, `::after`); long runs keep their head and tail. A word made of several

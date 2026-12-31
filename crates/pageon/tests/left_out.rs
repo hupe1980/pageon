@@ -35,7 +35,7 @@ fn ax(html: &str) -> String {
 fn a_collapsed_control_names_what_it_holds() {
     let view = ax(SHOP);
     for line in [
-        r#""Products" collapsed {"Lamps"|"Chairs"|"Returns & refunds"|"Four"|"Five"|"Six"|+2}"#,
+        r#""Products" collapsed {"Lamps"|"Chairs"|"Returns & refunds"|"Four"|"Five"|"Six"|"Seven"|"Eight"}"#,
         r#""Shipping" collapsed {"Two days. Free over 50."}"#,
         r#""Care" collapsed {"Dry cloth."}"#,
         r#""Buy" disabled title:"Choose a colour first""#,

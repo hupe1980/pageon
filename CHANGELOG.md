@@ -27,8 +27,14 @@ All notable changes to this project are documented here. The format follows
 - A table row is one line of the view: `row link e1 "#101" | "Ada" | "open" | button e2 "Edit"`, under `columns "Order" | "Customer" | "State"`.
 - In a diff, an added line that follows the line above it has no `after:` (was `after:·`), and refs that went share a line.
 
+- The error of `select` quotes the options it names, at most 100.
+
 ### Added
 
+- A list of up to 12 options is named whole in the view, and a longer one when it is observed alone, up to 300. A click on a `<select>` says to choose with `select`.
+- `type` writes into a cell of a sheet (`role="gridcell"`): it selects the cell and types with the keys, or in the editor that opens, and presses Enter.
+- An outcome names the text fields that a form was sent without: `sent with empty "User"` (`outcome.sent_empty`).
+- A refused password, or a handle that is none, is answered with the handles that work on this site.
 - `type REF NUMBER` sets sliders, numbers and dividers that a page made itself, by keys. The outcome says when a slider ended at another value.
 - Controls name their limits: `range:0..500 step:10`. A divider that takes the focus has a ref.
 - A feed that grows and a list that turns its page are told by their new entries, not by the whole view.

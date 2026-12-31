@@ -545,6 +545,13 @@ impl Engine {
             .flatten()
     }
 
+    /// The fields for text that a click on `node`, or Enter in it, sends empty.
+    pub fn empty_beside(&mut self, realm: usize, node: NodeId) -> Vec<NodeId> {
+        self.with_cx(realm, |cx| crate::dom::input::empty_beside(cx, node))
+            .and_then(Result::ok)
+            .unwrap_or_default()
+    }
+
     /// Whether [`Self::type_text`] writes the element: it is editable, a slider or a colour.
     pub fn takes_text(&mut self, realm: usize, node: NodeId) -> bool {
         self.with_cx(realm, |cx| crate::dom::input::takes_text(cx, node))

@@ -18,7 +18,7 @@ pageon mcp --origin https://shop.example --secret shop@https://shop.example --ap
 type e4 secret://shop
 ```
 
-Typing or pasting a literal password returns `password_requires_secret` and leaves the field unchanged. An empty replacement clears it. Ordinary fields, individual key events, shell history and process arguments lack this protection. Treat recordings as sensitive.
+Typing or pasting a literal password returns `password_requires_secret` and leaves the field unchanged. The error names the handles that work on this site, so an agent that has the password from elsewhere finds the right one. An empty replacement clears it. Ordinary fields, individual key events, shell history and process arguments lack this protection. Treat recordings as sensitive.
 
 ## How it works
 

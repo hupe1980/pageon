@@ -116,6 +116,10 @@ pub struct Outcome {
     /// The form was not submitted: its invalid fields, in tree order (at most 5).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub invalid: Vec<InvalidField>,
+    /// The form was sent, and these of its fields for text were empty: their names, in tree
+    /// order.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub sent_empty: Vec<String>,
     /// Invalid fields beyond those listed.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub invalid_more: usize,
@@ -171,6 +175,10 @@ pub struct Outcome {
     /// With `no_effect`: the focus moved to another element.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub refocused: bool,
+    /// With `no_effect`: a click on a `<select>`, whose list opens on a screen only. An option
+    /// is chosen with [`Action::Select`](crate::Action::Select).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub select_instead: bool,
     /// How long the action waited, on the page's clock, until nothing covered its target.
     #[serde(default, skip_serializing_if = "no_wait")]
     pub uncovered_ms: u64,
@@ -247,6 +255,8 @@ impl Outcome {
         next.popups = self.popups;
         self.frames.append(&mut next.frames);
         next.frames = self.frames;
+        self.sent_empty.append(&mut next.sent_empty);
+        next.sent_empty = self.sent_empty;
         self.notes.append(&mut next.notes);
         next.notes = self.notes;
         next
@@ -283,6 +293,7 @@ impl Outcome {
         self.refusal = more.refusal.or(self.refusal.take());
         self.no_effect &= more.no_effect;
         self.refocused |= more.refocused;
+        self.select_instead |= more.select_instead;
         self.uncovered_ms += more.uncovered_ms;
         if !more.no_effect {
             self.status = Status::Ok;
@@ -374,6 +385,18 @@ impl fmt::Display for Outcome {
         }
         parts.extend(self.scrolled.iter().cloned());
         parts.extend(self.became.clone());
+        if !self.sent_empty.is_empty() {
+            let mut names: Vec<String> = self
+                .sent_empty
+                .iter()
+                .take(MAX_INVALID)
+                .map(|n| q(n))
+                .collect();
+            if self.sent_empty.len() > names.len() {
+                names.push(format!("{} more", self.sent_empty.len() - names.len()));
+            }
+            parts.push(format!("sent with empty {}", names.join(", ")));
+        }
         if let Some(u) = &self.navigated {
             parts.push(if self.same_document {
                 format!("navigated to {} (same page)", q(u.as_str()))
@@ -581,7 +604,9 @@ impl fmt::Display for Outcome {
         if self.status == Status::Unknown {
             return f.write_str(&parts.join(" · "));
         }
-        if self.no_effect {
+        if self.no_effect && self.select_instead {
+            parts.push("no effect: choose one of its options with select".into());
+        } else if self.no_effect {
             parts.push(
                 if self.refocused {
                     "no effect but the focus: nothing else on the page changed"

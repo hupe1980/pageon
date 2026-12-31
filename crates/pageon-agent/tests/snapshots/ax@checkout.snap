@@ -11,7 +11,7 @@ link e3 "Cart (2)"
 ## main
 # "Checkout"
 textbox e4 "Email" ="ann@example.com" required
-combobox e5 "Country" ="Germany" {"Germany"|"France"|"Spain"|+2}
+combobox e5 "Country" ="Germany" {"Germany"|"France"|"Spain"|"Italy"|"Austria"}
 checkbox e6 "Save address" checked
 text "Shipping"
 radio e7 "Express"

@@ -116,6 +116,11 @@ impl<'s, E: Env> Tab<'s, E> {
         let focus = self.focus();
         self.push_clipboard();
         self.last_step = None;
+        let empty = if person {
+            Vec::new()
+        } else {
+            self.empty_beside(&action)
+        };
         let mut result = self.run(&action, &mut out);
         if result.is_ok() {
             self.converse();
@@ -148,6 +153,9 @@ impl<'s, E: Env> Tab<'s, E> {
             );
         }
         self.take_requests(&mut out);
+        if out.invalid.is_empty() && (loaded || !out.requests.is_empty()) {
+            out.sent_empty = empty;
+        }
         // Nothing visible yet, but the page is still working on the action: say so. With no
         // timer of its own pending either, the action had no effect.
         if !person && result.is_ok() && out.quiet() && changes(&engines) == changed_before {
@@ -161,6 +169,7 @@ impl<'s, E: Env> Tab<'s, E> {
             } else {
                 out.no_effect = !out.unfocused;
                 out.refocused = self.focus() != focus;
+                out.select_instead = matches!(&action, Action::Click(r) if self.is_a_select(r));
             }
         }
         self.collect_console(&mut out);
@@ -658,10 +667,20 @@ impl<'s, E: Env> Tab<'s, E> {
                                 return self.after(frame, &live, errors, out);
                             }
                             if !engine.takes_text(live.realm, node) {
-                                return Err(ActionError::NotActionable {
-                                    target: r.clone(),
-                                    reason: Reason::NotEditable,
-                                });
+                                let (at, env) = ((live.realm, node), self.session.env());
+                                if text.is_empty()
+                                    || text.starts_with("secret://")
+                                    || !super::cell::is_cell(&engine, at)
+                                    || !super::cell::write(&mut engine, env, at, point, text)
+                                {
+                                    return Err(ActionError::NotActionable {
+                                        target: r.clone(),
+                                        reason: Reason::NotEditable,
+                                    });
+                                }
+                                out.became = Some("typed with the keys, then Enter".into());
+                                drop(engine);
+                                return self.after(frame, &live, errors, out);
                             }
                             if !text.starts_with("secret://")
                                 && let Some((kind, example)) =
@@ -745,6 +764,50 @@ impl<'s, E: Env> Tab<'s, E> {
                 self.after(frame, &live, errors, out)
             }
         }
+    }
+
+    /// The names of the fields for text that `action` sends empty with their form, of those the
+    /// agent has a ref for.
+    fn empty_beside(&mut self, action: &Action) -> Vec<String> {
+        let at = match action {
+            Action::Click(r) => self.locate(r).ok(),
+            Action::Press(keys) if keys.ends_with("Enter") => {
+                let frame = self.focused_frame();
+                let live = self.live(frame).ok();
+                live.and_then(|l| l.engine.borrow().focused(l.realm))
+                    .map(|node| (frame, node))
+            }
+            _ => None,
+        };
+        let Some((frame, node)) = at else {
+            return Vec::new();
+        };
+        let Ok(live) = self.live(frame) else {
+            return Vec::new();
+        };
+        let empty = live.engine.borrow_mut().empty_beside(live.realm, node);
+        let nav = crate::capture::frame_documents(&self.doc)
+            .get(frame)
+            .and_then(|d| d.as_ref().map(|d| d.nav));
+        let (Some(nav), Some(lines)) = (nav, self.episode.last_lines()) else {
+            return Vec::new();
+        };
+        let refs = empty.into_iter().filter_map(|n| {
+            let backend = crate::capture::backend(frame, n);
+            self.episode.ref_of(&format!("F{frame}"), nav, backend)
+        });
+        refs.filter_map(|r| {
+            crate::workflow::target_in(lines.iter().map(|l| l.text.as_str()), &r).map(|t| t.name)
+        })
+        .filter(|name| !name.is_empty())
+        .collect()
+    }
+
+    fn is_a_select(&mut self, r: &str) -> bool {
+        self.locate(r).is_ok_and(|(frame, node)| {
+            self.frame_document(frame)
+                .is_some_and(|d| d.dom().get(node).is_some_and(|n| n.is_html("select")))
+        })
     }
 
     /// Whether `r` is a dropdown or a list that a page made itself, not a `<select>`.

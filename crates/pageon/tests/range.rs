@@ -162,3 +162,44 @@ fn limits_are_in_the_line() {
     }
     assert!(!view.contains("say yes"), "{view}");
 }
+
+const SHEET: &str = "<!doctype html><table role=grid aria-label=Sheet><tr>\
+<td role=gridcell aria-label=A1 id=a tabindex=0></td><td role=gridcell aria-label=B1 id=b tabindex=0>9</td>\
+<td role=gridcell aria-label=C1 id=c tabindex=0>fixed</td><td role=gridcell aria-label=D1 id=d tabindex=0></td></table>\
+<p id=out role=status></p><script>
+let open = false;
+a.onkeydown = (e) => { if (e.key === 'Enter') { out.textContent = 'kept ' + a.textContent; }
+  else { a.textContent = (open ? a.textContent : '') + e.key; open = true; } };
+b.onclick = () => { if (b.firstElementChild) return; const i = document.createElement('input'); i.value = '9'; b.replaceChildren(i); i.focus();
+  i.onkeydown = (e) => { if (e.key === 'Enter') { b.textContent = i.value; out.textContent = 'kept ' + b.textContent; } }; };
+d.onclick = () => { const i = document.createElement('input'); i.type = 'password'; d.replaceChildren(i); i.focus(); };
+</script>";
+
+/// A cell of a sheet takes keys, not values: at once, or in the editor that a click opens.
+#[test]
+fn a_cell_of_a_sheet_is_typed_into() {
+    let env = Replay::new(site(vec![html("https://shop.test/", SHEET)]));
+    let s = Session::new(&env);
+    let mut tab = s
+        .open("https://shop.test/", LoadOptions::default())
+        .unwrap();
+    tab.observe();
+    for (name, text) in [("A1", "1 x"), ("B1", "17")] {
+        let cell = format!("cell \"{name}\"");
+        let out = tab.act(Action::Type(cell.clone(), text.into())).unwrap();
+        assert!(out.to_string().contains("then Enter"), "{out}");
+        let view = tab.view(pageon::Dump::Ax, pageon::Budget::o200k(4000));
+        assert!(view.contains(&format!("\"kept {text}\"")), "{view}");
+    }
+    // One that keys do not change, and one that asks for a password.
+    for name in ["C1", "D1"] {
+        let cell = format!("cell \"{name}\"");
+        let e = tab.act(Action::Type(cell, "7".into())).unwrap_err();
+        assert!(e.to_string().contains("not editable"), "{e}");
+    }
+    let view = tab.view(pageon::Dump::Ax, pageon::Budget::o200k(4000));
+    assert!(
+        view.contains("fixed") && !view.contains("\u{2022}"),
+        "{view}"
+    );
+}

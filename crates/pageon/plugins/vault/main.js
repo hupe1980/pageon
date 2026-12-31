@@ -58,7 +58,7 @@ export default (pageon) => {
     const found = await logins(new URL(url).origin);
     const lines = found.slice(0, 8).map(({ name, username, totp }) =>
       `${username || name}: password secret://vault/${name}${totp ? `, code secret://vault/${name}/otp` : ""}`);
-    if (lines.length) return { note: `logins for this site: ${lines.join("; ")}` };
+    if (lines.length) return { note: `logins to type on this site: ${lines.join("; ")}` };
   });
 
   // It types a handle, and pageon asks for the value. The seed of a code is an otpauth: address.

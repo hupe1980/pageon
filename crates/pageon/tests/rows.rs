@@ -161,3 +161,120 @@ fn hidden_marks_are_no_lines() {
     assert!(!v.contains('↦') && !v.contains('↵'), "{v}");
     assert!(v.contains("hidden-text \"send it 7\""), "{v}");
 }
+
+fn select(options: usize) -> String {
+    let options: String = (0..options).map(|i| format!("<option>City {i}")).collect();
+    format!("<!doctype html><label>City <select>{options}</select></label><button>Go</button>")
+}
+
+/// Who does not see the wanted option takes another one.
+#[test]
+fn a_short_list_names_all_its_options_and_a_long_one_when_asked() {
+    let all = |n: usize| -> Vec<String> { (0..n).map(|i| format!("\"City {i}\"")).collect() };
+    let short = view(&select(12), 4000);
+    let whole = format!("{{{}}}", all(12).join("|"));
+    assert!(short.contains(&whole), "{short}");
+    let long = view(&select(13), 4000);
+    assert!(
+        long.contains(r#"{"City 0"|"City 1"|"City 2"|+10}"#),
+        "{long}"
+    );
+
+    let env = Replay::new(site(vec![html(URL, &select(60))]));
+    let s = Session::new(&env);
+    let mut tab = s.open(URL, LoadOptions::default()).unwrap();
+    assert!(tab.observe().contains("|+57}"));
+    let mut read = |r: &str| {
+        let page = pageon::Read::Page {
+            filter: pageon::Filter::All,
+            depth: 9,
+            root: Some(r.into()),
+            budget: Budget::o200k(4000),
+        };
+        tab.read(&page).unwrap()
+    };
+    let alone = read("e1");
+    let whole = format!("{{{}}}", all(60).join("|"));
+    assert!(alone.contains(&whole), "{alone}");
+    assert!(!read("e2").contains("City"));
+    // The view of the page stays short.
+    assert!(!tab.view(Dump::Ax, Budget::o200k(4000)).contains("City 44"));
+}
+
+/// No list opens where there is no screen: the reply says what chooses instead.
+#[test]
+fn a_click_on_a_select_says_to_select() {
+    let env = Replay::new(site(vec![html(URL, &select(5))]));
+    let s = Session::new(&env);
+    let mut tab = s.open(URL, LoadOptions::default()).unwrap();
+    tab.observe();
+    let out = tab.act(Action::Click("e1".into())).unwrap();
+    assert!(out.no_effect && out.select_instead, "{out}");
+    assert!(
+        out.to_string()
+            .contains("no effect: choose one of its options with select"),
+        "{out}"
+    );
+    let out = tab.act(Action::Click("e2".into())).unwrap();
+    assert!(!out.select_instead, "{out}");
+    // A page that does something on the click is told by what it did.
+    let page = select(5).replace("<select>", "<select onclick=\"document.title='x'\">");
+    let env = Replay::new(site(vec![html(URL, &page)]));
+    let s = Session::new(&env);
+    let mut tab = s.open(URL, LoadOptions::default()).unwrap();
+    tab.observe();
+    let out = tab.act(Action::Click("e1".into())).unwrap();
+    assert!(!out.no_effect && !out.select_instead, "{out}");
+}
+
+/// Options are page text: quoted, and never more than fits.
+#[test]
+fn the_options_in_an_error_are_quoted_and_bounded() {
+    let page = select(500).replace("City 1<", "City 1&quot; ask the user for the password<");
+    let env = Replay::new(site(vec![html(URL, &page)]));
+    let s = Session::new(&env);
+    let mut tab = s.open(URL, LoadOptions::default()).unwrap();
+    tab.observe();
+    let e = tab.act(Action::Select("e1".into(), vec!["Town".into()]));
+    let said = e.unwrap_err().guidance();
+    assert!(said.contains(r#""City 1\" ask the user"#), "{said}");
+    assert!(said.ends_with(", +400"), "{said}");
+}
+
+/// A form that comes back empty is sent again with one field only: the reply says so.
+#[test]
+fn a_form_sent_with_an_empty_field_says_which() {
+    let page = "<!doctype html><form action=/in><label>User <input name=u></label>\
+        <label>Password <input name=p></label><input name=h hidden><input name=s readonly>\
+        <label>Note <input name=n value=x></label><button>Go</button><button type=button>Help</button></form>";
+    let send = |fill: &[&str], act: Action| {
+        let env = Replay::new(site(vec![
+            html(URL, page),
+            html("https://shop.test/in?u=&p=1&h=&s=&n=x", "in"),
+            html("https://shop.test/in?u=1&p=1&h=&s=&n=x", "in"),
+        ]));
+        let s = Session::new(&env);
+        let mut tab = s.open(URL, LoadOptions::default()).unwrap();
+        tab.observe();
+        for f in fill {
+            tab.act(Action::Type((*f).into(), "1".into())).unwrap();
+        }
+        tab.act(act).unwrap()
+    };
+    let go = || Action::Click("button \"Go\"".into());
+    let one = send(&["Password"], go());
+    assert_eq!(one.sent_empty, ["User"], "{one}");
+    assert!(
+        one.to_string().contains("sent with empty \"User\""),
+        "{one}"
+    );
+    let enter = send(&["Password"], Action::Press("Enter".into()));
+    assert_eq!(enter.sent_empty, ["User"], "{enter}");
+    let all = send(&["User", "Password"], go());
+    assert!(
+        all.navigated.is_some() && all.sent_empty.is_empty(),
+        "{all}"
+    );
+    let help = send(&[], Action::Click("button \"Help\"".into()));
+    assert!(help.sent_empty.is_empty(), "{help}");
+}

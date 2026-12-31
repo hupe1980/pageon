@@ -1323,6 +1323,30 @@ fn value_of(cx: &mut Cx<'_, '_, '_>, el: NodeId) -> R<String> {
     }
 }
 
+/// The fields for text that would be sent empty with the form of `el`, a submit button or a
+/// field in which Enter is pressed.
+pub(crate) fn empty_beside(cx: &mut Cx<'_, '_, '_>, el: NodeId) -> R<Vec<NodeId>> {
+    let sends = match tag(cx, el).as_str() {
+        "button" => crate::dom::html_button_element::kind(cx, el) == "submit",
+        "input" => {
+            matches!(input_type(cx, el).as_str(), "submit" | "image")
+                || editable(cx, el) == Some(true)
+        }
+        _ => false,
+    };
+    let Some(form) = form_of(cx, el).filter(|_| sends) else {
+        return Ok(Vec::new());
+    };
+    let fields = pageon_dom::forms::listed(&cx.dom(), form);
+    let mut empty = Vec::new();
+    for f in fields {
+        if editable(cx, f) == Some(true) && value_of(cx, f)?.is_empty() {
+            empty.push(f);
+        }
+    }
+    Ok(empty)
+}
+
 fn input_event(cx: &mut Cx<'_, '_, '_>, el: NodeId, ty: &str, cancelable: bool) -> R<bool> {
     // A user edit (`tooLong`/`tooShort` apply) and a committed change (`:user-invalid`).
     match ty {

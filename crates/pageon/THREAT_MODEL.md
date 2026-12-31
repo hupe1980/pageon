@@ -278,8 +278,11 @@ Ids are stable and never reused. The fields are:
   `secret://` (`HttpOnly` cookie values are redacted).
 - **P-09**
   - Outcome URLs, download names, error messages, popup URLs, image notes and WebMCP schema
-    words are quoted and capped. Messages an action showed briefly are quoted as page data, at
+    words are quoted and capped. So are the options of a list in an error, at most 100. Messages
+    an action showed briefly are quoted as page data, at
     most three.
+  - The error for a password names the handles that work on the site of the page, so a page can
+    learn from a careless agent that there are some, not their values.
   - The view header holds facts a page can influence: structured data types (`data:`), the address
     of the site's search (`search:`, same site only) and the sites of refused requests (`held:`,
     registrable domains, at most three named).

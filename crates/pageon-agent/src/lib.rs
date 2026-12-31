@@ -497,7 +497,7 @@ impl Episode {
         budget: Budget,
     ) -> Result<String, RefError> {
         let page = Page::build(capture);
-        let lines = ax::reconciled(&page, &mut self.table, self.step);
+        let mut lines = ax::reconciled(&page, &mut self.table, self.step);
         let start = match root {
             Some(r) => {
                 let key = self
@@ -520,6 +520,9 @@ impl Episode {
             }
             None => None,
         };
+        if let Some(at) = start {
+            ax::open_list(&page, &mut lines, at);
+        }
         let levels = ax_levels(&page, start);
         let regions = ax::regions(&lines);
         let kept: Vec<Line> = lines

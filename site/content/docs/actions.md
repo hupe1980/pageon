@@ -20,6 +20,7 @@ toggling labels).
 | Type into a field, key by key; or at the end of the focused one | `type e3 hello world` · `type e4 secret://shop` · `type "hello"` |
 | Set a slider, a colour, a date or a time, in the format of the field | `type e6 70` · `type e8 #ff0000` · `type e9 2027-03-05` · `type e10 14:30` |
 | Set a slider or a divider that the page made itself | `type e6 350` |
+| Write into a cell of a sheet: it is selected, typed into with the keys, and Enter keeps the text | `type e12 17` |
 | Upload staged files into a file input, the chooser a button opens, or a drop zone | `upload e9 cv` · `upload e9 cv,photo` · `upload e9 download:1` |
 | Press a key, a chord or a sequence on the focused element | `press Enter` · `press ctrl+a` · `press shift+Tab` · `press Down Down Enter` · `press Tab x3` |
 | Hold a key (ms of virtual time, with key repeat) | `hold shift 2000` |
@@ -154,6 +155,7 @@ An outcome reports what actually happened, not what was attempted:
   Beacons (`navigator.sendBeacon`, used for statistics) that were not sent are only counted;
 - new script errors;
 - a form the page refused to submit, with each invalid field's ref, name and reason;
+- the text fields that a form was sent without: `sent with empty "User"`;
 - a tool's result, for tool calls (dropped with an error if reading it navigates the page);
 - [challenge widgets](@/docs/identity.md#challenge-widgets) the page shows (`challenge: turnstile widget in …`);
 - how settling ended.
@@ -277,7 +279,7 @@ When an action cannot be done, the error has a kind and guidance the model can f
 | `not_actionable` | wait until it is enabled (complete the required fields) or pick another element |
 | `invalid_key` | correct the key or modifier and retry the full sequence |
 | `no_such_text` | select existing text or use `type` on an editable control |
-| `no_such_option` | use one of: Small, Medium, Large |
+| `no_such_option` | use one of: "Small", "Medium", "Large" |
 | `malformed_value` | the field takes one format: write it as 2027-03-05 |
 | `navigation` | the page did not load: why, and what to try |
 | `secret` | bind the secret to this page's origin |

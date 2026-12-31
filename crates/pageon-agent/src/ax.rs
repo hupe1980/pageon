@@ -17,10 +17,42 @@ const MAX_TEXT: usize = 1000;
 const MAX_WRITTEN: usize = 500;
 /// Levels of the accessibility tree that are read.
 const MOST_NESTED: u32 = 400;
-/// Options shown for a combobox before `+N`.
-const MAX_OPTIONS: usize = 3;
-/// Items of a closed menu named in a line.
-const MAX_HELD: usize = 6;
+/// Options of a list and items of a closed menu that a line names: all of a short one, for who
+/// does not see the wanted one takes another; the first of a long one, and `+N`.
+const OPTIONS: Named = Named { all: 12, first: 3 };
+const HELD: Named = Named { all: 8, first: 6 };
+/// Options named when the list alone is asked for.
+const OPENED: Named = Named {
+    all: 300,
+    first: 300,
+};
+
+struct Named {
+    all: usize,
+    first: usize,
+}
+
+impl Named {
+    /// ` {"Germany"|"France"|+3}`; nothing for an empty list.
+    fn of(&self, names: &[impl AsRef<str>], most: usize) -> String {
+        if names.is_empty() {
+            return String::new();
+        }
+        let shown = if names.len() <= self.all {
+            names.len()
+        } else {
+            self.first
+        };
+        let mut out: Vec<String> = names[..shown]
+            .iter()
+            .map(|n| quote(&clip(n.as_ref(), most)))
+            .collect();
+        if shown < names.len() {
+            out.push(format!("+{}", names.len() - shown));
+        }
+        format!(" {{{}}}", out.join("|"))
+    }
+}
 
 /// Roles rendered as actionable element lines without descending.
 const LEAF: &[&str] = &[
@@ -1950,20 +1982,7 @@ impl<'a, 'b> Walker<'a, 'b> {
             text.push_str(&limits(&frame.dom[d], role));
         }
         if role == "combobox" {
-            let opts = options(frame, node);
-            if !opts.is_empty() {
-                let shown: Vec<String> = opts
-                    .iter()
-                    .take(MAX_OPTIONS)
-                    .map(|o| quote(&clip(o, 40)))
-                    .collect();
-                let mut s = format!(" {{{}", shown.join("|"));
-                if opts.len() > MAX_OPTIONS {
-                    s.push_str(&format!("|+{}", opts.len() - MAX_OPTIONS));
-                }
-                s.push('}');
-                text.push_str(&s);
-            }
+            text.push_str(&OPTIONS.of(&options(frame, node), 40));
         }
         for state in states(node)
             .into_iter()
@@ -1982,19 +2001,7 @@ impl<'a, 'b> Walker<'a, 'b> {
                 text.push_str(" current");
             }
             // Like the options of a combobox: what a click would show.
-            if !n.holds.is_empty() {
-                let items: Vec<String> = n
-                    .holds
-                    .iter()
-                    .take(MAX_HELD)
-                    .map(|i| quote(&clip(i, 30)))
-                    .collect();
-                text.push_str(&format!(" {{{}", items.join("|")));
-                if n.holds.len() > MAX_HELD {
-                    text.push_str(&format!("|+{}", n.holds.len() - MAX_HELD));
-                }
-                text.push('}');
-            }
+            text.push_str(&HELD.of(&n.holds, 30));
             // Often the reason.
             if prop_true(node, "disabled")
                 && let Some(why) = n.attr("title").map(normalize)
@@ -2311,6 +2318,20 @@ fn states(n: &AxNode) -> Vec<&'static str> {
         out.push("focused");
     }
     out
+}
+
+/// Names the options that the line of the list at `at` leaves out.
+pub(crate) fn open_list(page: &Page, lines: &mut [Line], at: (usize, usize)) {
+    let frame = &page.frames[at.0];
+    let node = &frame.ax[at.1];
+    let Some(line) = lines.iter_mut().find(|l| l.at == Some(at)) else {
+        return;
+    };
+    if role_of(node) == "combobox" {
+        let names = options(frame, node);
+        let (short, whole) = (OPTIONS.of(&names, 40), OPENED.of(&names, 80));
+        line.text = line.text.replacen(&short, &whole, 1);
+    }
 }
 
 fn options(frame: &crate::page::FramePage, node: &AxNode) -> Vec<String> {

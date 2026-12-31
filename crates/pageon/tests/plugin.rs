@@ -143,7 +143,7 @@ fn the_vault_signs_in_and_shows_no_value() {
 
     let view = m.call("browser_open", json!({"url": "https://shop.test/"}));
     all += &view;
-    let told = "@note from plugin vault: \"logins for this site: ada@example.com: password secret://vault/my-shop, code secret://vault/my-shop/otp; bob: password secret://vault/my-shop-2\"";
+    let told = "@note from plugin vault: \"logins to type on this site: ada@example.com: password secret://vault/my-shop, code secret://vault/my-shop/otp; bob: password secret://vault/my-shop-2\"";
     assert!(view.contains(told), "{view}");
     assert!(!view.contains("bank") && !view.contains("eve"), "{view}");
 

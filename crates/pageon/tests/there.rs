@@ -374,7 +374,7 @@ fn select_takes_enabled_options_by_label() {
         let e = tab
             .act(format!("select {s} Nope").parse().unwrap())
             .unwrap_err();
-        assert_eq!(e.guidance(), "use one of: The first, Last one");
+        assert_eq!(e.guidance(), r#"use one of: "The first", "Last one""#);
     });
 }
 

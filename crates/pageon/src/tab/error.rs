@@ -282,7 +282,14 @@ impl ActionError {
                     format!("select one by its value: {values}")
                 }
             },
-            Self::NoSuchOption { available, .. } => format!("use one of: {}", available.join(", ")),
+            Self::NoSuchOption { available, .. } => {
+                use pageon_agent::quote::{clip, quote};
+                let mut all: Vec<String> = available.iter().take(100).map(|o| quote(&clip(o, 80))).collect();
+                if available.len() > all.len() {
+                    all.push(format!("+{}", available.len() - all.len()));
+                }
+                format!("use one of: {}", all.join(", "))
+            }
             Self::Malformed { example, .. } => format!("write it as {example}"),
             Self::NoSuchText { target, role, editable: true, .. } =>
                 format!("{target} is a {role}. Use type to change its value"),

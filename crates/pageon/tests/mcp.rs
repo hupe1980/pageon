@@ -442,6 +442,75 @@ fn browsing_through_mcp() {
     }
 }
 
+/// Whoever writes a password itself, or guesses a handle, reads the one that works here.
+#[test]
+fn a_refused_password_names_the_handle_of_the_site() {
+    let rec = file(
+        "mcp-handles",
+        &site(vec![
+            html(
+                "https://one.test/",
+                "<input type=password aria-label=Password>",
+            ),
+            html(
+                "https://one.test/",
+                "<input type=password aria-label=Password>",
+            ),
+            html(
+                "https://two.test/",
+                "<input type=password aria-label=Password>",
+            ),
+            html(
+                "https://none.test/",
+                "<input type=password aria-label=Password>",
+            ),
+        ]),
+    );
+    for extra in [&[][..], &["--no-sandbox"][..]] {
+        let mut args = vec![
+            "--secret",
+            "site@https://one.test,https://two.test",
+            "--secret",
+            "spare@https://two.test",
+        ];
+        args.extend_from_slice(extra);
+        let env = [
+            ("PAGEON_SECRET_SITE", "value-of-site"),
+            ("PAGEON_SECRET_SPARE", "value-of-spare"),
+        ];
+        let mut s = Server::start(&rec, &args, &env);
+        s.init("2025-06-18");
+        let mut refused = |url: &str, typed: &str| {
+            let page = text(&s.call("browser_open", json!({"url": url})));
+            let field = find(&page, "textbox", "Password");
+            let mut told = Vec::new();
+            for _ in 0..2 {
+                let r = s.call("browser_type", json!({"ref": field, "text": typed}));
+                assert_eq!(r["isError"], true, "{r}");
+                assert!(!r.to_string().contains("value-of"), "{r}");
+                let guidance = r["structuredContent"]["error"]["guidance"].clone();
+                let guidance = guidance.as_str().unwrap_or_default().to_string();
+                assert!(text(&r).contains(&guidance), "{r}");
+                told.push((text(&r), guidance));
+            }
+            assert_eq!(told[0], told[1], "said each time");
+            told.remove(0)
+        };
+        for typed in ["hunter2", "secret://password"] {
+            let (text, guidance) = refused("https://one.test/", typed);
+            assert!(guidance.contains("secret://site"), "{guidance}");
+            assert!(!text.contains("spare"), "of another site: {text}");
+            assert!(!text.contains("NAME"), "{text}");
+        }
+        let (_, both) = refused("https://two.test/", "hunter2");
+        assert!(both.contains("secret://site, secret://spare"), "{both}");
+        // Nothing is said of the secrets of other sites.
+        let (text, _) = refused("https://none.test/", "secret://password");
+        assert!(text.contains("--secret NAME@ORIGIN"), "{text}");
+        assert!(!text.contains("secret://site"), "{text}");
+    }
+}
+
 #[test]
 fn miniwob_through_mcp() {
     let Some(rec) = miniwob_log() else {
