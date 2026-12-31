@@ -71,6 +71,14 @@ No. pageon reports a [challenge widget](@/docs/identity.md#challenge-widgets) as
 
 Bind a [secret](@/docs/secrets.md) to its intended origin and pass its handle, such as `secret://shop`. The destination page receives the value. Only use credentials on sites you trust.
 
+## Can an agent log in with my password manager?
+
+Yes, through a [plugin](@/docs/plugins.md#secrets) that asks your vault for the login. The agent types a handle and never sees the password or the one-time code. `pageon plugin new vault --from vault` gives an example that reads a password-protected Bitwarden export.
+
+## Can I extend pageon?
+
+Yes. A [plugin](@/docs/plugins.md) is a folder of JavaScript that handles requests, pages, actions and secrets, or gives the agent tools of your own.
+
 ## What does replay reproduce?
 
 [Replay](@/docs/replay.md) reproduces the session step by step from recorded responses, a virtual clock and recorded randomness, offline. It cannot undo a write already sent to a live site.

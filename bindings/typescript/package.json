@@ -1,6 +1,6 @@
 {
   "name": "pageon",
-  "version": "0.16.0",
+  "version": "0.17.0",
   "description": "Sandboxed headless browser for AI agents, with MCP server and CLI: compact page views, typed extraction, writes under control",
   "keywords": [
     "headless-browser",

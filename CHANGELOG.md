@@ -6,6 +6,16 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.17.0] - 2026-12-31
+
+### Highlights
+
+- **Plugins.** Extend pageon with a folder of your own JavaScript: requests, pages, actions, secrets and tools for the agent.
+- **Approvals show what is sent.** The person asked sees the fields and files of a write, and `--allow-writes` skips the question for your own test server.
+- **Cleaner Markdown.** The main content and nothing else, with a last line that names what was left out.
+- **Sessions go on.** A page that hangs or crashes no longer ends the session, and there is no request limit unless you set one.
+- **Pictures an agent can click.** A point of any screenshot, crop or scaled picture is a point to click.
+
 ### Breaking changes
 
 - A session has no limit on requests and payload unless `--max-requests` or `--max-payload-bytes` sets one, and `limit` in `usage` is `null` then. One step may send 10,000 requests and load 256 MiB; past that its requests fail and the session goes on.
@@ -892,7 +902,8 @@ The first release.
   `2026-07-28` and earlier), CDP for Puppeteer and Playwright, WebDriver BiDi, a Python package
   with a BrowserGym backend, and the Rust crates.
 
-[Unreleased]: https://github.com/hupe1980/pageon/compare/v0.16.0...HEAD
+[Unreleased]: https://github.com/hupe1980/pageon/compare/v0.17.0...HEAD
+[0.17.0]: https://github.com/hupe1980/pageon/compare/v0.16.0...v0.17.0
 [0.16.0]: https://github.com/hupe1980/pageon/compare/v0.15.0...v0.16.0
 [0.15.0]: https://github.com/hupe1980/pageon/compare/v0.14.0...v0.15.0
 [0.14.0]: https://github.com/hupe1980/pageon/compare/v0.13.0...v0.14.0

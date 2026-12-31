@@ -81,6 +81,12 @@ text = "Review a write before sending it, or take over a live tab for login and 
 link = "@/docs/viewer.md"
 
 [[extra.features]]
+icon = "M9 3v5M15 3v5M6 8h12v4a6 6 0 0 1-12 0ZM12 18v4"
+title = "Plugins"
+text = "Handle requests, pages, actions and secrets in a folder of JavaScript, or give the agent tools of your own."
+link = "@/docs/plugins.md"
+
+[[extra.features]]
 icon = "M8 5H4v16h16V5h-4M8 3h8v4H8zm0 11 3 3 5-6"
 title = "Site audits"
 text = "Find unnamed controls and covered targets. Set a minimum audit score in CI with `--fail-under`."
@@ -231,6 +237,14 @@ a = "Yes. pageon crawl URL saves one site as Markdown files with an index and a 
 [[extra.faq]]
 q = "Can pageon extract structured data without an LLM?"
 a = "Yes. pageon extract takes a schema of CSS selectors and returns typed JSON records (text, number, URL or a clickable ref) for every visible item. view data returns the page's metadata, JSON-LD and microdata. crawl --extract does the same for every page of a site."
+
+[[extra.faq]]
+q = "Can I extend pageon with plugins?"
+a = "Yes. A plugin is a folder with a plugin.json and JavaScript. It can block or answer requests, add notes to pages, refuse actions, supply secrets and give the agent tools. pageon plugin new creates one, and pageon mcp --plugin DIR uses it."
+
+[[extra.faq]]
+q = "Can an agent log in with my password manager?"
+a = "Yes, through a plugin that asks your vault for the login. The agent types a handle such as secret://vault/shop and never sees the password or the one-time code. An example plugin reads a password-protected Bitwarden export."
 
 [[extra.faq]]
 q = "Can pageon block ads and trackers?"

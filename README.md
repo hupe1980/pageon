@@ -27,19 +27,16 @@ step 1
 
 ## ✨ Why pageon
 
-- **Read compact views.** Set a token budget, see which regions lost controls and use `find` to search beyond the view. Clickable cards, table rows and the shapes of an SVG chart or map have refs too.
-- **Know what a click opens.** A closed menu names what it holds, and `find` looks into it. What a view leaves out or the policy held back is said.
-- **Verify actions.** Check `request POST /orders 2xx` and inspect the [write receipt](https://hupe1980.github.io/pageon/docs/actions/#write-receipts) before repeating an interrupted action.
-- **Keep the right target.** A ref follows its element when rows move. When the element is replaced, the agent [selects again](https://hupe1980.github.io/pageon/docs/views/#refs).
-- **Turn a solved task into a test.** A session compiles into a [workflow](https://hupe1980.github.io/pageon/docs/workflows/) that reruns without a model; `pageon workflow export` writes it as a Playwright test for CI.
-- **Limit access.** Sandbox pages, restrict origins, use secret handles and require approval for writes.
-- **Bound browser work.** Set [session limits on requests and data](https://hupe1980.github.io/pageon/docs/security/#sandbox-limits).
-- **Reproduce failures.** Inspect script locations with `pageon view errors`, then [replay a recording offline](https://hupe1980.github.io/pageon/docs/replay/). Replay checks request order, body bytes, selected headers and the originating frame.
-- **Audit a site.** Find unnamed controls and covered targets with `pageon audit URL`.
-- **Read pages and documents as Markdown.** `pageon fetch URL --dump markdown` reads a page, a PDF or a Word file; `--whole-page` also reads what loads or shows only in view, and the last line names what was left out. Tagged and multi-column PDFs keep their reading order ([documents](https://hupe1980.github.io/pageon/docs/documents/)).
-- **Crawl a site politely.** `pageon crawl URL` saves a site as Markdown files, most relevant pages first with `--query`, within robots.txt by default. A recrawl reports what changed; `--warc` keeps a web archive ([crawl](https://hupe1980.github.io/pageon/docs/crawl/)).
-- **Extract structured data.** `pageon extract SCHEMA` turns repeated items into typed JSON records with CSS selectors, no model call; `ref` fields stay clickable. `view data` returns metadata, JSON-LD and microdata ([extract](https://hupe1980.github.io/pageon/docs/extract/)).
-- **Extend it.** A [plugin](https://hupe1980.github.io/pageon/docs/plugins/) is a folder of JavaScript that handles requests, pages, actions and secrets, or gives the agent tools of your own.
+- **Compact views.** A token budget, a ref for each control, and `find` for what lies beyond the view. Closed menus name what they hold, and a view says what it left out.
+- **Checked actions.** An action reports what changed and what was sent. Expect `request POST /orders 2xx`, and read the [write receipt](https://hupe1980.github.io/pageon/docs/actions/#write-receipts) before repeating an interrupted one.
+- **Stable targets.** A ref follows its element when rows move. When the element is replaced, the agent [selects again](https://hupe1980.github.io/pageon/docs/views/#refs).
+- **Limited access.** Pages run in a sandbox. You name the origins, pass credentials as [secret handles](https://hupe1980.github.io/pageon/docs/secrets/) and approve writes.
+- **Offline replay.** [Replay a recording](https://hupe1980.github.io/pageon/docs/replay/) to reproduce a failure, or compile it into a [workflow](https://hupe1980.github.io/pageon/docs/workflows/) that runs without a model and exports as a Playwright test.
+- **Markdown from pages, PDFs and Word files.** `pageon fetch URL --dump markdown` keeps the main content and the reading order ([documents](https://hupe1980.github.io/pageon/docs/documents/)).
+- **Site crawls.** `pageon crawl URL` saves a site as Markdown files, most relevant pages first with `--query`, within robots.txt by default ([crawl](https://hupe1980.github.io/pageon/docs/crawl/)).
+- **Structured data.** `pageon extract SCHEMA` turns repeated items into typed JSON with CSS selectors and no model call ([extract](https://hupe1980.github.io/pageon/docs/extract/)).
+- **Plugins.** A [folder of JavaScript](https://hupe1980.github.io/pageon/docs/plugins/) handles requests, pages, actions and secrets, or gives the agent tools of your own.
+- **Site audits.** `pageon audit URL` finds unnamed controls and covered targets ([audit](https://hupe1980.github.io/pageon/docs/audit/)).
 
 ## 🚀 Quick start
 
