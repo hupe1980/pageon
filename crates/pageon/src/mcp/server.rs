@@ -117,6 +117,7 @@ pub(super) struct Server {
     pub(super) url_elicitation: bool,
     pub(super) elicitations: u64,
     pub(super) pending: Option<Pending>,
+    pub(super) live: crate::takeover::LiveOptions,
     /// Spans for tool calls (`--otlp`).
     pub(super) otlp: Option<crate::otlp::Exporter>,
     /// The protocol version the legacy handshake agreed on.
@@ -202,9 +203,20 @@ pub(crate) struct Extras {
     pub(crate) sign_ins: Vec<crate::sign_in::SignIn>,
     pub(crate) approvals: Option<ClientApprovals>,
     pub(crate) tools: Tools,
+    pub(super) live: crate::takeover::LiveOptions,
+    pub(super) host: Option<Host>,
 }
 
 impl Server {
+    /// How this session reaches people.
+    fn people<'a>(&'a self, elicit: Option<&'a str>) -> People<'a> {
+        People {
+            elicit,
+            plugins: self.permissions.as_ref().map(|p| &*p.plugins),
+            live: &self.live,
+        }
+    }
+
     /// Saves the state if the last message changed it. After the reply: nobody waits for it.
     pub(super) fn save(&mut self, b: &mut dyn Backend) {
         if let Some(file) = &mut self.state_file {
@@ -232,6 +244,7 @@ impl Server {
             renewals: std::collections::HashMap::new(),
             approvals: extras.approvals,
             tools: extras.tools,
+            live: extras.live,
             form_elicitation: false,
             asking: None,
             modern_only,
@@ -330,7 +343,7 @@ impl Server {
                 .map(|u| u[url::Position::BeforePath..].to_string())
                 .unwrap_or_else(|_| out.url.clone());
             let open = json!({"name": "browser_open", "arguments": {"url": out.url}});
-            if let Ok(mut again) = call(self.surface, b, &open, None, &mut |_| {}) {
+            if let Ok(mut again) = call(self.surface, b, &open, self.people(None), &mut |_| {}) {
                 let mut signed = signed;
                 signed["reopened"] = json!(pageon_env::redact_params(&out.url));
                 prepend(
@@ -844,7 +857,8 @@ impl Server {
             }
             "tools/call" => {
                 let name = params.get("name").and_then(Value::as_str);
-                let r = if name == Some("browser_takeover") && url_elicitation {
+                let own = self.people(None).own();
+                let r = if name == Some("browser_takeover") && url_elicitation && !own {
                     self.takeover_rounds(b, params)
                 } else if let Some(r) = self.approval_retry(b, id, params, peer) {
                     r
@@ -882,10 +896,12 @@ impl Server {
             {
                 Some("accept") => {
                     let had = challenged(b);
-                    let r = p
-                        .live
-                        .wait(std::time::Duration::from_secs(p.secs), &mut Drive(b));
-                    Ok(takeover_done(self.surface, b, r, p.secs, had))
+                    let r = p.live.wait(
+                        std::time::Duration::from_secs(p.secs),
+                        &mut Drive(b),
+                        &mut || None,
+                    );
+                    Ok(takeover_done(self.surface, b, r, p.secs, had, false))
                 }
                 Some(_) => Ok(tool_error(
                     "declined",
@@ -906,7 +922,7 @@ impl Server {
             Ok(x) => x,
             Err(r) => return r,
         };
-        let live = crate::takeover::Live::start(&reason)
+        let live = crate::takeover::Live::start(&reason, &self.live)
             .map_err(|e| (-32603, format!("browser_takeover: {e}")))?;
         let why = pageon_agent::quote::quote(&pageon_agent::quote::clip(&reason, 200));
         eprintln!("takeover: open {} (reason {why})", live.url());
@@ -936,9 +952,15 @@ impl Server {
         peer: &mut dyn Peer,
     ) -> Reply {
         let Some(approvals) = self.approvals.clone() else {
-            return call(self.surface, b, &what.params, elicit, &mut |n| {
-                peer.notify(n);
-            });
+            return call(
+                self.surface,
+                b,
+                &what.params,
+                self.people(elicit),
+                &mut |n| {
+                    peer.notify(n);
+                },
+            );
         };
         let Call {
             mut params,
@@ -947,7 +969,9 @@ impl Server {
         loop {
             approvals.begin();
             let before = b.recorder().map_or(0, |r| r.len());
-            let result = call(self.surface, b, &params, elicit, &mut |n| peer.notify(n));
+            let result = call(self.surface, b, &params, self.people(elicit), &mut |n| {
+                peer.notify(n);
+            });
             // Always: a grant never outlives the call it was made for.
             let asked = approvals.finish();
             let mut result = result?;

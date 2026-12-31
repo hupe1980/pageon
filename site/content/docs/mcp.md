@@ -231,6 +231,7 @@ The URL goes to the person, never to the model: a client that supports MCP URL e
 shows the link to its user (on `2026-07-28` as a multi-round-trip request: the call returns
 `input_required`, and the client retries once its user has the link; declining closes the view);
 other clients get it in the progress notification's `_meta.url`, and the operator on stderr.
+To send it elsewhere, take the handoff in [your own code](@/docs/handlers.md#hand-over-to-your-people) or a [plugin](@/docs/plugins.md#approvals-and-handoffs); `--live-url` makes the view reachable from other devices.
 Tool results never contain it, so a hijacked model cannot hand the live view to a page. While a
 person has the page, the agent's other calls wait; a call made before the person starts closes
 the view.

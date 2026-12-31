@@ -294,9 +294,11 @@ impl<'s, E: Env> Tab<'s, E> {
     pub(crate) fn open(
         session: &'s Session<E>,
         input: &str,
-        options: LoadOptions,
+        mut options: LoadOptions,
         record_steps: bool,
     ) -> Result<Self, LoadError> {
+        let hooks = session.env().hooks();
+        crate::taking_part::scripts(hooks.as_ref(), &mut options);
         let place = Place {
             id: session.windows().borrow_mut().add(None, "", false),
             windows: session.windows().clone(),
@@ -312,6 +314,7 @@ impl<'s, E: Env> Tab<'s, E> {
             serde_json::json!({"open": {"url": input, "options": &tab.options}}),
             None,
         );
+        tab.opened.notes = crate::taking_part::notes(hooks.as_ref(), &mut tab);
         Ok(tab)
     }
 
@@ -455,6 +458,8 @@ impl<'s, E: Env> Tab<'s, E> {
         match &mut r {
             Ok(Popup::Tab(t)) => {
                 t.record_steps = self.record_steps;
+                let hooks = self.session.env().hooks();
+                t.opened.notes = crate::taking_part::notes(hooks.as_ref(), &mut **t);
                 if let Some(o) = &mut p.outcome {
                     let handle = handle.filter(|_| !t.opened.closed);
                     o.popup_opened(handle, &t.opened);

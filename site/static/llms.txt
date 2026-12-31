@@ -15,6 +15,7 @@
 - [Puppeteer & Playwright](https://hupe1980.github.io/pageon/docs/cdp/index.md): Run existing Puppeteer and Playwright code on pageon over the Chrome DevTools Protocol: locators, clicks, drags, uploads and screenshots, in a sandbox.
 - [WebDriver BiDi](https://hupe1980.github.io/pageon/docs/bidi/index.md): WebDriver BiDi on pageon: Puppeteer's BiDi mode and plain BiDi clients drive a sandboxed page, with pageon:observe and pageon:act for agents.
 - [Rust API](https://hupe1980.github.io/pageon/docs/rust/index.md): Embed pageon in Rust. Open a tab, inspect controls, act by reference and choose how the browser handles network access and replay.
+- [Your own code](https://hupe1980.github.io/pageon/docs/handlers/index.md): Handle what an AI agent's browser does in your own Python, TypeScript or Rust: hand CAPTCHAs to your people, approve writes, give secrets, change requests.
 - [BrowserGym & AgentLab](https://hupe1980.github.io/pageon/docs/browsergym/index.md): Run BrowserGym tasks and AgentLab agents on pageon instead of Chromium: register the backend in one line and try a MiniWoB++ task with typed actions.
 - [Claude & OpenAI browser tools](https://hupe1980.github.io/pageon/docs/toolsets/index.md): Run Anthropic's browser and computer toolsets and OpenAI's computer tool on pageon: declare one tool, hand pageon the model's calls, return its results.
 

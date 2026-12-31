@@ -231,21 +231,25 @@ def test_shapes_of_a_chart_are_clicked_and_pictured(tmp_path: Path) -> None:
             tab.screenshot(ref="e1", full_page=True)
 
 
+def press_done(link: str) -> None:
+    """What the page of the live view does for a person who presses Done."""
+    import urllib.request
+
+    claim = urllib.request.Request(link + "/claim", method="POST")
+    with urllib.request.urlopen(claim) as r:
+        key = json.load(r)["key"]
+    done = urllib.request.Request(link + "/done", method="POST", headers={"Authorization": f"Bearer {key}"})
+    urllib.request.urlopen(done).close()
+
+
 def test_takeover_hands_the_page_to_a_person(shop: Path) -> None:
     import threading
-    import urllib.request
 
     with Browser(replay=shop, sandbox=False, binary=BIN) as browser:
         tab = browser.open("https://shop.test/")
 
         def person(url: str) -> None:
-            def act() -> None:
-                with urllib.request.urlopen(url) as r:  # opens the view; the cookie binds the viewer
-                    cookie = r.headers["Set-Cookie"].split(";")[0]
-                req = urllib.request.Request(url + "/done", method="POST", headers={"Cookie": cookie})
-                urllib.request.urlopen(req).close()
-
-            threading.Thread(target=act).start()
+            threading.Thread(target=press_done, args=(url,)).start()
 
         seen: list[str] = []
 

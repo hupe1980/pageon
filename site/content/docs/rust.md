@@ -79,7 +79,7 @@ pageon::mcp::serve_with(&config, Default::default(), stdin, std::io::stdout())?;
 The agent's live writes need `.origin(...)` and `.approver(...)` or `.guard(...)`; [a page's own writes](@/docs/security.md#page-writes) before the agent acts are sent. `config.permissions()?` returns the grant counts. `Config::run_on` applies the live policy to caller-supplied environments. Direct `Policy::new` and raw `Config::network` are lower-level building blocks without these defaults: a `Policy` without origin sets lets everything through.
 
 `check()` reports what is wrong and how to fix it; `run(|env| …)` runs any job over the stack
-and redacts resolved secret values from recorded text. Keep the recording private. `Config::plugin("mine")` adds a [plugin](@/docs/plugins.md). `Config::convert("audio/*=transcribe")` adds a [converter](@/docs/documents.md#converters). [mrun](https://github.com/hupe1980/mrun), a
+and redacts resolved secret values from recorded text. Keep the recording private. `Config::on_handoff(…)` calls your code when the agent needs a person, and `Config::extension(…)` adds [your own code](@/docs/handlers.md) for requests, actions, secrets and approvals too; `Config::plugin("mine")` adds a [plugin](@/docs/plugins.md). `Config::convert("audio/*=transcribe")` adds a [converter](@/docs/documents.md#converters). [mrun](https://github.com/hupe1980/mrun), a
 runner for local models, embeds pageon this way and serves it as `mrun mcp serve browser`.
 
 What pageon defends against, and every known gap, is in

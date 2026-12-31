@@ -10,7 +10,7 @@ import { findBinary } from "../src/binary.ts";
 
 const PACKAGE = join(import.meta.dirname, "..");
 const ROOT = join(PACKAGE, "../..");
-const PAGES = ["README.md", "bindings/typescript/README.md", "site/content/_index.md", "site/content/docs/typescript.md"];
+const PAGES = ["README.md", "bindings/typescript/README.md", "site/content/_index.md", "site/content/docs/typescript.md", "site/content/docs/handlers.md"];
 
 /** The part of the AI SDK that the guide uses. */
 const AI = `declare module "ai" {

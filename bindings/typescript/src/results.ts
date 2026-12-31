@@ -31,7 +31,7 @@ export class Outcome {
   readonly refusal: Refusal | undefined;
   /** Challenge widgets (CAPTCHAs) on the page. pageon never operates one for the agent. */
   readonly challenge: Challenge[];
-  /** What `plugins` say about the page that was opened, quoted. */
+  /** What `plugins` and `on.page` say about the page that was opened, quoted. */
   readonly notes: string[];
   /** After `tab.takeover()`: whether the challenge is gone. */
   readonly challengeState: "cleared" | "still_present" | "refused" | undefined;

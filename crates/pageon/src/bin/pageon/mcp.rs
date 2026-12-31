@@ -76,6 +76,19 @@ pub struct McpArgs {
     /// core,crawl). Fewer tools cost the agent fewer tokens on every connection.
     #[arg(long, value_name = "SET", default_value = "core", value_parser = pageon::mcp::Tools::parse)]
     tools: pageon::mcp::Tools,
+    /// The handlers of the program that starts this, as JSON; it answers `pageon/ask`.
+    #[arg(long, hide = true, value_name = "JSON", conflicts_with = "http")]
+    handlers: Option<String>,
+    /// Links to the live view begin with this address: a proxy of yours that forwards to
+    /// --live-port.
+    #[arg(long, value_name = "URL", requires = "live_port")]
+    live_url: Option<String>,
+    /// Serve the live view of a takeover on this port of 127.0.0.1 [default: a free one].
+    #[arg(long, value_name = "PORT")]
+    live_port: Option<u16>,
+    /// Let pages of this origin show the live view in a frame (repeatable).
+    #[arg(long, value_name = "ORIGIN", requires = "live_url")]
+    live_embed: Vec<String>,
     #[command(flatten)]
     watch: Watch,
     #[command(flatten)]
@@ -114,6 +127,27 @@ impl McpArgs {
             Err(code) => return code,
         };
         let approvals = self.watch.client(&mut prepared.config);
+        let live = match live(self.live_port, self.live_url.as_deref(), &self.live_embed) {
+            Ok(live) => live,
+            Err(e) => {
+                eprintln!("error: {e}");
+                return ExitCode::from(2);
+            }
+        };
+        let host = self.handlers.as_deref().map(pageon::mcp::Host::parse);
+        let host = match host.transpose() {
+            Ok(host) => host,
+            Err(e) => {
+                eprintln!("error: --handlers: {e}");
+                return ExitCode::from(2);
+            }
+        };
+        if let Some(host) = &host {
+            prepared.config = match prepared.config.extension(host.extension()) {
+                Ok(config) => config,
+                Err(e) => return crate::output::config_failed(&e),
+            };
+        }
         let options = pageon::mcp::McpOptions {
             structured: self.structured,
             sandbox: !s.network.no_sandbox,
@@ -135,6 +169,8 @@ impl McpArgs {
             crawl_robots: s.network.crawl_robots(),
             approvals,
             tools: self.tools,
+            live,
+            host,
             ..pageon::mcp::McpOptions::default()
         };
         // The same assembly an embedder gets.
@@ -147,6 +183,18 @@ impl McpArgs {
             }
         }
     }
+}
+
+fn live(
+    port: Option<u16>,
+    url: Option<&str>,
+    embed: &[String],
+) -> Result<pageon::takeover::LiveOptions, String> {
+    let mut live = pageon::takeover::LiveOptions::default().port(port.unwrap_or_default());
+    if let Some(url) = url {
+        live = live.url(url)?;
+    }
+    embed.iter().try_fold(live, |live, o| live.embed(o))
 }
 
 /// What an agent's session adds to the page options: supervision and sign-ins.

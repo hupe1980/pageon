@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import asyncio
 import base64
 import contextlib
 import json
@@ -13,10 +12,11 @@ from pathlib import Path
 from typing import Any, Literal, Self, TypeAlias, TypeVar, overload
 
 from .._extract import build, schema_of
+from .._handlers import Handlers, On
 from .._native import PageonError, __version__
 from .._options import File, Secret, StrPath, arguments
 from .._options import binary as find_binary
-from .._pipe import AsyncPipe, settle
+from .._pipe import AsyncPipe, AsyncTurn, settle
 from .._types import (
     ActionError,
     CrawlResult,
@@ -69,12 +69,16 @@ class AsyncBrowser:
         secrets: Iterable[Secret] = (),
         files: Iterable[File] = (),
         approve: bool = False,
+        on: On | None = None,
         ui: bool = False,
         guard: str | None = None,
         convert: Mapping[str, str] | None = None,
         cross_site_writes: Literal["allow", "refuse"] = "allow",
         block: StrPath | Iterable[StrPath] = (),
         plugins: StrPath | Iterable[StrPath] = (),
+        live_url: str | None = None,
+        live_port: int | None = None,
+        live_embed: str | Iterable[str] = (),
         dialogs: Dialogs = "dismiss",
         viewport: tuple[int, int] | None = None,
         budget: int = 4000,
@@ -120,6 +124,9 @@ class AsyncBrowser:
             cross_site_writes=cross_site_writes,
             block=block,
             plugins=plugins,
+            live_url=live_url,
+            live_port=live_port,
+            live_embed=live_embed,
             dialogs=dialogs,
             viewport=viewport,
             budget=budget,
@@ -147,12 +154,14 @@ class AsyncBrowser:
             allow_javascript_exec=allow_javascript_exec,
             sandbox=sandbox,
         )
-        self._args = [find_binary(binary), *args]
+        self._handlers = Handlers(on)
+        self._live = "http" if live_url else "http://127.0.0.1:"
+        self._args = [find_binary(binary), *args, *self._handlers.arguments()]
         self._wants_viewer = ui or approve
         self._quiet = stderr == "ignore"
         self._pipe: AsyncPipe | None = None
         self._closed = False
-        self._lock = asyncio.Lock()
+        self._lock = AsyncTurn(self._handlers)
         # The open tabs by handle (t1, t2, …) and the one pageon acts on.
         self._tabs: dict[str, AsyncTab] = {}
         self._current: str | None = None
@@ -164,7 +173,7 @@ class AsyncBrowser:
             raise PageonError("the browser is closed")
         if self._pipe is not None:
             return self._pipe
-        pipe = self._pipe = await AsyncPipe.start(self._args, self._env, self._quiet)
+        pipe = self._pipe = await AsyncPipe.start(self._args, self._env, self._quiet, self._handlers)
         try:
             hello = await pipe.request(
                 "initialize",
@@ -933,14 +942,15 @@ class AsyncTab:
         on_url: Callable[[str], Awaitable[None] | None] | None = None,
     ) -> Outcome:
         """Hand the page to a person (CAPTCHA, login, second factor) and wait until they
-        press Done. ``on_url`` gets the live view's URL (default: printed); the returned
-        outcome's ``observation`` is the page afterwards. Raises ``ActionError`` (``timeout``)
-        if nobody takes over in time."""
+        press Done. A handler for ``handoff`` gets the link of the live view; without one
+        ``on_url`` does (default: printed). The returned outcome's ``observation`` is the page
+        afterwards. Raises ``ActionError``: ``timeout`` if nobody takes over in time, ``declined``
+        if they say no."""
 
         def announce(progress: Json) -> Awaitable[None] | None:
             # The URL is pageon's, in a field of its own; the message may carry page text.
             url = progress.get("_meta", {}).get("url")
-            if not isinstance(url, str) or not url.startswith("http://127.0.0.1:"):
+            if not isinstance(url, str) or not url.startswith(self._b._live):
                 return None
             if on_url is not None:
                 return on_url(url)

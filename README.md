@@ -35,6 +35,7 @@ step 1
 - **Markdown from pages, PDFs and Word files.** `pageon fetch URL --dump markdown` keeps the main content and the reading order ([documents](https://hupe1980.github.io/pageon/docs/documents/)).
 - **Site crawls.** `pageon crawl URL` saves a site as Markdown files, most relevant pages first with `--query`, within robots.txt by default ([crawl](https://hupe1980.github.io/pageon/docs/crawl/)).
 - **Structured data.** `pageon extract SCHEMA` turns repeated items into typed JSON with CSS selectors and no model call ([extract](https://hupe1980.github.io/pageon/docs/extract/)).
+- **Your own code.** Functions in Python, TypeScript or Rust [hand CAPTCHAs to your people](https://hupe1980.github.io/pageon/docs/handlers/), approve writes, give secrets and change requests.
 - **Plugins.** A [folder of JavaScript](https://hupe1980.github.io/pageon/docs/plugins/) handles requests, pages, actions and secrets, or gives the agent tools of your own.
 - **Site audits.** `pageon audit URL` finds unnamed controls and covered targets ([audit](https://hupe1980.github.io/pageon/docs/audit/)).
 

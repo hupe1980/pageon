@@ -11,6 +11,7 @@ mod approve;
 mod backend;
 mod call;
 mod crawl;
+mod host;
 mod http;
 mod reply;
 mod run;
@@ -27,6 +28,7 @@ mod transport;
 use std::io::{BufRead, Write};
 
 pub use approve::ClientApprovals;
+pub use host::Host;
 pub use http::HttpOptions;
 pub use sets::Tools;
 #[cfg(unix)]
@@ -195,6 +197,11 @@ pub struct McpOptions {
     /// The tools listed and served (`--tools`; default `core`). The command line's named
     /// sessions always serve all.
     pub tools: Tools,
+    /// Where the live view of a takeover is reached.
+    pub live: crate::takeover::LiveOptions,
+    /// The handlers of the program at the other end of stdio; its [`Host::extension`] must be
+    /// one of the session's extensions.
+    pub host: Option<Host>,
 }
 
 impl Default for McpOptions {
@@ -229,6 +236,8 @@ impl Default for McpOptions {
             crawl_robots: true,
             approvals: None,
             tools: Tools::default(),
+            live: crate::takeover::LiveOptions::default(),
+            host: None,
         }
     }
 }

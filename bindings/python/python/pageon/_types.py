@@ -296,7 +296,7 @@ class Outcome:
 
     @property
     def notes(self) -> list[str]:
-        """What ``plugins`` say about the page that was opened, quoted."""
+        """What ``plugins`` and ``on={"page": ...}`` say about the page that was opened, quoted."""
         return list(self.data.get("notes") or [])
 
     @property

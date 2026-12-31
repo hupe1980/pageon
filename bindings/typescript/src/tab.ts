@@ -283,8 +283,10 @@ export class Tab {
   }
 
   /**
-   * Hands the page to a person (a CAPTCHA, a login) and waits until they are done. `onUrl` gets
-   * the address of the live view; unset, it is printed to stderr.
+   * Hands the page to a person (a CAPTCHA, a login) and waits until they are done. A
+   * handler for `handoff` gets the link of the live view; without one `onUrl` does, and unset, it is
+   * printed to stderr. Throws an `ActionError`: `timeout` when nobody comes, `declined` when they
+   * say no.
    */
   async takeover(
     reason: string,

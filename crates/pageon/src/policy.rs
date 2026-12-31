@@ -749,7 +749,7 @@ impl<E: Env> Policy<E> {
         // page-authored text clipped and marked.
         let mut effect = Effect {
             method: req.method.clone(),
-            url: clip(req.shown_url.as_deref().unwrap_or(&req.url), MAX_URL),
+            url: clip(&crate::sends::shown_url(req), MAX_URL),
             origin: origin.clone(),
             class,
             labels,
@@ -795,6 +795,9 @@ impl<E: Env> Policy<E> {
                         Some(shown) => shown.clone(),
                         None => crate::sends::read(req, &str::to_string),
                     };
+                    if by_person(req) {
+                        crate::sends::hide_values(&mut effect.sends);
+                    }
                     // A guard may have waited while the session was cancelled.
                     if let Some(reason) = cancellation() {
                         return Some(reason);
@@ -844,6 +847,12 @@ impl<E: Env> Policy<E> {
 
 /// The most a person may take over one question. An approver may give them less.
 const DECISION: std::time::Duration = std::time::Duration::from_secs(600);
+
+/// Whether a person caused it, in the live view of a handoff.
+pub(crate) fn by_person(req: &Request) -> bool {
+    let person = |c: &pageon_env::Cause| c.action == pageon_env::Cause::PERSON;
+    req.cause.as_ref().is_some_and(person)
+}
 
 fn cancellation() -> Option<String> {
     if pageon_env::command_remaining().is_some_and(|left| left.is_zero()) {

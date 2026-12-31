@@ -2,6 +2,23 @@
 
 use super::*;
 
+/// How a call reaches people.
+#[derive(Clone, Copy)]
+pub(super) struct People<'a> {
+    /// An elicitation id when the client takes URLs for its user (URL-mode elicitation).
+    pub(super) elicit: Option<&'a str>,
+    pub(super) plugins: Option<&'a crate::hooks::Plugins>,
+    pub(super) live: &'a crate::takeover::LiveOptions,
+}
+
+impl People<'_> {
+    /// Whether code of the operator takes handoffs.
+    pub(super) fn own(&self) -> bool {
+        let handoff = crate::extension::Event::Handoff;
+        self.plugins.is_some_and(|p| p.has(handoff))
+    }
+}
+
 /// `browser_takeover`'s reason and timeout, or the reply when it cannot run.
 pub(super) fn takeover_args(
     surface: Surface,
@@ -40,6 +57,7 @@ pub(super) fn takeover_done(
     r: Result<crate::takeover::Takeover, String>,
     secs: u64,
     had: Vec<String>,
+    own: bool,
 ) -> Value {
     match r {
         Ok(t) if t.ended == crate::takeover::Ended::Done => {
@@ -63,16 +81,33 @@ pub(super) fn takeover_done(
             "the client went away during the takeover".into(),
             "call browser_takeover again if a person is still needed".into(),
         ),
+        Ok(crate::takeover::Takeover {
+            ended: crate::takeover::Ended::Refused { why },
+            ..
+        }) => nobody(format!(
+            "nobody takes over: {}",
+            pageon_agent::quote::quote(&pageon_agent::quote::clip(&why, 300))
+        )),
         Ok(_) => tool_error(
             "timeout",
             format!("nobody took over within {secs} s"),
             match surface {
+            _ if own => "go on without a person, or call it again: the operator's own code gives people the link",
             Surface::Mcp=>"ask the user to open the URL from the progress message or the server log, then call browser_takeover again",
             _=>"ask the person to open the link in the progress message, then retry the handoff",
         }.into(),
         ),
         Err(e) => tool_error("engine", e, "try again".into()),
     }
+}
+
+/// The reply when a person or the code that was asked says no.
+pub(super) fn nobody(why: String) -> Value {
+    tool_error(
+        "declined",
+        why,
+        "go on without a person, or tell the user what is left to do".into(),
+    )
 }
 
 /// What a takeover left of a challenge.

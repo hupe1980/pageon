@@ -1,4 +1,4 @@
-//! The plugins of a session, where they take part. What they do with requests and answers is
+//! The extensions of a session, where they take part. What they do with requests and answers is
 //! inside the recording, so a replay has it without them. What they do with the steps of the
 //! agent and with secrets is asked by the broker.
 
@@ -6,41 +6,105 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 use std::rc::Rc;
 
+use pageon_agent::quote::{clip, quote};
 use pageon_env::{Acting, Arrivals, Begun, Env, NetError, PageScript, Request, Response};
 use pageon_env::{StreamCall, StreamReply};
-use serde_json::{Value, json};
+use serde_json::Value;
 
-use crate::plugin::{Hook, Plugin, Said, Seen};
+use crate::Verdict;
+use crate::extension::Waiting;
+use crate::extension::{Approval, Event, Extension, Handoff, OnRequest, Outgoing, Page, Seen};
+use crate::plugin::Plugin;
+use crate::scripted::{Scripted, content_type};
 
-/// Longest note of a plugin, in characters.
+/// Longest note, in characters.
 const MAX_NOTE: usize = 1000;
+/// Longest reason, in characters.
+const MAX_REASON: usize = 300;
 /// Headers that belong to the connection and to the cookie jar.
 const KEPT_HEADERS: [&str; 3] = ["cookie", "host", "content-length"];
 
-/// The plugins, in the order the operator named them.
-#[derive(Debug, Default)]
+/// An extension, and what it is called.
+#[derive(Clone)]
+pub(crate) struct Member {
+    code: Rc<dyn Extension>,
+    /// `the plugin adblock`
+    who: String,
+    events: Vec<Event>,
+}
+
+impl Member {
+    fn new(code: Rc<dyn Extension>, what: &str) -> Self {
+        Self {
+            who: format!("the {what} {}", code.name()),
+            events: code.events(),
+            code,
+        }
+    }
+
+    pub(crate) fn of(code: impl Extension + 'static) -> Self {
+        Self::new(Rc::new(code), "extension")
+    }
+
+    pub(crate) fn name(&self) -> &str {
+        self.code.name()
+    }
+
+    pub(crate) fn has(&self, event: Event) -> bool {
+        self.events.contains(&event)
+    }
+
+    fn wants(&self, event: Event, seen: &Seen<'_>) -> bool {
+        self.has(event) && self.code.wants(event, seen)
+    }
+
+    fn says(&self, why: &str) -> String {
+        format!("{} says {}", self.who, quote(&clip(why, MAX_REASON)))
+    }
+
+    fn failed(&self, why: &str) -> String {
+        format!("{} failed: {}", self.who, clip(why, MAX_NOTE))
+    }
+}
+
+/// The extensions, in the order the operator named them.
+#[derive(Default)]
 pub(crate) struct Plugins {
-    all: Vec<Rc<Plugin>>,
+    all: Vec<Member>,
+    /// Those of them that are folders, for their tools.
+    folders: Vec<Rc<Plugin>>,
     page_scripts: Vec<PageScript>,
     /// The notes on the page before: they are not told again.
     told: RefCell<Vec<String>>,
 }
 
-/// What the handlers for `request` made of a request.
+impl std::fmt::Debug for Plugins {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_list()
+            .entries(self.all.iter().map(Member::name))
+            .finish()
+    }
+}
+
+/// What became of a request.
 enum Asked {
-    /// With what they added; `None`: as it is.
+    /// With what was added; `None`: as it is.
     Send(Option<Box<Request>>),
     Answered(Response),
 }
 
 impl Plugins {
-    pub(crate) fn new(all: Vec<Rc<Plugin>>) -> Result<Self, String> {
+    pub(crate) fn new(folders: Vec<Rc<Plugin>>, others: &[Member]) -> Result<Self, String> {
         let mut page_scripts = Vec::new();
-        for p in &all {
+        for p in &folders {
             page_scripts.extend(p.page_scripts()?);
         }
+        let own = folders
+            .iter()
+            .map(|p| Member::new(Rc::new(Scripted(p.clone())), "plugin"));
         Ok(Self {
-            all,
+            all: own.chain(others.iter().cloned()).collect(),
+            folders,
             page_scripts,
             told: RefCell::default(),
         })
@@ -50,38 +114,64 @@ impl Plugins {
         self.all.is_empty()
     }
 
-    fn any(&self, hook: Hook) -> bool {
-        self.all.iter().any(|p| p.has(hook))
+    pub(crate) fn has(&self, event: Event) -> bool {
+        self.all.iter().any(|m| m.has(event))
     }
 
-    fn named(&self, name: &str) -> Option<&Rc<Plugin>> {
-        self.all.iter().find(|p| p.name() == name)
-    }
-
-    /// The value of `secret://PLUGIN/NAME` for `origin`; `None` when `name` is of no plugin. A
-    /// failure never holds what the plugin said: it may be the value.
+    /// The value of `secret://EXTENSION/NAME` for `origin`; `None` when `name` is of none. A
+    /// failure never holds what the extension said: it may be the value.
     pub(crate) fn secret(&self, name: &str, origin: &str) -> Option<Result<String, String>> {
-        let (plugin, name) = name.split_once('/')?;
-        let plugin = self.named(plugin).filter(|p| p.has(Hook::Secret))?;
-        Some(plugin.handlers(Hook::Secret, &Seen::default()).and_then(|handlers| {
-            for h in handlers {
-                let input = json!({"name": name, "origin": origin});
-                match plugin.ask(h, input, None) {
-                    Ok(Said::Value(Value::Null)) => {}
-                    Ok(Said::Value(Value::String(v))) if !v.is_empty() && v.len() <= 4096 => {
-                        return Ok(v);
-                    }
-                    _ => return Err(plugin.failed("its handler for \"secret\" gave no text")),
+        let (of, name) = name.split_once('/')?;
+        let member = self.all.iter().find(|m| m.name() == of)?;
+        if !member.has(Event::Secret) {
+            return None;
+        }
+        Some(match member.code.secret(name, origin) {
+            Ok(Some(v)) if !v.is_empty() && v.len() <= 4096 => Ok(v),
+            Ok(Some(_)) => Err(member.failed("a secret has 1 to 4096 bytes")),
+            Ok(None) => Err(format!("{} has none for {origin}", member.who)),
+            Err(why) => {
+                eprintln!("warning: {}", member.failed(&why));
+                Err(format!("{} failed; its log says why", member.who))
+            }
+        })
+    }
+
+    /// Whether all that take `approve` say yes. `false` when there is none.
+    pub(crate) fn approve(&self, what: Approval<'_>) -> bool {
+        let mut asked = false;
+        for m in self.all.iter().filter(|m| m.has(Event::Approve)) {
+            asked = true;
+            match m.code.approve(what) {
+                Ok(true) => {}
+                Ok(false) => return false,
+                Err(why) => {
+                    eprintln!("warning: {}", m.failed(&why));
+                    return false;
                 }
             }
-            Err(format!("the plugin {} has none for {origin}", plugin.name()))
-        }))
+        }
+        asked
+    }
+
+    /// Tells the first extension that takes it of a handoff; `None` when there is none.
+    pub(crate) fn hand_off(
+        &self,
+        reason: &str,
+        challenges: &[String],
+        url: String,
+        link: &str,
+    ) -> Option<Result<Waiting, String>> {
+        let m = self.all.iter().find(|m| m.has(Event::Handoff))?;
+        let (handoff, waiting) = Handoff::new(reason, challenges, url, link);
+        let told = m.code.handoff(handoff);
+        Some(told.map(|()| waiting).map_err(|why| m.failed(&why)))
     }
 
     /// The tools of all plugins.
     pub(crate) fn tools(&self) -> Vec<Value> {
         let mut all = Vec::new();
-        for plugin in &self.all {
+        for plugin in &self.folders {
             match plugin.tools() {
                 Ok(tools) => all.extend(tools),
                 Err(why) => eprintln!("warning: {why}"),
@@ -93,95 +183,56 @@ impl Plugins {
     /// Runs the tool `PLUGIN_NAME`; `None` when it is of no plugin.
     pub(crate) fn call(&self, name: &str, input: &Value) -> Option<Result<String, String>> {
         let (plugin, tool) = name.split_once('_')?;
-        let plugin = self.named(plugin).filter(|p| p.has(Hook::Tool))?;
-        Some(plugin.tool(tool, input))
+        let plugin = self.folders.iter().find(|p| p.name() == plugin)?;
+        plugin.has_tools().then(|| plugin.tool(tool, input))
     }
 
     /// The session is over.
     pub(crate) fn end(&self) {
-        for plugin in &self.all {
-            let ended = plugin
-                .handlers(Hook::End, &Seen::default())
-                .and_then(|handlers| {
-                    let mut handlers = handlers.into_iter();
-                    handlers.try_for_each(|h| plugin.ask(h, Value::Null, None).map(|_| ()))
-                });
-            if let Err(why) = ended {
-                eprintln!("warning: {why}");
-            }
+        for m in self.all.iter().filter(|m| m.has(Event::End)) {
+            m.code.end();
         }
     }
 
-    /// Asks the handlers for `request`: the first that blocks or answers decides.
+    /// Asks about a request: the first that blocks or answers decides.
     fn before(&self, req: &Request) -> Result<Asked, NetError> {
         let mut sent = None;
-        if self.any(Hook::Request) {
-            let shown = Shown::of(req);
-            for plugin in &self.all {
-                let refused = |why: String| NetError::Blocked(why);
-                let handlers = plugin.handlers(Hook::Request, &shown.seen(None));
-                for h in handlers.map_err(refused)? {
-                    let said = plugin.ask(h, shown.input(), None).map_err(refused)?;
-                    let value = match said {
-                        Said::Response(r) => return Ok(Asked::Answered(made(r, &[]))),
-                        Said::Value(v) => v,
-                    };
-                    let wrong = |why: &str| NetError::Blocked(plugin.failed(why));
-                    match &value {
-                        Value::Null => {}
-                        Value::Object(o) if o.keys().all(|k| k == "block" || k == "headers") => {
-                            if let Some(why) = value["block"].as_str() {
-                                let why = plugin.told(why);
-                                return Err(NetError::Blocked(format!(
-                                    "the plugin {} says {}",
-                                    plugin.name(),
-                                    pageon_agent::quote::quote(&pageon_agent::quote::clip(
-                                        &why, 300
-                                    ))
-                                )));
-                            }
-                            let req = sent.get_or_insert_with(|| Box::new(req.clone()));
-                            add_headers(req, &value["headers"]).map_err(|why| wrong(&why))?;
-                        }
-                        _ => {
-                            return Err(wrong(
-                                "a handler for \"request\" gives { block: \"why\" }, { headers: { … } }, a Response or nothing",
-                            ));
-                        }
+        if self.has(Event::Request) {
+            let shown = outgoing(req);
+            for m in &self.all {
+                if !m.wants(Event::Request, &seen(&shown, None)) {
+                    continue;
+                }
+                let failed = |why: String| NetError::Blocked(m.failed(&why));
+                match m.code.request(&shown).map_err(failed)? {
+                    OnRequest::Send => {}
+                    OnRequest::Headers(headers) => {
+                        let req = sent.get_or_insert_with(|| Box::new(req.clone()));
+                        add_headers(req, headers).map_err(failed)?;
                     }
+                    OnRequest::Block(why) => return Err(NetError::Blocked(m.says(&why))),
+                    OnRequest::Answer(r) => return Ok(Asked::Answered(made(r, &[]))),
                 }
             }
         }
         Ok(Asked::Send(sent))
     }
 
-    /// Passes an answer through the handlers for `response`, one after the other.
+    /// Passes an answer through the extensions, one after the other.
     fn after(&self, req: &Request, mut answer: Response) -> Result<Response, NetError> {
-        if !self.any(Hook::Response) {
+        if !self.has(Event::Response) {
             return Ok(answer);
         }
-        let shown = Shown::of(req);
-        for plugin in &self.all {
-            let essence = |r: &Response| {
-                let all = r.header("content-type").unwrap_or_default();
-                let essence = all.split(';').next().unwrap_or_default();
-                essence.trim().to_ascii_lowercase()
-            };
-            let kind = essence(&answer);
-            let handlers = plugin.handlers(Hook::Response, &shown.seen(Some(&kind)));
-            for h in handlers.map_err(NetError::Blocked)? {
-                match plugin
-                    .ask(h, shown.input(), Some(&answer))
-                    .map_err(NetError::Blocked)?
-                {
-                    Said::Response(r) => answer = made(r, &answer.headers),
-                    Said::Value(Value::Null) => {}
-                    Said::Value(_) => {
-                        return Err(NetError::Blocked(
-                            plugin.failed("a handler for \"response\" gives a Response or nothing"),
-                        ));
-                    }
-                }
+        let shown = outgoing(req);
+        for m in &self.all {
+            let kind = content_type(&answer);
+            if !m.wants(Event::Response, &seen(&shown, Some(&kind))) {
+                continue;
+            }
+            match m.code.response(&shown, &answer) {
+                Ok(Some(r)) => answer = made(r, &answer.headers),
+                Ok(None) => {}
+                Err(why) => return Err(NetError::Blocked(m.failed(&why))),
             }
         }
         Ok(answer)
@@ -191,40 +242,27 @@ impl Plugins {
 impl pageon_env::Hooks for Plugins {
     fn action(&self, kind: &str, show: &mut dyn FnMut() -> Acting) -> Result<(), String> {
         let mut shown = None;
-        for plugin in &self.all {
-            let first = Seen {
-                action: Some(kind),
-                ..Seen::default()
-            };
-            if plugin.handlers(Hook::Action, &first)?.is_empty() {
+        let first = Seen {
+            action: Some(kind),
+            ..Seen::default()
+        };
+        for m in &self.all {
+            if !m.wants(Event::Action, &first) {
                 continue;
             }
-            let acting = shown.get_or_insert_with(&mut *show);
-            let seen = Seen {
-                url: Some(&acting.url),
-                ..first
-            };
-            for h in plugin.handlers(Hook::Action, &seen)? {
-                let input = json!({
-                    "kind": kind, "text": acting.text, "url": acting.url, "target": acting.target,
-                });
-                let said = plugin.ask(h, input, None)?;
-                match &said {
-                    Said::Value(Value::Null) => {}
-                    Said::Value(v) if v["deny"].is_string() => {
-                        let why = plugin.told(v["deny"].as_str().unwrap_or_default());
-                        let why = pageon_agent::quote::clip(&why, 300);
-                        return Err(format!(
-                            "the plugin {} says {}",
-                            plugin.name(),
-                            pageon_agent::quote::quote(&why)
-                        ));
-                    }
-                    _ => {
-                        return Err(plugin.failed(
-                            "a handler for \"action\" gives { deny: \"why\" } or nothing",
-                        ));
-                    }
+            let acting = &*shown.get_or_insert_with(&mut *show);
+            match m.code.action(acting).map_err(|why| m.failed(&why))? {
+                Verdict::Allow => {}
+                Verdict::Deny(why) => return Err(m.says(&why)),
+                Verdict::Ask if self.approve(Approval::Act(acting)) => {}
+                Verdict::Ask if self.has(Event::Approve) => {
+                    return Err(format!("{} asked for approval, and nobody gave it", m.who));
+                }
+                Verdict::Ask => {
+                    return Err(format!(
+                        "{} asks for approval, and no handler takes \"approve\"",
+                        m.who
+                    ));
                 }
             }
         }
@@ -234,38 +272,21 @@ impl pageon_env::Hooks for Plugins {
     fn page(&self, url: &str, read: &mut dyn FnMut() -> (String, String)) -> Vec<String> {
         let mut page = None;
         let mut notes = Vec::new();
-        for plugin in self.all.iter().filter(|p| p.has(Hook::Page)) {
-            let seen = Seen {
-                url: Some(url),
-                ..Seen::default()
-            };
-            let mut said = || -> Result<(), String> {
-                for h in plugin.handlers(Hook::Page, &seen)? {
-                    let (title, text) = page.get_or_insert_with(&mut *read);
-                    let input = json!({"url": url, "title": title, "text": text});
-                    match plugin.ask(h, input, None)? {
-                        Said::Value(Value::Null) => {}
-                        Said::Value(v) if v["note"].is_string() => {
-                            let note = plugin.told(v["note"].as_str().unwrap_or_default());
-                            notes.push(format!(
-                                "note from plugin {}: {}",
-                                plugin.name(),
-                                pageon_agent::quote::quote(&pageon_agent::quote::clip(
-                                    &note, MAX_NOTE
-                                ))
-                            ));
-                        }
-                        _ => {
-                            return Err(plugin.failed(
-                                "a handler for \"page\" gives { note: \"…\" } or nothing",
-                            ));
-                        }
-                    }
-                }
-                Ok(())
-            };
-            if let Err(why) = said() {
-                notes.push(pageon_agent::quote::clip(&why, MAX_NOTE));
+        let seen = Seen {
+            url: Some(url),
+            ..Seen::default()
+        };
+        for m in self.all.iter().filter(|m| m.wants(Event::Page, &seen)) {
+            let page = &*page.get_or_insert_with(|| {
+                let (title, text) = read();
+                Page::new(url, title, text)
+            });
+            match m.code.page(page) {
+                Ok(said) => notes.extend(said.iter().map(|note| {
+                    let from = m.who.trim_start_matches("the ");
+                    format!("note from {from}: {}", quote(&clip(note, MAX_NOTE)))
+                })),
+                Err(why) => notes.push(m.failed(&why)),
             }
         }
         let before = self.told.replace(notes.clone());
@@ -278,45 +299,33 @@ impl pageon_env::Hooks for Plugins {
     }
 }
 
-/// A request as a plugin sees it: no cookies, and handles in place of secrets.
-struct Shown {
-    url: String,
-    method: String,
-    kind: String,
-    page: String,
-}
-
-impl Shown {
-    fn of(req: &Request) -> Self {
-        let kind = match req.source.destination.as_str() {
-            "" | "empty" => "fetch",
-            "iframe" => "frame",
-            kind => kind,
-        };
-        Self {
-            url: req.shown_url.clone().unwrap_or_else(|| req.url.clone()),
-            method: req.method.clone(),
-            kind: kind.into(),
-            page: req.source.site.clone(),
-        }
-    }
-
-    fn seen<'a>(&'a self, content_type: Option<&'a str>) -> Seen<'a> {
-        Seen {
-            url: Some(&self.url),
-            kind: Some(&self.kind),
-            content_type,
-            action: None,
-        }
-    }
-
-    fn input(&self) -> Value {
-        json!({"url": self.url, "method": self.method, "type": self.kind, "site": self.page})
+/// A request as an extension sees it: no cookies, handles in place of secrets, and nothing of
+/// what a person typed.
+fn outgoing(req: &Request) -> Outgoing {
+    let kind = match req.source.destination.as_str() {
+        "" | "empty" => "fetch",
+        "iframe" => "frame",
+        kind => kind,
+    };
+    Outgoing {
+        url: crate::sends::shown_url(req),
+        method: req.method.clone(),
+        kind: kind.into(),
+        site: req.source.site.clone(),
     }
 }
 
-/// An answer that a plugin made. The cookies and dates of the one it stands for stay.
-fn made(r: crate::plugin::Head, of: &[(String, String)]) -> Response {
+fn seen<'a>(shown: &'a Outgoing, content_type: Option<&'a str>) -> Seen<'a> {
+    Seen {
+        url: Some(&shown.url),
+        kind: Some(&shown.kind),
+        content_type,
+        action: None,
+    }
+}
+
+/// An answer that an extension made. The cookies and dates of the one it stands for stay.
+fn made(r: Response, of: &[(String, String)]) -> Response {
     let kept = |k: &str| matches!(k, "set-cookie" | "date" | "last-modified");
     let mut headers: Vec<_> = of.iter().filter(|(k, _)| kept(k)).cloned().collect();
     headers.extend(r.headers.into_iter().filter(|(k, _)| !kept(k)));
@@ -328,33 +337,27 @@ fn made(r: crate::plugin::Head, of: &[(String, String)]) -> Response {
     }
 }
 
-fn add_headers(req: &mut Request, headers: &Value) -> Result<(), String> {
-    let Some(headers) = headers.as_object() else {
-        return if headers.is_null() {
-            Ok(())
-        } else {
-            Err("headers is an object of names and texts".into())
-        };
-    };
+fn add_headers(req: &mut Request, headers: Vec<(String, String)>) -> Result<(), String> {
     for (name, value) in headers {
         let name = name.to_ascii_lowercase();
         let word = !name.is_empty()
             && name
                 .bytes()
                 .all(|b| b.is_ascii_alphanumeric() || b"-_".contains(&b));
-        let value = value
-            .as_str()
-            .filter(|v| word && v.bytes().all(|b| b == b'\t' || (b' '..=b'~').contains(&b)));
-        let Some(value) = value else {
+        if !word
+            || !value
+                .bytes()
+                .all(|b| b == b'\t' || (b' '..=b'~').contains(&b))
+        {
             return Err(format!(
                 "the header {name:?} has no name or text that can be sent"
             ));
-        };
+        }
         if KEPT_HEADERS.contains(&name.as_str()) {
-            return Err(format!("a plugin cannot set the header {name}"));
+            return Err(format!("the header {name} cannot be set"));
         }
         req.headers.retain(|(k, _)| !k.eq_ignore_ascii_case(&name));
-        req.headers.push((name, value.to_owned()));
+        req.headers.push((name, value));
     }
     Ok(())
 }
@@ -427,7 +430,7 @@ impl<E: Env> Env for Hooked<E> {
         let after = |r: Response| self.plugins.after(req, r);
         Some(match self.inner.begin(sent, now_ms) {
             Some(Begun::Ticket(t)) => {
-                if self.plugins.any(Hook::Response) {
+                if self.plugins.has(Event::Response) {
                     self.out.borrow_mut().insert(t, req.clone());
                 }
                 Begun::Ticket(t)
@@ -468,7 +471,7 @@ impl<E: Env> Env for Hooked<E> {
 
     fn preconnect(&self, req: &Request) {
         // It may be blocked.
-        if !self.plugins.any(Hook::Request) {
+        if !self.plugins.has(Event::Request) {
             self.inner.preconnect(req);
         }
     }

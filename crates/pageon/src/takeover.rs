@@ -1,7 +1,9 @@
-//! Human takeover: a live view of a tab for one person, at a loopback URL with
-//! a random token. It shows the page and relays the person's clicks, wheel and keys as
-//! trusted input; **Done** hands the tab back. pageon never solves CAPTCHAs: it hands the
-//! page to a human.
+//! Human takeover: a live view of a tab for one person, at a URL with a random token. It shows
+//! the page and relays the person's clicks, wheel and keys as trusted input; **Done** hands the
+//! tab back. pageon never solves CAPTCHAs: it hands the page to a human.
+//!
+//! It listens on this computer only. [`LiveOptions`] tell where a proxy of the operator makes it
+//! reachable, and who may show it in a frame.
 //!
 //! The server is synchronous: the call that opens it holds the tab until the person is done or
 //! the time is up, so agent actions cannot interleave.
@@ -25,7 +27,7 @@ pub trait Driver {
 }
 
 /// How a takeover ended.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Ended {
     /// The person pressed Done.
@@ -34,6 +36,11 @@ pub enum Ended {
     TimedOut,
     /// Who asked for the takeover went away.
     ClientGone,
+    /// The person, or the code that was asked, said no.
+    Refused {
+        /// Why, in their words.
+        why: String,
+    },
 }
 
 /// The result of a takeover.
@@ -48,6 +55,57 @@ pub struct Takeover {
 /// Longest takeover.
 pub const MAX_TIMEOUT: Duration = Duration::from_secs(3600);
 
+/// Where the live view is reached.
+#[derive(Debug, Clone, Default)]
+pub struct LiveOptions {
+    port: u16,
+    url: Option<url::Url>,
+    embed: Vec<String>,
+}
+
+impl LiveOptions {
+    /// Listens on this port of the computer in place of a free one, for a proxy.
+    pub fn port(mut self, port: u16) -> Self {
+        self.port = port;
+        self
+    }
+
+    /// The address under which a proxy of yours forwards to the port, such as
+    /// `https://live.example/agents`. Links begin with it.
+    pub fn url(mut self, url: &str) -> Result<Self, String> {
+        let wrong = |why: &str| format!("the address of the live view {url:?}: {why}");
+        let parsed = url::Url::parse(url).map_err(|e| wrong(&e.to_string()))?;
+        if !secure(&parsed) {
+            return Err(wrong("write https: people type passwords there"));
+        }
+        if parsed.query().is_some() || parsed.fragment().is_some() {
+            return Err(wrong("leave out what follows ? and #"));
+        }
+        self.url = Some(parsed);
+        Ok(self)
+    }
+
+    /// Lets pages of this origin show the view in a frame, and call its addresses.
+    pub fn embed(mut self, origin: &str) -> Result<Self, String> {
+        let parsed = url::Url::parse(origin).ok().filter(|u| {
+            secure(u) && u.origin().ascii_serialization() == origin && !origin.contains('*')
+        });
+        if parsed.is_none() {
+            return Err(format!(
+                "{origin:?} may not embed the live view: write an origin with https, such as https://app.example"
+            ));
+        }
+        self.embed.push(origin.to_owned());
+        Ok(self)
+    }
+}
+
+/// Whether nobody on the way can read or change what is sent there.
+fn secure(url: &url::Url) -> bool {
+    let local = matches!(url.host_str(), Some("localhost" | "127.0.0.1" | "[::1]"));
+    url.scheme() == "https" || url.scheme() == "http" && local
+}
+
 /// Serves the live view until Done or `timeout`. `ready` gets the URL as soon as it listens.
 pub fn serve(
     reason: &str,
@@ -55,9 +113,9 @@ pub fn serve(
     driver: &mut dyn Driver,
     ready: &mut dyn FnMut(&str),
 ) -> Result<Takeover, String> {
-    let live = Live::start(reason)?;
+    let live = Live::start(reason, &LiveOptions::default())?;
     ready(live.url());
-    live.wait(timeout, driver)
+    live.wait(timeout, driver, &mut || None)
 }
 
 /// A live view that listens but is not yet served: a person's browser waits until
@@ -69,23 +127,28 @@ pub struct Live {
 }
 
 impl Live {
-    /// Listens on a free loopback port with a fresh token.
-    pub fn start(reason: &str) -> Result<Self, String> {
-        let listener =
-            TcpListener::bind(("127.0.0.1", 0)).map_err(|e| format!("cannot listen: {e}"))?;
+    /// Listens on this computer with a fresh token.
+    pub fn start(reason: &str, options: &LiveOptions) -> Result<Self, String> {
+        let listener = TcpListener::bind(("127.0.0.1", options.port))
+            .map_err(|e| format!("the live view cannot listen: {e}"))?;
         listener.set_nonblocking(true).map_err(|e| e.to_string())?;
         let port = listener.local_addr().map_err(|e| e.to_string())?.port();
         let token = token()?;
         Ok(Self {
             listener,
-            url: format!("http://127.0.0.1:{port}/t/{token}"),
+            url: match &options.url {
+                Some(url) => format!("{}/t/{token}", url.as_str().trim_end_matches('/')),
+                None => format!("http://127.0.0.1:{port}/t/{token}"),
+            },
             view: View {
                 port,
                 path: format!("/t/{token}"),
                 reason: reason.to_string(),
-                viewer: None,
+                public: options.url.clone(),
+                embed: options.embed.clone(),
+                key: None,
                 inputs: 0,
-                done: false,
+                ended: None,
             },
         })
     }
@@ -95,11 +158,16 @@ impl Live {
         &self.url
     }
 
-    /// Serves the view until Done or `timeout`.
+    /// Serves the view until Done, `timeout` or an `answer` from elsewhere.
     // A person works in wall-clock time; the page's own clock (virtual, through `Env`) is not
     // involved.
     #[allow(clippy::disallowed_methods)]
-    pub fn wait(mut self, timeout: Duration, driver: &mut dyn Driver) -> Result<Takeover, String> {
+    pub fn wait(
+        mut self,
+        timeout: Duration,
+        driver: &mut dyn Driver,
+        answer: &mut dyn FnMut() -> Option<Ended>,
+    ) -> Result<Takeover, String> {
         let deadline = Instant::now() + timeout.min(MAX_TIMEOUT);
         let mut look = Instant::now();
         loop {
@@ -111,14 +179,20 @@ impl Live {
                     let _ = stream.set_nodelay(true);
                     // A broken request only affects its own connection.
                     let _ = self.view.handle(stream, driver);
-                    if self.view.done {
+                    if let Some(ended) = self.view.ended.take() {
                         return Ok(Takeover {
-                            ended: Ended::Done,
+                            ended,
                             inputs: self.view.inputs,
                         });
                     }
                 }
                 Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
+                    if let Some(ended) = answer() {
+                        return Ok(Takeover {
+                            ended,
+                            inputs: self.view.inputs,
+                        });
+                    }
                     if Instant::now() >= deadline {
                         return Ok(Takeover {
                             ended: Ended::TimedOut,
@@ -146,10 +220,13 @@ struct View {
     port: u16,
     path: String,
     reason: String,
-    /// The viewer's cookie value, once someone opened the page.
-    viewer: Option<String>,
+    public: Option<url::Url>,
+    embed: Vec<String>,
+    /// What the one viewer shows with each call. The page asks for it when it runs, so the
+    /// preview of a link in a chat does not take the view from the person.
+    key: Option<String>,
     inputs: usize,
-    done: bool,
+    ended: Option<Ended>,
 }
 
 /// The longest body the view and the viewer read (an input, a decision).
@@ -159,66 +236,127 @@ pub(crate) const MAX_BODY: usize = 16 * 1024;
 pub(crate) const IO_DEADLINE: Duration = Duration::from_secs(5);
 
 impl View {
+    /// Whether a `Host` is that of the public address.
+    fn is_public(&self, host: Option<&str>) -> bool {
+        let own = self
+            .public
+            .as_ref()
+            .map(|u| &u[url::Position::BeforeHost..url::Position::AfterPort]);
+        own.is_some() && own == host
+    }
+
+    /// Whether an `Origin` is that of the public address.
+    fn is_own(&self, origin: &str) -> bool {
+        self.public
+            .as_ref()
+            .is_some_and(|u| u.origin().ascii_serialization() == origin)
+    }
+
     fn handle(&mut self, stream: TcpStream, driver: &mut dyn Driver) -> Result<(), String> {
         let _ = stream.set_write_timeout(Some(IO_DEADLINE));
         let Some(req) = Request::read(&stream, IO_DEADLINE, MAX_BODY) else {
             return Ok(());
         };
-        // Only this loopback server, by name: no DNS rebinding.
-        if !req.is_for(self.port) {
+        // Only this server, by its names: no DNS rebinding.
+        if !req.is_for(self.port) && !self.is_public(req.header("host")) {
             plain(&stream, "400 Bad Request", "wrong Host");
             return Ok(());
         }
-        // Only the live view's own page may post (no cross-site requests).
-        if req.is_foreign(self.port) {
+        // Only the live view's own page and the origins that may embed it call it.
+        let origin = req.header("origin").unwrap_or_default();
+        let embeds = self.embed.iter().any(|o| o == origin);
+        if req.is_foreign(self.port) && !embeds && !self.is_own(origin) {
             plain(&stream, "403 Forbidden", "foreign Origin");
             return Ok(());
         }
-        let Some(rest) = req
-            .path
-            .split('?')
-            .next()
-            .and_then(|p| p.strip_prefix(self.path.as_str()))
-        else {
+        let cors = if embeds {
+            format!(
+                "Access-Control-Allow-Origin: {origin}\r\nVary: Origin\r\nAccess-Control-Expose-Headers: ETag\r\n"
+            )
+        } else {
+            String::new()
+        };
+        let plain = |s: &TcpStream, status: &str, text: &str| {
+            respond(
+                s,
+                status,
+                "text/plain; charset=utf-8",
+                &cors,
+                text.as_bytes(),
+            );
+        };
+        // A proxy may leave its own path in front.
+        let path = req.path.split('?').next().unwrap_or_default();
+        let Some((_, rest)) = path.split_once(self.path.as_str()) else {
             plain(&stream, "404 Not Found", "no such takeover");
             return Ok(());
         };
         let rest = rest.to_string();
-        let is_viewer = self
-            .viewer
-            .as_deref()
-            .is_some_and(|v| req.cookie("pageon_viewer") == Some(v));
+        let key = req
+            .header("authorization")
+            .and_then(|v| v.strip_prefix("Bearer "));
+        let is_viewer = self.key.is_some() && self.key.as_deref() == key;
         match (req.method.as_str(), rest.as_str()) {
             ("GET", "" | "/") => {
-                if self.viewer.is_some() && !is_viewer {
-                    plain(&stream, "409 Conflict", "someone else is using this tab");
-                    return Ok(());
-                }
-                let mut extra = String::new();
-                if self.viewer.is_none() {
-                    let v = token()?;
-                    extra = format!(
-                        "Set-Cookie: pageon_viewer={v}; Path={}; HttpOnly; SameSite=Strict\r\n",
-                        self.path
-                    );
-                    self.viewer = Some(v);
-                }
-                extra.push_str(
-                    "Content-Security-Policy: default-src 'none'; img-src 'self'; connect-src 'self'; script-src 'unsafe-inline'; style-src 'unsafe-inline'\r\n",
+                let ancestors = if self.embed.is_empty() {
+                    "'none'".to_owned()
+                } else {
+                    self.embed.join(" ")
+                };
+                let policy = format!(
+                    "Content-Security-Policy: default-src 'none'; img-src blob:; connect-src 'self'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; frame-ancestors {ancestors}\r\n"
                 );
+                let page = include_str!("takeover.html");
                 respond(
                     &stream,
                     "200 OK",
                     "text/html; charset=utf-8",
-                    &extra,
-                    page(&self.path, &self.reason).as_bytes(),
+                    &policy,
+                    page.as_bytes(),
+                );
+            }
+            ("OPTIONS", _) if embeds => {
+                let allow = format!(
+                    "{cors}Access-Control-Allow-Methods: GET, POST\r\nAccess-Control-Allow-Headers: authorization, content-type, if-none-match\r\n"
+                );
+                respond(&stream, "204 No Content", "", &allow, b"");
+            }
+            ("POST", "/claim") => {
+                if self.key.is_some() && !is_viewer {
+                    plain(&stream, "409 Conflict", "Someone else is using this page.");
+                    return Ok(());
+                }
+                let key = match &self.key {
+                    Some(k) => k.clone(),
+                    None => self.key.insert(token()?).clone(),
+                };
+                // The agent's words may carry page text: clipped, and shown as theirs.
+                let reason = pageon_agent::quote::clip(&self.reason, 200);
+                let body = serde_json::json!({"key": key, "reason": reason}).to_string();
+                respond(
+                    &stream,
+                    "200 OK",
+                    "application/json",
+                    &cors,
+                    body.as_bytes(),
                 );
             }
             _ if !is_viewer => {
-                plain(&stream, "409 Conflict", "open the live view page first");
+                plain(&stream, "409 Conflict", "claim the view first");
             }
-            ("GET", "/frame.png") => match driver.frame() {
-                Ok(png) => respond(&stream, "200 OK", "image/png", "", &png),
+            ("GET", "/frame") => match driver.frame() {
+                Ok(png) => {
+                    use sha2::Digest as _;
+                    let tag = sha2::Sha256::digest(&png);
+                    let tag: String = tag[..8].iter().map(|b| format!("{b:02x}")).collect();
+                    let tag = format!("\"{tag}\"");
+                    let extra = format!("{cors}ETag: {tag}\r\n");
+                    if req.header("if-none-match") == Some(tag.as_str()) {
+                        respond(&stream, "304 Not Modified", "", &extra, b"");
+                    } else {
+                        respond(&stream, "200 OK", "image/png", &extra, &png);
+                    }
+                }
                 Err(e) => plain(&stream, "500 Internal Server Error", &e),
             },
             ("POST", "/input") => {
@@ -266,77 +404,20 @@ impl View {
                     }
                     self.inputs += 1;
                 }
-                respond(&stream, "204 No Content", "text/plain", "", b"");
+                respond(&stream, "204 No Content", "", &cors, b"");
             }
             ("POST", "/done") => {
-                self.done = true;
-                respond(&stream, "204 No Content", "text/plain", "", b"");
+                self.ended = Some(Ended::Done);
+                respond(&stream, "204 No Content", "", &cors, b"");
+            }
+            ("POST", "/refuse") => {
+                self.ended = Some(Ended::Refused {
+                    why: "the person could not help".into(),
+                });
+                respond(&stream, "204 No Content", "", &cors, b"");
             }
             _ => plain(&stream, "404 Not Found", "no such route"),
         }
         Ok(())
     }
-}
-
-fn escape(s: &str) -> String {
-    s.replace('&', "&amp;")
-        .replace('<', "&lt;")
-        .replace('>', "&gt;")
-        .replace('"', "&quot;")
-}
-
-/// The live view: the tab's image, input relay and a Done button.
-fn page(path: &str, reason: &str) -> String {
-    format!(
-        r#"<!doctype html><html lang=en><meta charset=utf-8><meta name=viewport content="width=device-width">
-<title>pageon: your turn</title>
-<style>
-body{{margin:0;font:14px system-ui,sans-serif;background:#1d1f21;color:#eee}}
-header{{display:flex;gap:12px;align-items:center;padding:8px 12px;position:sticky;top:0;background:#1d1f21}}
-#reason{{flex:1}} #status{{color:#f99}}
-button{{font:inherit;padding:6px 16px;border:0;border-radius:4px;background:#3b82f6;color:#fff;cursor:pointer}}
-img{{display:block;max-width:100%;cursor:crosshair;outline:none}} img:focus{{box-shadow:0 0 0 2px #3b82f6}}
-</style>
-<header><b>pageon</b><span id=reason>The agent asks for your help. Its words, unverified: “{reason}”</span><span id=status></span><button id=done>Done</button></header>
-<img id=screen tabindex=0 alt="The page" src="{path}/frame.png">
-<script>
-const base = {path:?}, img = document.getElementById('screen'), status = document.getElementById('status');
-let busy = false;
-const refresh = () => {{ img.src = base + '/frame.png?' + Date.now(); }};
-async function send(body) {{
-  busy = true;
-  try {{
-    const r = await fetch(base + '/input', {{method: 'POST', headers: {{'content-type': 'application/json'}}, body: JSON.stringify(body)}});
-    status.textContent = r.ok ? '' : await r.text();
-  }} finally {{ busy = false; refresh(); }}
-}}
-img.addEventListener('click', (e) => {{
-  img.focus();
-  const s = img.naturalWidth / img.clientWidth;
-  send({{click: [Math.round(e.offsetX * s), Math.round(e.offsetY * s)]}});
-}});
-let wheel = [0, 0];
-img.addEventListener('wheel', (e) => {{
-  e.preventDefault();
-  wheel = [wheel[0] + e.deltaX, wheel[1] + e.deltaY];
-  if (busy) return;
-  const d = wheel; wheel = [0, 0];
-  send({{wheel: d}});
-}}, {{passive: false}});
-img.addEventListener('keydown', (e) => {{
-  if (e.metaKey || e.ctrlKey || e.altKey) return;
-  e.preventDefault();
-  send(e.key.length === 1 ? {{text: e.key}} : {{key: e.key}});
-}});
-document.getElementById('done').onclick = async () => {{
-  await fetch(base + '/done', {{method: 'POST'}});
-  document.body.innerHTML = '<header>Handed back to the agent. You can close this tab.</header>';
-}};
-setInterval(() => {{ if (!busy) refresh(); }}, 500);
-img.focus();
-</script>
-"#,
-        // The agent's words may carry page text: clipped, and shown as theirs.
-        reason = escape(&pageon_agent::quote::clip(reason, 200))
-    )
 }

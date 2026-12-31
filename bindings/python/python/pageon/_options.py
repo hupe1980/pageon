@@ -124,6 +124,9 @@ def arguments(
     max_bytes: int | None,
     block: StrPath | Iterable[StrPath],
     plugins: StrPath | Iterable[StrPath],
+    live_url: str | None,
+    live_port: int | None,
+    live_embed: str | Iterable[str],
     max_requests: int | None,
     max_payload_bytes: int | None,
     profile: Literal["agent", "chrome"],
@@ -188,6 +191,8 @@ def arguments(
         ("--cross-site-writes", cross_site_writes),
         ("--robots", robots),
         ("--guard", guard),
+        ("--live-url", live_url),
+        ("--live-port", live_port),
     ]
     paths = {
         "--state": state,
@@ -209,6 +214,7 @@ def arguments(
     values += [("--origin", origin) for origin in origins or ()]
     values += [("--read-origin", origin) for origin in read_origins or ()]
     values += [("--allow-writes", origin) for origin in allow_writes]
+    values += [("--live-embed", o) for o in ([live_embed] if isinstance(live_embed, str) else live_embed)]
     # As one argument, so that a value that begins with a dash stays a value.
     args += [f"{flag}={value}" for flag, value in values if value is not None]
     held_args, held_env = held(secrets, files)

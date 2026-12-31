@@ -1040,7 +1040,7 @@ fn scrolling_through_mcp() {
 }
 
 /// One HTTP exchange with the live view (status, head).
-fn view(url: &str, method: &str, cookie: Option<&str>) -> (u16, String) {
+fn view(url: &str, method: &str, key: Option<&str>) -> (u16, String) {
     use std::io::Read as _;
     let rest = url.trim_start_matches("http://");
     let (host, path) = rest
@@ -1048,8 +1048,8 @@ fn view(url: &str, method: &str, cookie: Option<&str>) -> (u16, String) {
         .map_or((rest, "/".to_string()), |(h, p)| (h, format!("/{p}")));
     let mut s = std::net::TcpStream::connect(host).unwrap_or_else(|e| panic!("{e}"));
     let mut req = format!("{method} {path} HTTP/1.1\r\nHost: {host}\r\nContent-Length: 0\r\n");
-    if let Some(c) = cookie {
-        req.push_str(&format!("Cookie: {c}\r\n"));
+    if let Some(k) = key {
+        req.push_str(&format!("Authorization: Bearer {k}\r\n"));
     }
     req.push_str("\r\n");
     s.write_all(req.as_bytes())
@@ -1100,15 +1100,7 @@ fn the_live_view_url_goes_to_the_person_never_to_the_model() {
     // The client answers (accept): a response, which the server must not answer.
     s.send(&json!({"jsonrpc": "2.0", "id": eid, "result": {"action": "accept"}}));
     // The person opens the view and presses Done.
-    let (status, head) = view(&url, "GET", None);
-    assert_eq!(status, 200);
-    let cookie = head
-        .lines()
-        .find_map(|l| l.strip_prefix("Set-Cookie: "))
-        .and_then(|c| c.split(';').next())
-        .unwrap_or_default()
-        .to_string();
-    assert_eq!(view(&format!("{url}/done"), "POST", Some(&cookie)).0, 204);
+    person_done(&url);
     let result = loop {
         let m = s.recv();
         seen.push(m.clone());
@@ -1228,17 +1220,20 @@ fn modern_requests_need_no_handshake() {
     assert!(i["result"].get("resultType").is_none(), "{i}");
 }
 
+/// The person opens the live view, whose page claims it: its key.
+fn claimed(url: &str) -> String {
+    assert_eq!(view(url, "GET", None).0, 200);
+    let (status, answer) = view(&format!("{url}/claim"), "POST", None);
+    assert_eq!(status, 200, "{answer}");
+    let body = answer.split("\r\n\r\n").nth(1).unwrap_or_default();
+    let body: Value = serde_json::from_str(body).unwrap_or_else(|e| panic!("{e}: {answer}"));
+    body["key"].as_str().unwrap_or_default().to_owned()
+}
+
 /// The person opens the live view and presses Done.
 fn person_done(url: &str) {
-    let (status, head) = view(url, "GET", None);
-    assert_eq!(status, 200);
-    let cookie = head
-        .lines()
-        .find_map(|l| l.strip_prefix("Set-Cookie: "))
-        .and_then(|c| c.split(';').next())
-        .unwrap_or_default()
-        .to_string();
-    assert_eq!(view(&format!("{url}/done"), "POST", Some(&cookie)).0, 204);
+    let key = claimed(url);
+    assert_eq!(view(&format!("{url}/done"), "POST", Some(&key)).0, 204);
 }
 
 #[test]
@@ -1658,13 +1653,7 @@ fn handed_over(url: &str, inputs: &[Value]) -> Value {
         "name": "browser_takeover", "arguments": args, "_meta": modern(caps),
         "inputResponses": {"takeover": {"action": "accept"}}, "requestState": r["requestState"]}}),
     );
-    let (_, head) = view(&live, "GET", None);
-    let cookie = head
-        .lines()
-        .find_map(|l| l.strip_prefix("Set-Cookie: "))
-        .and_then(|c| c.split(';').next())
-        .unwrap_or_default()
-        .to_string();
+    let key = claimed(&live);
     for i in inputs {
         let body = i.to_string();
         let host = live.trim_start_matches("http://");
@@ -1672,7 +1661,7 @@ fn handed_over(url: &str, inputs: &[Value]) -> Value {
         let mut t = std::net::TcpStream::connect(host).unwrap_or_else(|e| panic!("{e}"));
         write!(
             t,
-            "POST /{path}/input HTTP/1.1\r\nHost: {host}\r\nCookie: {cookie}\r\n\
+            "POST /{path}/input HTTP/1.1\r\nHost: {host}\r\nAuthorization: Bearer {key}\r\n\
              Content-Type: application/json\r\nContent-Length: {}\r\n\r\n{body}",
             body.len()
         )
@@ -1681,7 +1670,7 @@ fn handed_over(url: &str, inputs: &[Value]) -> Value {
         std::io::Read::read_to_string(&mut t, &mut out).unwrap_or_else(|e| panic!("{e}"));
         assert!(out.starts_with("HTTP/1.1 204"), "{out}");
     }
-    assert_eq!(view(&format!("{live}/done"), "POST", Some(&cookie)).0, 204);
+    assert_eq!(view(&format!("{live}/done"), "POST", Some(&key)).0, 204);
     let done = s.recv();
     assert_eq!(done["id"], 90, "{done}");
     done["result"].clone()

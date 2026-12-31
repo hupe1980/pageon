@@ -393,3 +393,18 @@ impl<'s, E: Env> Tab<'s, E> {
         })
     }
 }
+
+impl<E: Env> crate::taking_part::Shown for Tab<'_, E> {
+    fn at(&mut self) -> Option<(String, String)> {
+        Some((self.url().to_owned(), self.title()))
+    }
+
+    fn text(&mut self) -> String {
+        let kind = crate::Dump::Markdown(crate::MarkdownOptions::default());
+        self.view(kind, Budget::o200k(crate::taking_part::TOKENS))
+    }
+
+    fn line(&mut self, reference: &str) -> Option<String> {
+        self.read(&crate::Read::Line(reference.to_owned())).ok()
+    }
+}

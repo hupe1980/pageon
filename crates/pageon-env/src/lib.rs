@@ -210,6 +210,11 @@ pub struct Cause {
     pub target_untrusted: bool,
 }
 
+impl Cause {
+    /// The `action` of what a person does in the live view of a handoff.
+    pub const PERSON: &str = "person input (takeover)";
+}
+
 impl Request {
     /// A `GET` request that may not reach the private network.
     pub fn get(url: impl Into<String>) -> Self {
@@ -433,6 +438,13 @@ pub struct Acting {
     pub text: String,
     /// The line of the element it acts on.
     pub target: Option<String>,
+}
+
+impl Acting {
+    /// What it is: the first word of the action (`click`).
+    pub fn kind(&self) -> &str {
+        self.text.split_whitespace().next().unwrap_or_default()
+    }
 }
 
 /// A script that runs in pages before their own.

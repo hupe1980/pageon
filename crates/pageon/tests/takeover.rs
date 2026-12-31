@@ -9,7 +9,7 @@ use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
 use common::*;
-use pageon::takeover::Ended;
+use pageon::takeover::{Ended, Live, LiveOptions};
 use pageon::{LoadOptions, Recording, Replay, ScreenshotOptions, Session};
 
 /// One HTTP/1.1 request: (status, raw head, body).
@@ -113,28 +113,23 @@ fn a_person_logs_in_through_the_live_view() {
             400,
             "foreign Host"
         );
-        assert_eq!(
-            http(&format!("{base}/frame.png"), "GET", &[], "").0,
-            409,
-            "no viewer yet"
-        );
-        // The person opens the page and sees the tab.
+        let route = |path: &str| format!("{base}/{path}");
+        assert_eq!(http(&route("frame"), "GET", &[], "").0, 409, "no viewer");
+        // The preview of a link in a chat opens the page, and takes nothing from the person.
         let t = Instant::now();
         let (status, head, page) = http(&base, "GET", &[], "");
         assert_eq!(status, 200);
+        assert!(head.contains("frame-ancestors 'none'"), "{head}");
         let page = String::from_utf8_lossy(&page);
-        assert!(
-            page.contains("Its words, unverified: “2FA code needed”"),
-            "{page}"
-        );
-        let cookie = head
-            .lines()
-            .find_map(|l| l.strip_prefix("Set-Cookie: "))
-            .and_then(|c| c.split(';').next())
-            .unwrap_or_default()
-            .to_string();
-        let me = [("Cookie", cookie.as_str())];
-        let (status, _, png) = http(&format!("{base}/frame.png"), "GET", &me, "");
+        assert!(!page.contains("2FA"), "the reason is for the person");
+        // The person's browser runs the page: it claims the view and shows the tab.
+        let (status, _, said) = http(&route("claim"), "POST", &[], "");
+        assert_eq!(status, 200);
+        let said: serde_json::Value = serde_json::from_slice(&said).unwrap_or_default();
+        assert_eq!(said["reason"], "2FA code needed");
+        let key = format!("Bearer {}", said["key"].as_str().unwrap_or_default());
+        let me = [("Authorization", key.as_str())];
+        let (status, head, png) = http(&route("frame"), "GET", &me, "");
         let first = t.elapsed();
         assert_eq!(status, 200);
         assert!(png.starts_with(b"\x89PNG"));
@@ -146,11 +141,18 @@ fn a_person_logs_in_through_the_live_view() {
                 "first frame in {first:?}"
             );
         }
-        // A second viewer, and a cross-site post, are refused.
-        assert_eq!(http(&base, "GET", &[], "").0, 409, "second viewer");
-        let evil = [("Cookie", cookie.as_str()), ("Origin", "https://evil.test")];
+        // The same picture is not sent twice.
+        let tag = head.lines().find_map(|l| l.strip_prefix("ETag: "));
+        let same = [me[0], ("If-None-Match", tag.unwrap_or_default())];
+        let (status, _, png) = http(&route("frame"), "GET", &same, "");
+        assert_eq!((status, png.len()), (304, 0));
+        // A second person, a wrong key and a cross-site post are refused.
+        assert_eq!(http(&route("claim"), "POST", &[], "").0, 409, "second");
+        let wrong = [("Authorization", "Bearer 0")];
+        assert_eq!(http(&route("done"), "POST", &wrong, "").0, 409, "wrong key");
+        let evil = [me[0], ("Origin", "https://evil.test")];
         assert_eq!(
-            http(&format!("{base}/input"), "POST", &evil, r#"{"text":"x"}"#).0,
+            http(&route("input"), "POST", &evil, r#"{"text":"x"}"#).0,
             403
         );
         // The person scrolls down and back, clicks the field, types, and signs in.
@@ -266,7 +268,7 @@ fn a_trickling_client_cannot_hold_the_view() {
         });
         std::thread::sleep(Duration::from_millis(300));
         let started = Instant::now();
-        let (status, _, _) = http(&url, "GET", &[], "");
+        let (status, _) = key(&url, &[]);
         let waited = started.elapsed();
         assert_eq!(status, 200);
         assert!(waited < Duration::from_secs(7), "{waited:?}");
@@ -281,4 +283,109 @@ fn a_trickling_client_cannot_hold_the_view() {
     person
         .join()
         .unwrap_or_else(|_| panic!("the person was not served in time"));
+}
+
+fn key(url: &str, headers: &[(&str, &str)]) -> (u16, String) {
+    let (status, head, body) = http(&format!("{url}/claim"), "POST", headers, "");
+    let body: serde_json::Value = serde_json::from_slice(&body).unwrap_or_default();
+    (
+        status,
+        body["key"].as_str().map_or(head, |k| format!("Bearer {k}")),
+    )
+}
+
+/// Behind a proxy of the operator the view answers to its public name, and only the origins
+/// that were named may show it and call it.
+#[test]
+fn a_view_in_an_app_of_the_operator() {
+    let session = Session::new(Replay::new(login_site()));
+    let mut tab = session
+        .open("https://shop.test/login", LoadOptions::default())
+        .unwrap_or_else(|e| panic!("{e}"));
+    let options = LiveOptions::default()
+        .url("https://live.example/agents")
+        .and_then(|o| o.embed("https://app.example"))
+        .unwrap_or_else(|e| panic!("{e}"));
+    // A free port of this computer, for the proxy.
+    let port = std::net::TcpListener::bind("127.0.0.1:0")
+        .and_then(|l| l.local_addr())
+        .unwrap_or_else(|e| panic!("{e}"))
+        .port();
+    let live = Live::start("sign in", &options.port(port)).unwrap_or_else(|e| panic!("{e}"));
+    let link = live.url().to_owned();
+    let token = link
+        .strip_prefix("https://live.example/agents/t/")
+        .unwrap_or_else(|| panic!("{link}"))
+        .to_owned();
+    let person = std::thread::spawn(move || {
+        // The proxy keeps the name, and leaves its own path or takes it away.
+        let host = ("Host", "live.example");
+        for path in ["agents/t", "t"] {
+            let url = format!("http://127.0.0.1:{port}/{path}/{token}");
+            let (status, head, _) = http(&url, "GET", &[host], "");
+            assert_eq!(status, 200, "{head}");
+            assert!(
+                head.ends_with("frame-ancestors https://app.example"),
+                "{head}"
+            );
+        }
+        let url = format!("http://127.0.0.1:{port}/t/{token}");
+        let app = ("Origin", "https://app.example");
+        let (status, head, _) = http(&format!("{url}/claim"), "OPTIONS", &[host, app], "");
+        assert_eq!(status, 204);
+        assert!(
+            head.contains("Access-Control-Allow-Headers: authorization"),
+            "{head}"
+        );
+        for origin in [
+            "https://evil.example",
+            "https://app.example.evil.example",
+            "http://app.example",
+            "null",
+        ] {
+            let (status, answer) = key(&url, &[host, ("Origin", origin)]);
+            assert_eq!(status, 403, "{origin}");
+            assert!(!answer.contains("Allow-Origin"), "{answer}");
+        }
+        let (status, head, _) = http(&url, "GET", &[("Host", "app.example")], "");
+        assert_eq!(status, 400, "{head}");
+        // The app draws the view itself.
+        let (status, key) = key(&url, &[host, app]);
+        assert_eq!(status, 200);
+        let me = [host, app, ("Authorization", key.as_str())];
+        let (status, head, _) = http(&format!("{url}/frame"), "GET", &me, "");
+        assert_eq!(status, 200);
+        assert!(
+            head.contains("Access-Control-Allow-Origin: https://app.example\r\n"),
+            "{head}"
+        );
+        assert_eq!(http(&format!("{url}/refuse"), "POST", &me, "").0, 204);
+    });
+    let t = live
+        .wait(Duration::from_secs(20), &mut tab, &mut || None)
+        .unwrap_or_else(|e| panic!("{e}"));
+    person
+        .join()
+        .unwrap_or_else(|_| panic!("the person failed"));
+    assert!(matches!(t.ended, Ended::Refused { .. }), "{t:?}");
+}
+
+#[test]
+fn a_public_address_is_safe_or_refused() {
+    let url = |u: &str| LiveOptions::default().url(u).is_ok();
+    assert!(url("https://live.example") && url("http://localhost:8080/live"));
+    assert!(!url("http://live.example") && !url("live.example") && !url("https://a.example/?q=1"));
+    let embed = |o: &str| LiveOptions::default().embed(o).is_ok();
+    assert!(embed("https://app.example") && embed("http://localhost:3000"));
+    for wrong in [
+        "*",
+        "https://*.example",
+        "https://app.example/",
+        "https://app.example/x",
+        "http://app.example",
+        "https://a.example; script-src *",
+        "null",
+    ] {
+        assert!(!embed(wrong), "{wrong}");
+    }
 }

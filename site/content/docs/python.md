@@ -162,6 +162,8 @@ For an app on this machine, use `Browser(local="localhost:3000")`: the session r
 | `proxy` | `http://`, `https://`, `socks5://` or `socks5h://` URL for every request, WebSocket and event stream; `HTTP_PROXY`, `HTTPS_PROXY`, `ALL_PROXY` and `NO_PROXY` apply without it |
 | `allow_files` | Let the agent open `file:` pages (off by default) |
 | `sign_ins` | [Sign-in workflows](@/docs/workflows.md#sign-ins-that-renew) run when the session is signed out of their site |
+| `on` | [Your functions](@/docs/handlers.md) for requests, actions, secrets, approvals and handoffs |
+| `live_url`, `live_port`, `live_embed` | [Reach the live view](@/docs/handlers.md#reach-the-live-view-from-outside) of a handoff from outside |
 | `ui`, `approve` | Serve the [viewer](@/docs/viewer.md) (`browser.viewer_url`); with `approve`, writes wait for a person there |
 | `allow_javascript_exec` | Let the vendor toolsets run `javascript_exec` (off by default; see [Claude & OpenAI tools](@/docs/toolsets.md)) |
 | `profile`, `platform`, `identity`, `signature_tag`, `passkeys`, `cross_site_writes`, `robots` | [Identity](@/docs/identity.md) and policy options |
@@ -230,7 +232,7 @@ send, `run(response_content)` returns the results to send back. See
 | `call_tool(name, {...}, origin=None, dialog=None)` | The result of a page's [WebMCP](@/docs/webmcp.md) tool |
 | `workflow_save()`, `workflow_run(workflow, {...})` | [Workflows](@/docs/workflows.md) |
 | `playwright_test()` | This session as a [Playwright test](@/docs/workflows.md#export-to-playwright) (a string) |
-| `takeover(reason, timeout_s=600, on_url=None)` | Waits while a person uses a live view; `on_url` gets its URL (printed by default) |
+| `takeover(reason, timeout_s=600, on_url=None)` | Waits while a person uses a live view. A [`handoff` handler](@/docs/handlers.md) gets its link, or `on_url` (printed by default) |
 | `close()` | Closes the tab |
 
 Actions take `expect=[...]`: a failed [expectation](@/docs/actions.md#expectations) raises `ExpectationError` with `.checks`.

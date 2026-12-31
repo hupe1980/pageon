@@ -2,18 +2,24 @@
 
 use super::*;
 
-/// Most tokens of a page that plugins get.
-const PLUGIN_TOKENS: usize = 100_000;
+/// A tab of the content process, as the operator's code sees it.
+struct Remote<'a, E: Env>(&'a mut Sandbox<E>, u32);
 
-/// A plugin's script as the loader takes it; its addresses were checked when it was loaded.
-fn page_script(s: &pageon_env::PageScript) -> Option<crate::load::InitScript> {
-    let urls = s.urls.iter().cloned().map(crate::plugin::Pattern::try_from);
-    Some(crate::load::InitScript {
-        id: s.id.clone(),
-        source: s.source.clone(),
-        world: None,
-        urls: urls.collect::<Result<_, _>>().ok()?,
-    })
+impl<E: Env> crate::taking_part::Shown for Remote<'_, E> {
+    fn at(&mut self) -> Option<(String, String)> {
+        self.0.page_tab(self.1).ok()
+    }
+
+    fn text(&mut self) -> String {
+        let kind = Dump::Markdown(crate::MarkdownOptions::default());
+        let most = Budget::o200k(crate::taking_part::TOKENS);
+        self.0.view_tab(self.1, kind, most).unwrap_or_default()
+    }
+
+    fn line(&mut self, reference: &str) -> Option<String> {
+        let line = crate::Read::Line(reference.to_owned());
+        self.0.read_tab(self.1, line).ok()
+    }
 }
 
 impl<E: Env> Sandbox<E> {
@@ -34,11 +40,7 @@ impl<E: Env> Sandbox<E> {
         url: &str,
         mut options: LoadOptions,
     ) -> Result<(u32, Outcome), LoadError> {
-        let hooks = self.env.hooks();
-        if let Some(hooks) = &hooks {
-            let scripts = hooks.page_scripts().iter().filter_map(page_script);
-            options.init_scripts.extend(scripts);
-        }
+        crate::taking_part::scripts(self.env.hooks().as_ref(), &mut options);
         let grant = Grant::of(&options);
         let mut r: Result<(u32, Outcome), LoadError> = self
             .call(Op::Open {
@@ -55,39 +57,10 @@ impl<E: Env> Sandbox<E> {
         r
     }
 
-    /// What the plugins say about the document that tab `id` shows.
+    /// What the operator's code says about the document that tab `id` shows.
     fn notes(&mut self, id: u32) -> Vec<String> {
-        let Some(hooks) = self.env.hooks() else {
-            return Vec::new();
-        };
-        let Ok((url, title)) = self.page_tab(id) else {
-            return Vec::new();
-        };
-        hooks.page(&url, &mut || {
-            let kind = Dump::Markdown(crate::MarkdownOptions::default());
-            let text = self.view_tab(id, kind, Budget::o200k(PLUGIN_TOKENS));
-            (title.clone(), text.unwrap_or_default())
-        })
-    }
-
-    /// Asks the plugins about an action of the agent.
-    fn ask_plugins(&mut self, id: u32, action: &Action) -> Result<(), ActionError> {
-        let Some(hooks) = self.env.hooks() else {
-            return Ok(());
-        };
-        let text = action.to_string();
-        let mut words = text.split_whitespace();
-        let kind = words.next().unwrap_or_default().to_owned();
-        let target = action.target().map(str::to_owned);
-        hooks
-            .action(&kind, &mut || pageon_env::Acting {
-                url: self.page_tab(id).map(|(url, _)| url).unwrap_or_default(),
-                text: text.clone(),
-                target: target
-                    .as_ref()
-                    .and_then(|r| self.read_tab(id, crate::Read::Line(r.clone())).ok()),
-            })
-            .map_err(ActionError::Refused)
+        let hooks = self.env.hooks();
+        crate::taking_part::notes(hooks.as_ref(), &mut Remote(self, id))
     }
 
     /// Loads the window the last action in tab `id` opened (see [`crate::Tab::popup`]).
@@ -171,7 +144,8 @@ impl<E: Env> Sandbox<E> {
                     *r = self.read_tab(id, crate::Read::Named { target, roles })?;
                 }
             }
-            self.ask_plugins(id, &action)?;
+            let hooks = self.env.hooks();
+            crate::taking_part::ask(hooks.as_ref(), &mut Remote(self, id), &action)?;
         }
         // The broker's own record of the act; which page sends a request is the process's word.
         if action.activates() {
@@ -187,11 +161,9 @@ impl<E: Env> Sandbox<E> {
             person,
         });
         let mut result = r.map_err(|e| ActionError::Engine(e.to_string()))?;
-        if let Ok(done) = &mut result
-            && done.navigated.is_some()
-            && !done.same_document
-        {
-            done.notes = self.notes(id);
+        if let Ok(done) = &mut result {
+            let hooks = self.env.hooks();
+            crate::taking_part::note(hooks.as_ref(), &mut Remote(self, id), done);
         }
         if matches!(result, Err(ActionError::InterruptedDrag))
             && let Some(recorder) = self.env.recorder()

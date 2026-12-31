@@ -32,7 +32,7 @@ export default (pageon) => {
 }
 ```
 
-`--plugin` works for `mcp`, `open` and `fetch`, and is `plugins` in [Python](@/docs/python.md) and [TypeScript](@/docs/typescript.md).
+`--plugin` works for `mcp`, `open` and `fetch`, and is `plugins` in [Python](@/docs/python.md) and [TypeScript](@/docs/typescript.md). In a program of yours, plain functions [handle the same events](@/docs/handlers.md).
 
 ## Events
 
@@ -43,8 +43,10 @@ export default (pageon) => {
 | `request` | `{ url, method, type, site }` | `{ block: "why" }`, `{ headers: { … } }` or a `Response` |
 | `response` | the request and a `Response` | another `Response` |
 | `page` | `{ url, title, text }`, the text as Markdown | `{ note: "…" }` for the agent |
-| `action` | `{ kind, text, url, target }` | `{ deny: "why" }` |
+| `action` | `{ kind, text, url, target }` | `{ deny: "why" }` or `{ ask: true }` |
 | `secret` | `{ name, origin }` | the value |
+| `approve` | `{ question, url, method, sends }` or `{ question, url, action }` | `true` |
+| `handoff` | `{ reason, challenges, url, link }` | `{ done: true }`, `{ refuse: "why" }` or nothing |
 | `end` | nothing | nothing |
 
 Handlers run in the order of `--plugin`, then in the order they were registered. The first that blocks, answers, denies or gives a secret decides. Headers add up, and each `response` handler gets what the one before it returned.
@@ -91,7 +93,7 @@ export default (pageon) => {
 };
 ```
 
-`target` is the element's line in the agent's view, such as `e5 button "Delete account"`. A plugin only refuses. What an action sends is decided by [origins, approval and guards](@/docs/security.md).
+`target` is the element's line in the agent's view, such as `e5 button "Delete account"`. A plugin refuses, or answers `{ ask: true }` and leaves it to an `approve` handler. What an action sends is decided by [origins, approval and guards](@/docs/security.md).
 
 ### Secrets
 
@@ -107,6 +109,18 @@ export default (pageon) => {
 ```
 
 The agent types `secret://PLUGIN/NAME`. The value is then treated like any [secret](@/docs/secrets.md): the agent never sees it, and it leaves only for the origin it was asked for. Check `origin` in your handler. An `otpauth:` address stands for its current one-time code.
+
+### Approvals and handoffs
+
+```js
+export default (pageon) => {
+  pageon.on("handoff", async ({ reason, link }) => {
+    await fetch("https://chat.example/hook", { method: "POST", body: JSON.stringify({ text: `${reason}: ${link}` }) });
+  });
+};
+```
+
+`approve` is asked about [writes that are held](@/docs/security.md#approvals); only `true` sends one. `handoff` gets the link of the live view when the agent needs a person, and the agent waits until they press Done. [More on both](@/docs/handlers.md#hand-over-to-your-people), and how to reach the live view from outside.
 
 ## Tools
 
@@ -152,7 +166,7 @@ A plugin reads files of its folder with `fetch("./file.json")`. `console.log` wr
 
 - **Reach what it does not name.** The module runs in a [sandboxed process](@/docs/security.md) of its own, without Node: no other files, hosts or hooks than those in `plugin.json`. The process starts at the first event and takes about 35 MB.
 - **See credentials.** Requests show `secret://NAME` in place of secrets, and no cookies. It cannot set the headers `cookie`, `host` and `content-length`.
-- **Let something through by failing.** A handler for `request`, `action` or `secret` that throws or gives no answer within 30 s refuses, and the message names the plugin.
+- **Let something through by failing.** A handler for `request`, `action`, `secret` or `approve` that throws or gives no answer within 30 s refuses, and the message names the plugin.
 - **Speak as pageon.** Notes and answers of tools reach the agent quoted, with the plugin's name.
 
 You decide which plugins run, as with any program: one that gets passwords and names a host can send them there. Read `hosts` and the code before you use somebody else's.

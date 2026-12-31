@@ -138,7 +138,7 @@ The option works for `fetch`, `open`, `mcp`, `cdp`, `crawl`, `audit` and `replay
 
 ## Approvals
 
-With a write origin configured, `--approve` asks before each write: on the terminal for `fetch`, `workflow run` and `replay --live`, in the [viewer](@/docs/viewer.md) for `mcp` and `open`. From Rust, `Policy::approver` takes a closure.
+With a write origin configured, `--approve` asks before each write: on the terminal for `fetch`, `workflow run` and `replay --live`, in the [viewer](@/docs/viewer.md) for `mcp` and `open`. [A function of yours](@/docs/handlers.md#approve-writes) can decide in Python, TypeScript and Rust.
 
 Nobody is asked about what a page sends as it is left, such as analytics: it is held and the outcome says so.
 
@@ -304,6 +304,8 @@ pageon neither opens nor scans it.
 ## Takeover
 
 When an agent hands the page to a person (`browser_takeover`), what the person clicks and types reaches the page as trusted input but is not reported to the agent or recorded as a step. The agent sees the page as it is afterwards. The page's own requests are recorded as usual, so `pageon replay` of such a session diverges at the takeover.
+
+The live view listens on `127.0.0.1` only. Its link holds 128 random bits, works until the takeover ends, and serves the first browser that opens it: that page gets a key, without which nothing is shown or taken. If you [make it reachable](@/docs/handlers.md#reach-the-live-view-from-outside), use HTTPS and send the link to one person: until they open it, whoever has it can.
 
 ## Frames
 

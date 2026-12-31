@@ -20,6 +20,8 @@ pub(super) fn transport(
         sign_ins: options.sign_ins.clone(),
         approvals: options.approvals.clone(),
         tools: options.tools.clone(),
+        live: options.live.clone(),
+        host: options.host.clone(),
     };
     #[cfg(unix)]
     if let Some(s) = &options.socket {
@@ -51,6 +53,8 @@ pub(super) fn error(id: Value, code: i64, message: &str) -> Value {
 
 /// Longest request line read (4 MiB): a longer one is answered with an error and skipped.
 pub(super) const MAX_LINE: usize = 4 << 20;
+/// The same where handlers of the client answer requests of pages: a body in base64.
+const MAX_ANSWER: usize = 64 << 20;
 
 /// Reads one line of at most `max` bytes into `line`: `None` at the end of input, `Some(false)`
 /// when the line was longer (the rest of it is skipped, nothing is kept).
@@ -159,6 +163,10 @@ impl Calls {
 struct Shared<W> {
     output: std::sync::Mutex<W>,
     calls: std::sync::Mutex<Calls>,
+    /// What the handlers of the client are asked.
+    asks: std::sync::Arc<host::Asks>,
+    /// The longest line to read.
+    max: usize,
 }
 
 impl<W: Write> Shared<W> {
@@ -186,18 +194,22 @@ fn read<W: Write>(
 ) {
     let mut line = String::new();
     loop {
-        let whole = match read_line_bounded(&mut input, &mut line, MAX_LINE) {
+        let whole = match read_line_bounded(&mut input, &mut line, shared.max) {
             None => return,
             Some(whole) => whole,
         };
         if !whole {
-            shared.send(&error(Value::Null, -32600, "request line over 4 MiB"));
+            shared.send(&error(
+                Value::Null,
+                -32600,
+                &format!("a line over {} MiB", shared.max >> 20),
+            ));
             continue;
         }
         if line.trim().is_empty() {
             continue;
         }
-        let msg: Value = match serde_json::from_str(&line) {
+        let mut msg: Value = match serde_json::from_str(&line) {
             Ok(v) => v,
             Err(e) => {
                 shared.send(&error(Value::Null, -32700, &format!("parse error: {e}")));
@@ -220,6 +232,10 @@ fn read<W: Write>(
                 continue;
             }
             Ok(Kind::Request) => shared.calls().waiting.push(msg["id"].clone()),
+            Ok(Kind::Response) => match shared.asks.answer(msg) {
+                Some(other) => msg = other,
+                None => continue,
+            },
             Ok(_) => {}
         }
         if next.send(msg).is_err() {
@@ -298,8 +314,11 @@ fn run(
     otlp: Option<crate::otlp::Exporter>,
     extras: Extras,
 ) {
+    let host = extras.host.clone();
     let mut server = Server::new(false, otlp, extras);
     let shared = std::sync::Arc::new(Shared {
+        asks: std::sync::Arc::default(),
+        max: if host.is_some() { MAX_ANSWER } else { MAX_LINE },
         output: std::sync::Mutex::new(output),
         calls: std::sync::Mutex::default(),
     });
@@ -310,7 +329,16 @@ fn run(
         std::thread::spawn(move || {
             read(input, &shared, &sender);
             ended.now();
+            shared.asks.close();
         });
+    }
+    if let Some(host) = &host {
+        let (to, asks) = (shared.clone(), shared.asks.clone());
+        let client = Client {
+            stop: Stop::default(),
+            ended: ended.clone(),
+        };
+        host.connect(Box::new(move |msg| to.send(msg)), asks, client);
     }
     let mut io = Stdio {
         input: receiver,
@@ -324,10 +352,14 @@ fn run(
             continue;
         }
         // The end of input alone stops no call: a script writes its calls and closes.
-        *b.client() = Client {
+        let client = Client {
             stop,
             ended: ended.clone(),
         };
+        if let Some(host) = &host {
+            host.serves(client.clone());
+        }
+        *b.client() = client;
         let reply = server.handle(b, &msg, &mut io);
         io.end(reply.as_ref());
         server.save(b);

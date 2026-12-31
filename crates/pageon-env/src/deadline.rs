@@ -7,18 +7,31 @@ thread_local! {
     static END: Cell<Option<Instant>> = const { Cell::new(None) };
     /// Time spent [`off_the_clock`] and not yet taken.
     static HELD: Cell<Duration> = const { Cell::new(Duration::ZERO) };
+    /// In [`off_the_clock`]: a question inside another is part of its time.
+    static ASKING: Cell<bool> = const { Cell::new(false) };
 }
 
 /// Runs `ask`, in which a person decides, for at most `most`: that time counts toward no
 /// command, so an answer that takes a while does not end the page's work.
 #[allow(clippy::disallowed_methods)] // A person answers in real time.
 pub fn off_the_clock<T>(most: Duration, ask: impl FnOnce() -> T) -> T {
+    struct Asked(bool, Option<Instant>);
+    impl Drop for Asked {
+        fn drop(&mut self) {
+            ASKING.set(self.0);
+            END.set(self.1);
+        }
+    }
     let began = Instant::now();
-    let old = END.replace(began.checked_add(most));
+    let asked = Asked(ASKING.replace(true), END.replace(began.checked_add(most)));
     let answer = ask();
     let took = began.elapsed();
-    END.set(old);
+    let inner = asked.0;
+    drop(asked);
     give_back(took);
+    if inner {
+        return answer;
+    }
     HELD.set(HELD.get() + took);
     answer
 }
@@ -384,6 +397,12 @@ fn a_person_who_decides_costs_no_time() {
         assert!(command_remaining().is_some_and(|l| !l.is_zero()));
         assert!(take_held() >= wait);
         assert_eq!(take_held(), Duration::ZERO);
+        // A question inside another counts once.
+        let began = Instant::now();
+        off_the_clock(Duration::from_secs(5), || {
+            off_the_clock(Duration::from_secs(5), || std::thread::sleep(wait));
+        });
+        assert!(take_held() <= began.elapsed());
     });
     assert_eq!(command_remaining(), None);
 }

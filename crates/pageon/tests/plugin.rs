@@ -307,8 +307,8 @@ export default (pageon) => {
   pageon.tool("large", { description: "Gives much" }, () => "x".repeat(100000));
 };
 "#;
-const HOOKS: [&str; 7] = [
-    "request", "response", "page", "action", "secret", "end", "tool",
+const HOOKS: [&str; 9] = [
+    "request", "response", "page", "action", "secret", "approve", "handoff", "end", "tool",
 ];
 
 fn started(name: &str, main: &str, more: Value) -> PathBuf {
@@ -604,8 +604,13 @@ fn what_a_plugin_could_refuse_is_refused_when_it_fails() {
         ("request", "return { blok: 'x' }", "gives { block"),
         (
             "request",
+            "return { block: true }",
+            "block is the reason, a text",
+        ),
+        (
+            "request",
             "return { headers: { cookie: 'a=b' } }",
-            "cannot set the header cookie",
+            "the header cookie cannot be set",
         ),
         ("response", "throw new Error('sorry')", "sorry"),
         ("action", "throw new Error('sorry')", "sorry"),
@@ -777,4 +782,144 @@ fn rules_block_without_a_process() {
     );
     let view = m.call("browser_open", json!({"url": "https://shop.test/"}));
     assert!(view.contains("refused"), "{view}");
+}
+
+/// A plugin asks for a yes before some actions, and says yes or no itself; without an answer
+/// nothing is done.
+#[test]
+fn a_plugin_asks_and_answers_for_an_action() {
+    let site = common::file(
+        "plugin-approve",
+        &site(vec![html(
+            "https://shop.test/",
+            "<button onclick=\"out.textContent = 'bought'\">Buy</button><p id=out></p>",
+        )]),
+    );
+    let asks = "pageon.on('action', (a) => a.kind === 'click' ? { ask: true } : undefined);";
+    for (n, (answer, why)) in [
+        (
+            "pageon.on('approve', (w) => w.action.target.includes('Buy') && w.question.length > 0);",
+            None,
+        ),
+        ("pageon.on('approve', () => false);", Some("nobody gave it")),
+        ("pageon.on('approve', () => 'yes');", Some("nobody gave it")),
+        ("pageon.on('approve', () => { throw new Error('sorry') });", Some("nobody gave it")),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let main = format!("export default (pageon) => {{ {asks} {answer} }};");
+        let dir = started(&format!("approve{n}"), &main, json!({"hooks": ["action", "approve"]}));
+        let args = ["--plugin", dir.to_str().unwrap(), "--replay", site.to_str().unwrap()];
+        let mut m = Mcp::start(&args, &[]);
+        m.call("browser_open", json!({"url": "https://shop.test/"}));
+        let r = m.call("browser_click", json!({"ref": "Buy"}));
+        assert_eq!(r.contains("bought"), why.is_none(), "{answer}: {r}");
+        assert!(why.is_none_or(|w| r.contains(w)), "{answer}: {r}");
+        let _ = std::fs::remove_dir_all(dir);
+    }
+}
+
+#[test]
+fn a_plugin_takes_a_handoff() {
+    let site = common::file(
+        "plugin-handoff",
+        &site(vec![html("https://shop.test/", "<button>Buy</button>")]),
+    );
+    for (n, (answer, said)) in [
+        (
+            "return { done: link.startsWith('http://127.0.0.1:') && reason === 'sign in' }",
+            "ok takeover",
+        ),
+        (
+            "return { refuse: 'the office is closed' }",
+            "\"the office is closed\"",
+        ),
+        ("throw new Error('sorry')", "sorry"),
+        ("", "nobody took over within 1 s"),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let main = format!(
+            "export default (pageon) => pageon.on('handoff', ({{ reason, link }}) => {{ {answer} }});"
+        );
+        let dir = started(&format!("handoff{n}"), &main, json!({"hooks": ["handoff"]}));
+        let args = [
+            "--plugin",
+            dir.to_str().unwrap(),
+            "--replay",
+            site.to_str().unwrap(),
+        ];
+        let mut m = Mcp::start(&args, &[]);
+        m.call("browser_open", json!({"url": "https://shop.test/"}));
+        let r = m.call(
+            "browser_takeover",
+            json!({"reason": "sign in", "timeout_s": 1}),
+        );
+        assert!(r.contains(said), "{answer}: {r}");
+        assert!(!r.contains("127.0.0.1"), "the link is for the plugin: {r}");
+        let _ = std::fs::remove_dir_all(dir);
+    }
+}
+
+/// Handlers of a program over stdio: a question ends with the call and with the program.
+#[test]
+fn a_question_to_a_program_ends_with_the_call_and_the_program() {
+    let site = common::file(
+        "host-ends",
+        &site(vec![html(
+            "https://shop.test/",
+            "<button onclick=\"out.textContent = 'bought'\">Buy</button><p id=out></p>",
+        )]),
+    );
+    let args = [
+        "--handlers",
+        "[{\"event\": \"action\", \"filter\": {\"actions\": [\"click\"]}}]",
+        "--replay",
+        site.to_str().unwrap(),
+    ];
+    let next = |m: &mut Mcp| -> Option<Value> {
+        let mut line = String::new();
+        (m.output.read_line(&mut line).unwrap() > 0).then(|| serde_json::from_str(&line).unwrap())
+    };
+    let click = |m: &mut Mcp| -> Value {
+        m.id += 1;
+        let msg = json!({"jsonrpc": "2.0", "id": m.id, "method": "tools/call",
+            "params": {"name": "browser_click", "arguments": {"ref": "Buy"}}});
+        writeln!(m.input.as_mut().unwrap(), "{msg}").unwrap();
+        loop {
+            let msg = next(m).expect("a question");
+            if msg["method"] == "pageon/ask" {
+                assert_eq!(msg["params"]["event"], "action", "{msg}");
+                return msg["id"].clone();
+            }
+        }
+    };
+    let mut m = Mcp::start(&args, &[]);
+    // No filter takes it: no question.
+    m.call("browser_open", json!({"url": "https://shop.test/"}));
+    // The client calls it off: the question is taken back, and nothing was clicked.
+    let asked = click(&mut m);
+    let off = json!({"jsonrpc": "2.0", "method": "notifications/cancelled", "params": {"requestId": m.id}});
+    writeln!(m.input.as_mut().unwrap(), "{off}").unwrap();
+    loop {
+        let msg = next(&mut m).expect("the question is taken back");
+        if msg["method"] == "notifications/cancelled" {
+            assert_eq!(msg["params"]["requestId"], asked, "{msg}");
+            break;
+        }
+    }
+    let view = m.call("browser_observe", json!({"full": true}));
+    assert!(!view.contains("bought"), "{view}");
+    // The program goes away while it is asked: pageon ends.
+    click(&mut m);
+    m.input = None;
+    let (tell, ended) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        while next(&mut m).is_some() {}
+        let _ = tell.send(m.child.wait().is_ok());
+    });
+    let ended = ended.recv_timeout(std::time::Duration::from_secs(20));
+    assert_eq!(ended, Ok(true), "it waits for nobody");
 }

@@ -100,7 +100,7 @@ const news = await browser.newTab("https://example.com", { signal: AbortSignal.t
 
 ## Browser options
 
-`new Browser({...})` takes the options of [`pageon mcp`](@/docs/cli.md) in camel case, repeatable ones as lists: `origins`, `readOrigins`, `secrets`, `crossSiteWrites`, `saveState`. For an app on this machine, use `local: "localhost:3000"`. Durations have a unit: `timeout: "10s"`. `stderr: "ignore"` keeps the browser's messages out of yours.
+`new Browser({...})` takes the options of [`pageon mcp`](@/docs/cli.md) in camel case, repeatable ones as lists: `origins`, `readOrigins`, `secrets`, `crossSiteWrites`, `saveState`. For an app on this machine, use `local: "localhost:3000"`. Durations have a unit: `timeout: "10s"`. `stderr: "ignore"` keeps the browser's messages out of yours. `on: { … }` takes [functions of yours](@/docs/handlers.md) for requests, actions, secrets, approvals and handoffs.
 
 ## Tab
 
@@ -117,7 +117,7 @@ const news = await browser.newTab("https://example.com", { signal: AbortSignal.t
 | `reset(step)` · `lookahead(actions)` | The page at [an earlier step](@/docs/time.md), and [what actions would do](@/docs/lookahead.md) |
 | `callTool(name, args)` | The result of [a tool the page declares](@/docs/webmcp.md) |
 | `workflowSave()` · `workflowRun(workflow, params)` · `playwrightTest()` | [Workflows](@/docs/workflows.md), and the session as a Playwright test |
-| `takeover(reason, { onUrl })` | The page after a person [took over](@/docs/viewer.md) |
+| `takeover(reason, { onUrl })` | The page after a person took over. A [`handoff` handler](@/docs/handlers.md) gets the link, or `onUrl` |
 
 `browser` also has `newTab`, `tabs`, `crawl`, `map`, `usage`, `permissions` and `receipt`. Objects from pageon, such as a receipt, keep the names of its JSON output (`request_count`).
 

@@ -51,11 +51,15 @@ impl<'s, E: Env> Tab<'s, E> {
         mut action: Action,
         person: bool,
     ) -> Result<Outcome, ActionError> {
+        let env = self.session.env();
+        let hooks = env.hooks();
         if !person {
             self.name_targets(&mut action)?;
+            crate::taking_part::ask(hooks.as_ref(), self, &action)?;
         }
-        let env = self.session.env();
-        pageon_js::within(env, || self.act_now(action, person))
+        let mut done = pageon_js::within(env, || self.act_now(action, person))?;
+        crate::taking_part::note(hooks.as_ref(), self, &mut done);
+        Ok(done)
     }
 
     fn act_now(&mut self, action: Action, person: bool) -> Result<Outcome, ActionError> {
@@ -84,7 +88,7 @@ impl<'s, E: Env> Tab<'s, E> {
             // the action, and its target as the agent last saw it.
             self.cause = Some(pageon_env::Cause {
                 action: if person {
-                    "person input (takeover)".into()
+                    pageon_env::Cause::PERSON.into()
                 } else {
                     self.redact(action.summary())
                 },

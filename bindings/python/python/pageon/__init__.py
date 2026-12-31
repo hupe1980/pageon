@@ -23,6 +23,16 @@ from dataclasses import dataclass
 
 from ._async import AsyncBrowser, AsyncBrowserTool, AsyncTab, AsyncToolset
 from ._extract import ExtractError, Ref, Url, css
+from ._handlers import (
+    Action,
+    Approval,
+    Filtered,
+    Handoff,
+    Page,
+    Request,
+    Response,
+    SecretRequest,
+)
 from ._native import Capture, PageonError, __version__, _Episode, ax, count_tokens, cut_head_tail
 from ._options import File, Secret
 from ._sync import Browser, BrowserTool, Tab, Toolset
@@ -49,7 +59,9 @@ from ._types import (
 )
 
 __all__ = [
+    "Action",
     "ActionError",
+    "Approval",
     "AsyncBrowser",
     "AsyncBrowserTool",
     "AsyncTab",
@@ -67,9 +79,12 @@ __all__ = [
     "ExpectationError",
     "ExtractError",
     "File",
+    "Filtered",
     "FoundUrl",
+    "Handoff",
     "Lookahead",
     "Outcome",
+    "Page",
     "PageonError",
     "Permissions",
     "Provenance",
@@ -77,9 +92,12 @@ __all__ = [
     "Ref",
     "RefError",
     "Refusal",
+    "Request",
+    "Response",
     "SandboxStop",
     "Screenshot",
     "Secret",
+    "SecretRequest",
     "Tab",
     "Target",
     "Toolset",

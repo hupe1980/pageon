@@ -1,5 +1,6 @@
 import { homedir } from "node:os";
 import { inspect } from "node:util";
+import type { Handlers } from "./handlers.ts";
 import type { Json } from "./pipe.ts";
 import type { Duration } from "./types.ts";
 
@@ -65,6 +66,16 @@ export interface BrowserOptions {
   files?: StagedFile[];
   /** Hold every write until a person approves it in the viewer (`browser.viewerUrl`). */
   approve?: boolean;
+  /**
+   * Your own code for what happens: `{ handoff: ({ link }) => chat.send(link) }`. A handler that
+   * wants some of its events only comes with a filter: `{ request: { types: ["image"], handler } }`.
+   */
+  on?: Handlers;
+  /**
+   * Where people reach the live view of a handoff. pageon listens on `port` of this computer; `url`
+   * is the address of your proxy to it, and pages of `embed` may show the view in a frame.
+   */
+  live?: { port: number; url?: string; embed?: string | string[] };
   /** Serve the viewer: watch the steps in a browser. */
   ui?: boolean;
   /** A program that decides about each write. */
@@ -137,7 +148,7 @@ const many = (paths: string | string[] = []): string[] => [paths].flat().map(pat
 // Complete by its type. Node runs TypeScript without checking it.
 const KNOWN: Record<keyof BrowserOptions, true> = {
   local: true, origins: true, readOrigins: true, allowWrites: true, privateNetwork: true, allowFiles: true,
-  secrets: true, files: true, approve: true, ui: true, guard: true, convert: true, crossSiteWrites: true,
+  secrets: true, files: true, approve: true, on: true, live: true, ui: true, guard: true, convert: true, crossSiteWrites: true,
   block: true, plugins: true, dialogs: true, viewport: true, budget: true, detail: true, timeout: true,
   maxBytes: true, state: true, saveState: true, stateDir: true, signIns: true, passkeys: true,
   record: true, replay: true, profile: true, platform: true, identity: true, signatureTag: true,
@@ -205,6 +216,9 @@ export function startWith(options: BrowserOptions): { args: string[]; env: NodeJ
     ["--cross-site-writes", options.crossSiteWrites],
     ["--robots", options.robots],
     ["--guard", options.guard],
+    ["--live-port", options.live?.port],
+    ["--live-url", options.live?.url],
+    ["--live-embed", [options.live?.embed ?? []].flat()],
     ["--state", file(options.state)],
     ["--save-state", file(options.saveState)],
     ["--replay", file(options.replay)],

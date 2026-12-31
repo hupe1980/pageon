@@ -11,6 +11,9 @@ use std::time::Duration;
 use pageon_env::{Env, Live, NetError, Request, Response};
 use serde_json::{Value, json};
 
+use crate::extension::{Event, Seen};
+use crate::scripted::{Handler, Handlers, Pattern, Said};
+
 use crate::{Action, LoadOptions, Sandbox, SandboxOptions};
 
 /// The longest a plugin may take for one answer.
@@ -18,24 +21,23 @@ const LIMIT: Duration = Duration::from_secs(30);
 /// Largest file of a plugin that is read.
 const MAX_FILE: u64 = 32 << 20;
 
-/// Where a plugin can take part.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub(crate) enum Hook {
-    /// Before a request leaves.
-    Request,
-    /// When its answer is in.
-    Response,
-    /// A document was opened.
-    Page,
-    /// Before the agent acts.
-    Action,
-    /// The value of `secret://PLUGIN/NAME`.
-    Secret,
-    /// The session ends.
-    End,
+/// What a plugin may name in `hooks`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Hook {
     /// Not an event: it gives tools.
     Tool,
+    Event(Event),
+}
+
+impl<'de> serde::Deserialize<'de> for Hook {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        use serde::de::IntoDeserializer as _;
+        let name = String::deserialize(d)?;
+        match name.as_str() {
+            "tool" => Ok(Self::Tool),
+            name => Event::deserialize(name.into_deserializer()).map(Self::Event),
+        }
+    }
 }
 
 /// `plugin.json`.
@@ -72,165 +74,11 @@ struct PageScript {
     file: String,
 }
 
-/// Addresses, as extensions of browsers write them: `https://*.example/shop/*`.
-#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-#[serde(try_from = "String", into = "String")]
-pub(crate) struct Pattern {
-    scheme: String,
-    host: String,
-    path: String,
-}
-
-impl TryFrom<String> for Pattern {
-    type Error = String;
-
-    fn try_from(text: String) -> Result<Self, String> {
-        let help = || {
-            format!(
-                "{text:?} is no address pattern: write https://*.example/* or *://shop.example/cart*"
-            )
-        };
-        let (scheme, rest) = text.split_once("://").ok_or_else(help)?;
-        let (host, path) = rest.split_once('/').ok_or_else(help)?;
-        let name = host.strip_prefix("*.").unwrap_or(host);
-        let known = matches!(scheme, "*" | "http" | "https" | "ws" | "wss");
-        if !known || name.is_empty() || (name.contains('*') && host != "*") {
-            return Err(help());
-        }
-        Ok(Self {
-            scheme: scheme.into(),
-            host: host.to_ascii_lowercase(),
-            path: format!("/{path}"),
-        })
-    }
-}
-
-impl From<Pattern> for String {
-    fn from(p: Pattern) -> Self {
-        format!("{}://{}{}", p.scheme, p.host, p.path)
-    }
-}
-
-impl Pattern {
-    /// Whether an address is one of these. `*` in the host stands for whole names only, so that
-    /// no other site can look like the one that is meant.
-    pub(crate) fn takes(&self, url: &str) -> bool {
-        let Ok(url) = url::Url::parse(url) else {
-            return false;
-        };
-        let scheme = match self.scheme.as_str() {
-            "*" => matches!(url.scheme(), "http" | "https" | "ws" | "wss"),
-            own => own == url.scheme(),
-        };
-        let name = url.host_str().unwrap_or_default();
-        let with_port = match url.port() {
-            Some(port) => format!("{name}:{port}"),
-            None => name.to_owned(),
-        };
-        let host = |own: &str| match own.strip_prefix("*.") {
-            Some(site) => {
-                let sub =
-                    |n: &str| n == site || n.strip_suffix(site).is_some_and(|n| n.ends_with('.'));
-                sub(name) || sub(&with_port)
-            }
-            None => own == "*" || own == name || own == with_port,
-        };
-        let path = &url[url::Position::BeforePath..url::Position::AfterQuery];
-        scheme && host(&self.host) && glob(&self.path, path)
-    }
-}
-
-/// `*` stands for any text.
-fn glob(pattern: &str, text: &str) -> bool {
-    let mut parts = pattern.split('*');
-    let first = parts.next().unwrap_or_default();
-    let Some(mut rest) = text.strip_prefix(first) else {
-        return false;
-    };
-    let mut parts: Vec<&str> = parts.collect();
-    let Some(last) = parts.pop() else {
-        return rest.is_empty();
-    };
-    for part in parts {
-        match rest.find(part) {
-            Some(at) => rest = &rest[at + part.len()..],
-            None => return false,
-        }
-    }
-    rest.ends_with(last)
-}
-
-/// What a handler wants to see. An empty list stands for all.
-#[derive(Debug, Clone, Default, serde::Deserialize)]
-#[serde(default, deny_unknown_fields, rename_all = "camelCase")]
-struct Filter {
-    urls: Vec<Pattern>,
-    types: Vec<String>,
-    content_types: Vec<String>,
-    actions: Vec<String>,
-}
-
-impl Filter {
-    fn takes(&self, seen: &Seen<'_>) -> bool {
-        let word = |all: &[String], one: Option<&str>| {
-            all.is_empty() || one.is_none_or(|one| all.iter().any(|w| w == one))
-        };
-        word(&self.types, seen.kind)
-            && word(&self.actions, seen.action)
-            && (self.content_types.is_empty()
-                || seen.content_type.is_none_or(|t| {
-                    self.content_types
-                        .iter()
-                        .any(|own| match own.strip_suffix('*') {
-                            Some(start) => t.starts_with(start),
-                            None => t == own,
-                        })
-                }))
-            && (self.urls.is_empty()
-                || seen
-                    .url
-                    .is_none_or(|url| self.urls.iter().any(|p| p.takes(url))))
-    }
-}
-
-/// What a filter is asked about; what is not known yet is left out.
-#[derive(Default, Clone, Copy)]
-pub(crate) struct Seen<'a> {
-    pub(crate) url: Option<&'a str>,
-    /// What a request is for (`document`, `image`, `fetch`).
-    pub(crate) kind: Option<&'a str>,
-    pub(crate) content_type: Option<&'a str>,
-    pub(crate) action: Option<&'a str>,
-}
-
-#[derive(Debug, serde::Deserialize)]
-struct Handler {
-    event: Hook,
-    filter: Filter,
-}
-
 /// What the module registered.
 #[derive(Debug, Default, serde::Deserialize)]
 struct Gives {
     handlers: Vec<Handler>,
     tools: Vec<Value>,
-}
-
-/// What a handler said.
-#[derive(Debug, serde::Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub(crate) enum Said {
-    Value(Value),
-    Response(Head),
-}
-
-/// The start of an answer that a handler made; its body is beside it.
-#[derive(Debug, serde::Deserialize)]
-pub(crate) struct Head {
-    pub(crate) status: u16,
-    pub(crate) headers: Vec<(String, String)>,
-    #[serde(skip)]
-    pub(crate) body: Vec<u8>,
 }
 
 /// A plugin of the operator.
@@ -307,8 +155,12 @@ impl Plugin {
         &self.manifest.name
     }
 
-    pub(crate) fn has(&self, hook: Hook) -> bool {
-        self.manifest.hooks.contains(&hook)
+    pub(crate) fn has(&self, event: Event) -> bool {
+        self.manifest.hooks.contains(&Hook::Event(event))
+    }
+
+    pub(crate) fn has_tools(&self) -> bool {
+        self.manifest.hooks.contains(&Hook::Tool)
     }
 
     /// Its lists of rules for requests.
@@ -333,43 +185,12 @@ impl Plugin {
             .collect()
     }
 
-    /// The handlers of an event whose filter takes what is `seen`, by number.
-    pub(crate) fn handlers(&self, hook: Hook, seen: &Seen<'_>) -> Result<Vec<usize>, String> {
-        if !self.has(hook) {
-            return Ok(Vec::new());
-        }
-        let gives = self.gives()?;
-        let all = gives.handlers.iter().enumerate();
-        Ok(all
-            .filter(|(_, h)| h.event == hook && h.filter.takes(seen))
-            .map(|(n, _)| n)
-            .collect())
-    }
-
-    /// Asks a handler. `answer`: the answer of the network, for `response`.
-    pub(crate) fn ask(
-        &self,
-        handler: usize,
-        input: Value,
-        answer: Option<&Response>,
-    ) -> Result<Said, String> {
-        let mut event = json!({"handler": handler, "args": [input]});
-        let mut body = Vec::new();
-        if let Some(r) = answer {
-            let headers = r.headers.iter().filter(|(k, _)| k != "set-cookie");
-            let headers: Vec<_> = headers.collect();
-            event["response"] = json!({"status": r.status, "headers": headers});
-            body.clone_from(&r.body);
-        }
-        self.with(|r| r.run(&event, body))
-    }
-
     /// Its tools, as `tools/list` shows them: their names begin with its own.
     pub(crate) fn tools(&self) -> Result<Vec<Value>, String> {
-        if !self.has(Hook::Tool) {
+        if !self.has_tools() {
             return Ok(Vec::new());
         }
-        let gives = self.gives()?;
+        let gives = self.gives().map_err(|why| self.failed(&why))?;
         let tools = gives.tools.iter().map(|t| {
             let schema = match &t["inputSchema"] {
                 Value::Object(_) => t["inputSchema"].clone(),
@@ -386,11 +207,13 @@ impl Plugin {
 
     /// Runs one of its tools: its answer as text.
     pub(crate) fn tool(&self, name: &str, input: &Value) -> Result<String, String> {
-        let gives = self.gives()?;
+        let failed = |why: String| self.failed(&why);
+        let gives = self.gives().map_err(failed)?;
         let n = gives.tools.iter().position(|t| t["name"] == name);
         let n = n.ok_or_else(|| format!("the plugin {} has no tool {name}", self.name()))?;
         let event = json!({"tool": n, "args": [input]});
-        Ok(self.told(&match self.with(|r| r.run(&event, Vec::new()))? {
+        let said = self.with(|r| r.run(&event, Vec::new())).map_err(failed)?;
+        Ok(self.told(&match said {
             Said::Value(Value::String(s)) => s,
             Said::Value(v) => v.to_string(),
             Said::Response(r) => String::from_utf8_lossy(&r.body).into_owned(),
@@ -401,9 +224,9 @@ impl Plugin {
     pub(crate) fn summary(&self) -> Result<String, String> {
         let mut lines = vec![format!("{}: ok", self.name())];
         if self.manifest.script.is_some() {
-            let gives = self.gives()?;
+            let gives = self.gives().map_err(|why| self.failed(&why))?;
             for h in &gives.handlers {
-                lines.push(format!("  on {}", format!("{:?}", h.event).to_lowercase()));
+                lines.push(format!("  on {}", h.event));
             }
             for t in self.tools()? {
                 lines.push(format!("  tool {}", t["name"].as_str().unwrap_or_default()));
@@ -430,8 +253,8 @@ impl Plugin {
         text
     }
 
-    pub(crate) fn failed(&self, why: &str) -> String {
-        format!("the plugin {} failed: {}", self.name(), self.told(why))
+    fn failed(&self, why: &str) -> String {
+        format!("the plugin {} failed: {why}", self.name())
     }
 
     fn gives(&self) -> Result<Rc<Gives>, String> {
@@ -463,7 +286,7 @@ impl Plugin {
             }
             done
         })
-        .map_err(|why| self.failed(&why))
+        .map_err(|why| self.told(&why))
     }
 
     fn start(&self) -> Result<Running, String> {
@@ -528,15 +351,12 @@ impl Plugin {
 
     /// The manifest tells the operator all that a plugin does: what it does not name is refused.
     fn check_gives(&self, gives: &Gives) -> Result<(), String> {
-        let undeclared = |hook: Hook| {
-            let hook = format!("{hook:?}").to_lowercase();
-            format!("add {hook:?} to \"hooks\" in plugin.json to use it")
-        };
+        let undeclared = |hook: &str| format!("add {hook:?} to \"hooks\" in plugin.json to use it");
         if let Some(h) = gives.handlers.iter().find(|h| !self.has(h.event)) {
-            return Err(undeclared(h.event));
+            return Err(undeclared(&h.event.to_string()));
         }
-        if !gives.tools.is_empty() && !self.has(Hook::Tool) {
-            return Err(undeclared(Hook::Tool));
+        if !gives.tools.is_empty() && !self.has_tools() {
+            return Err(undeclared("tool"));
         }
         for t in &gives.tools {
             let name = t["name"].as_str().unwrap_or_default();
@@ -550,19 +370,54 @@ impl Plugin {
     }
 }
 
+impl Handlers for Rc<Plugin> {
+    fn name(&self) -> &str {
+        &self.manifest.name
+    }
+
+    fn events(&self) -> Vec<Event> {
+        let event = |h: &Hook| match h {
+            Hook::Event(e) => Some(*e),
+            Hook::Tool => None,
+        };
+        self.manifest.hooks.iter().filter_map(event).collect()
+    }
+
+    fn takes(&self, event: Event, seen: &Seen<'_>) -> Result<Vec<usize>, String> {
+        if !self.has(event) {
+            return Ok(Vec::new());
+        }
+        let gives = self.gives()?;
+        let all = gives.handlers.iter().enumerate();
+        Ok(all
+            .filter(|(_, h)| h.event == event && h.filter.takes(seen))
+            .map(|(n, _)| n)
+            .collect())
+    }
+
+    fn ask(&self, handler: usize, input: Value, answer: Option<&Response>) -> Result<Said, String> {
+        let mut event = json!({"handler": handler, "args": [input]});
+        let mut body = Vec::new();
+        if let Some(r) = answer {
+            event["response"] = crate::scripted::head_of(r);
+            body.clone_from(&r.body);
+        }
+        let mut said = self.with(|r| r.run(&event, body))?;
+        // What the agent reads; a header or a secret may be the value of a setting.
+        if let Said::Value(Value::Object(said)) = &mut said {
+            for key in ["block", "deny", "note", "refuse"] {
+                if let Some(Value::String(text)) = said.get_mut(key) {
+                    *text = self.told(text);
+                }
+            }
+        }
+        Ok(said)
+    }
+}
+
 impl Manifest {
     fn check(&self) -> Result<(), String> {
-        let name = &self.name;
-        if name.is_empty()
-            || name.len() > 32
-            || !name
-                .bytes()
-                .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit())
-        {
-            return Err(format!(
-                "name {name:?}: at most 32 lower case letters and digits"
-            ));
-        }
+        crate::extension::check_name(&self.name)?;
         if self.rules.is_empty() && self.page_scripts.is_empty() && self.script.is_none() {
             return Err("give a script, rules or pageScripts".into());
         }

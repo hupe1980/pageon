@@ -29,9 +29,8 @@ RULES = [
     (r"__a(enter|exit)__", r"__\1__"),
     (r"\bawait AsyncPipe\.start\(", "Pipe("),
     (r"\b(async|await) ", ""),
-    (r"\basyncio\b", "threading"),
     (r"\bsettle\b", "settled"),
-    (r"\bAsync(?=(BrowserTool|Browser|Tab|Toolset|Pipe)\b)", ""),
+    (r"\bAsync(?=(BrowserTool|Browser|Tab|Toolset|Pipe|Turn)\b)", ""),
 ]
 
 

@@ -1,0 +1,111 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width">
+<title>pageon: your turn</title>
+<style>
+body{margin:0;font:14px system-ui,sans-serif;background:#1d1f21;color:#eee}
+header,footer{display:flex;gap:12px;align-items:center;padding:8px 12px;position:sticky;background:#1d1f21}
+header{top:0} footer{bottom:0} #reason{flex:1} #status{color:#f99}
+button{font:inherit;padding:6px 16px;border:0;border-radius:4px;background:#3b82f6;color:#fff;cursor:pointer}
+#refuse{background:#4b5563}
+input{font:16px system-ui,sans-serif;flex:1;padding:6px;border-radius:4px;border:1px solid #888}
+img{display:block;max-width:100%;cursor:crosshair;outline:none;touch-action:none} img:focus{box-shadow:0 0 0 2px #3b82f6}
+@media (pointer:fine){footer{display:none}}
+</style>
+<header><span id="reason"></span><span id="status" role="status"></span><button id="refuse">I can't</button><button id="done">Done</button></header>
+<img id="screen" tabindex="0" alt="The page">
+<footer><input id="type" aria-label="Type into the page" placeholder="Type into the page" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false"></footer>
+<script>
+const at = (id) => document.getElementById(id);
+const base = location.pathname.replace(/\/$/, ""), img = at("screen"), status = at("status"), type = at("type");
+const kept = { get() { try { return sessionStorage[base]; } catch {} }, set(v) { try { sessionStorage[base] = v; } catch {} } };
+let key = kept.get(), etag = "", over = false, line = Promise.resolve();
+
+const call = (method, path, body, headers = {}) =>
+  fetch(base + path, { method, headers: { authorization: `Bearer ${key}`, ...headers }, body: body && JSON.stringify(body) });
+
+function end(text) {
+  over = true;
+  document.body.textContent = text;
+}
+
+async function refresh() {
+  const r = await call("GET", "/frame", undefined, { "if-none-match": etag });
+  if (r.status === 304) return;
+  if (r.status !== 200) throw new Error(r.statusText);
+  etag = r.headers.get("etag");
+  const old = img.src;
+  img.src = URL.createObjectURL(await r.blob());
+  if (old) URL.revokeObjectURL(old);
+}
+
+// One after the other: what is typed arrives in its order.
+function send(body) {
+  line = line.then(async () => {
+    const r = await call("POST", "/input", body);
+    status.textContent = r.ok ? "" : await r.text();
+    await refresh();
+  }).catch(() => {});
+}
+
+const scale = () => img.naturalWidth / img.clientWidth;
+img.addEventListener("click", (e) => {
+  img.focus({ preventScroll: true });
+  send({ click: [Math.round(e.offsetX * scale()), Math.round(e.offsetY * scale())] });
+});
+
+let wheel = [0, 0], waiting = false;
+function scroll(x, y) {
+  wheel = [wheel[0] + x, wheel[1] + y];
+  if (waiting) return;
+  waiting = true;
+  setTimeout(() => { waiting = false; send({ wheel }); wheel = [0, 0]; }, 60);
+}
+img.addEventListener("wheel", (e) => { e.preventDefault(); scroll(e.deltaX, e.deltaY); }, { passive: false });
+let finger;
+img.addEventListener("touchstart", (e) => { finger = e.touches[0]; }, { passive: true });
+img.addEventListener("touchmove", (e) => {
+  const now = e.touches[0];
+  scroll((finger.clientX - now.clientX) * scale(), (finger.clientY - now.clientY) * scale());
+  finger = now;
+}, { passive: true });
+
+img.addEventListener("keydown", (e) => {
+  if (e.metaKey || e.ctrlKey || e.altKey) return;
+  e.preventDefault();
+  send(e.key.length === 1 ? { text: e.key } : { key: e.key });
+});
+// A keyboard on a screen tells what it wrote, not which key was pressed. The field is never
+// empty, so that it can delete.
+const EMPTY = "\u200b";
+type.value = EMPTY;
+type.addEventListener("input", (e) => {
+  if (e.isComposing) return;
+  if (e.inputType.startsWith("delete")) send({ key: "Backspace" });
+  else if (type.value.replace(EMPTY, "")) send({ text: type.value.replace(EMPTY, "") });
+  type.value = EMPTY;
+});
+type.addEventListener("compositionend", () => { send({ text: type.value.replace(EMPTY, "") }); type.value = EMPTY; });
+type.addEventListener("keydown", (e) => { if (e.key === "Enter") send({ key: "Enter" }); });
+
+const OVER = "This is over. You can close it.";
+async function finish(path, text) {
+  await line;
+  const r = await call("POST", path).catch(() => ({}));
+  end(r.ok ? text : OVER);
+}
+at("done").onclick = () => finish("/done", "Handed back to the agent. You can close this.");
+at("refuse").onclick = () => finish("/refuse", "The agent goes on without you. You can close this.");
+
+(async () => {
+  const r = await call("POST", "/claim");
+  if (!r.ok) return end(await r.text());
+  const claimed = await r.json();
+  kept.set(key = claimed.key);
+  at("reason").textContent = `The agent asks for your help. Its words, unverified: “${claimed.reason}”`;
+  img.focus();
+  for (let failed = 0; !over;) {
+    // The view is gone once the agent has given up. A proxy may still answer for it.
+    try { await refresh(); failed = 0; } catch { if (++failed === 3) return end(OVER); }
+    await new Promise((go) => setTimeout(go, 500));
+  }
+})();
+</script>

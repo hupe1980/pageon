@@ -71,6 +71,23 @@ pub(crate) fn read(req: &Request, hide: &dyn Fn(&str) -> String) -> Sends {
     out
 }
 
+/// The address of `req` for those who are asked or told about it: handles in place of secrets,
+/// and without its query when a person caused it, which holds what they typed.
+pub(crate) fn shown_url(req: &Request) -> String {
+    let url = req.shown_url.as_deref().unwrap_or(&req.url);
+    match url.split_once('?') {
+        Some((path, _)) if crate::policy::by_person(req) => format!("{path}?…"),
+        _ => url.to_owned(),
+    }
+}
+
+/// Keeps the names, and of the values only their length.
+pub(crate) fn hide_values(sends: &mut Sends) {
+    for (_, value) in &mut sends.fields {
+        *value = format!("({} characters, from a person)", value.chars().count());
+    }
+}
+
 /// Lines for a question, at most `max` fields: page words in quotes.
 pub(crate) fn lines(sends: &Sends, max: usize) -> Vec<String> {
     use pageon_agent::quote::quote;

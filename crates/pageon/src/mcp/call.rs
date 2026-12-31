@@ -2,14 +2,12 @@
 
 use super::*;
 
-/// One tool call, its reply naming the tab while several are open. `elicit` is an
-/// elicitation id when the client takes URLs for its user (URL-mode elicitation); the takeover
-/// then sends its URL that way only.
+/// One tool call, its reply naming the tab while several are open.
 pub(super) fn call(
     surface: Surface,
     b: &mut dyn Backend,
     params: &Value,
-    elicit: Option<&str>,
+    people: People<'_>,
     notify: &mut dyn FnMut(Value),
 ) -> Reply {
     let name = params["name"].as_str().unwrap_or_default();
@@ -30,7 +28,7 @@ pub(super) fn call(
     {
         return Ok(bad(why));
     }
-    match call_tool(surface, b, params, elicit, notify) {
+    match call_tool(surface, b, params, people, notify) {
         Ok(r) => Ok(tagged(surface, b, r)),
         Err((-32602, why)) if !why.starts_with("unknown tool") => Ok(bad(why)),
         Err(e) => Err(e),
@@ -41,7 +39,7 @@ pub(super) fn call_tool(
     surface: Surface,
     b: &mut dyn Backend,
     params: &Value,
-    elicit: Option<&str>,
+    people: People<'_>,
     notify: &mut dyn FnMut(Value),
 ) -> Reply {
     let name = params
@@ -348,7 +346,7 @@ pub(super) fn call_tool(
             // and on stderr (both for the host and the operator). Tool results never hold it.
             let mut ready = |url: &str| {
                 eprintln!("takeover: open {url} (reason {why})");
-                if let Some(eid) = elicit {
+                if let Some(eid) = people.elicit {
                     notify(
                         json!({"jsonrpc": "2.0", "id": eid, "method": "elicitation/create", "params": {
                             "mode": "url",
@@ -360,7 +358,7 @@ pub(super) fn call_tool(
                 }
                 if let Some(t) = &progress {
                     let mut p = json!({"progressToken": t, "progress": 0});
-                    if elicit.is_some() {
+                    if people.elicit.is_some() {
                         p["message"] = json!(format!(
                             "A person is needed (reason {why}): the link was sent to them"
                         ));
@@ -376,19 +374,40 @@ pub(super) fn call_tool(
                 }
             };
             let had = challenged(b);
-            let r = crate::takeover::serve(
-                &reason,
+            let live = match crate::takeover::Live::start(&reason, people.live) {
+                Ok(live) => live,
+                Err(e) => return Ok(takeover_done(surface, b, Err(e), secs, had, false)),
+            };
+            let at = b.current_url().unwrap_or_default();
+            let own = people.plugins;
+            let waiting = match own.and_then(|p| p.hand_off(&reason, &had, at, live.url())) {
+                Some(Ok(waiting)) => Some(waiting),
+                Some(Err(why)) => return Ok(nobody(why)),
+                None => {
+                    ready(live.url());
+                    None
+                }
+            };
+            let r = live.wait(
                 std::time::Duration::from_secs(secs),
                 &mut Drive(b),
-                &mut ready,
+                &mut || {
+                    let answer = waiting.as_ref()?.answer()?;
+                    Some(match answer {
+                        Ok(()) => crate::takeover::Ended::Done,
+                        Err(why) => crate::takeover::Ended::Refused { why },
+                    })
+                },
             );
-            if let Some(eid) = elicit {
+            if waiting.is_none()
+                && let Some(eid) = people.elicit
+            {
                 notify(
                     json!({"jsonrpc": "2.0", "method": "notifications/elicitation/complete",
                     "params": {"elicitationId": eid}}),
                 );
             }
-            return Ok(takeover_done(surface, b, r, secs, had));
+            return Ok(takeover_done(surface, b, r, secs, had, waiting.is_some()));
         }
         "browser_tabs" => return tabs_tool(surface, b, &args),
         "browser_reset" if b.tabs().several() => return Ok(several_tabs()),

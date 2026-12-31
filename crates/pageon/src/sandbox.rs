@@ -628,6 +628,8 @@ impl<E: Env> Sandbox<E> {
             return Err(SandboxError::Protocol(why.clone()));
         }
         self.receipts.write_possible = false;
+        // What was waited for before this command is not its time.
+        pageon_env::take_held();
         // A cooperative branch gets a short interval to acknowledge Stop.
         // Never extend the command budget, even for cleanup.
         let mut deadline = Deadline::new(

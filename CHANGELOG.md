@@ -17,6 +17,7 @@ All notable changes to this project are documented here. The format follows
 - Python: `tab.markdown(…)` replaces `tab.view("markdown", …)`, and `tab.view(kind)` needs its kind.
 - TypeScript refuses an option it does not know.
 - `find` lists elements that match only some of the words only when nothing matches them all.
+- Rust: `takeover::Live::start` takes `LiveOptions`, `Live::wait` an answer from elsewhere, and `takeover::Ended` has `Refused` and is no longer `Copy`.
 
 ### Added
 
@@ -27,6 +28,10 @@ All notable changes to this project are documented here. The format follows
 - `pageon observe REF`, `browser_observe {"ref"}` and `observe(ref=…)` read one part of the page.
 - `find` finds plain text, with its heading and the next ref.
 - CSV, JSON, XML, YAML and other text are read as pages.
+- [Your own code](https://hupe1980.github.io/pageon/docs/handlers/) in a session: functions for requests, responses, pages, actions, secrets, approvals and handoffs in Python (`Browser(on={…})`), TypeScript (`new Browser({ on: { … } })`) and Rust (`Config::extension`, `Config::on_handoff`).
+- Plugins handle `approve` and `handoff` too, and an `action` handler may answer `{ ask: true }`.
+- Rust: plugins and extensions take part in tabs of this process (`Session`) and with a network of your own (`Config::run_on`), as they do in the sandbox.
+- The live view of a handoff works on phones, can be reached through a proxy of yours (`--live-port`, `--live-url`) and shown in your app (`--live-embed`). A person can say that they cannot help.
 
 ### Changed
 
@@ -42,6 +47,7 @@ All notable changes to this project are documented here. The format follows
 - A cancelled MCP call begins no further step, page or question, and the next reply says what had run. Over HTTP, a client that hangs up cancels its call and closes the live view.
 - `ping` is answered while a call runs.
 - A pause in the viewer holds the calls of vendor toolsets.
+- The preview that a chat makes of a link no longer takes the live view from the person.
 - Connections that send nothing no longer delay other clients of `pageon mcp --http`.
 - Screenshots and traces can be read by their owner only, and no file with session data is left half written.
 - Two sessions that use one passkey store keep each other's passkeys.

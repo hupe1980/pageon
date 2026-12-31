@@ -2,6 +2,7 @@ import { type ChildProcess, spawn } from "node:child_process";
 import type { Socket } from "node:net";
 import type { Readable, Writable } from "node:stream";
 import { PageonError } from "./errors.ts";
+import type { Desk } from "./handlers.ts";
 
 export type Json = Record<string, any>;
 /** Sees pageon's notifications during a call and answers its requests. */
@@ -29,12 +30,16 @@ export class Pipe {
   readonly #quiet: boolean;
   readonly #ended: Promise<void>;
   #asked: Asked | undefined;
+  readonly #desk: Desk;
+  /** The handlers at work, by the id of the question. */
+  readonly #asks = new Map<string, AbortController>();
   #gone: PageonError | undefined;
   #next = 0;
   #heard = () => {};
 
-  constructor(command: string, args: string[], env: NodeJS.ProcessEnv, late: (reply: Json) => void, quiet = false) {
+  constructor(command: string, args: string[], env: NodeJS.ProcessEnv, late: (reply: Json) => void, desk: Desk, quiet = false) {
     this.#late = late;
+    this.#desk = desk;
     this.#quiet = quiet;
     // In a process group of its own: Ctrl+C interrupts the program, and the browser still
     // saves its state when the pipe closes.
@@ -87,6 +92,8 @@ export class Pipe {
       });
     } finally {
       this.#asked = undefined;
+      for (const ask of this.#asks.values()) ask.abort();
+      this.#asks.clear();
       this.#hold(false);
       signal?.removeEventListener("abort", abort);
     }
@@ -138,6 +145,18 @@ export class Pipe {
   }
 
   async #answer(message: Json): Promise<void> {
+    if (message.method === "notifications/cancelled") {
+      this.#asks.get(message.params.requestId)?.abort();
+      return;
+    }
+    if (message.method === "pageon/ask") {
+      const ask = new AbortController();
+      this.#asks.set(message.id, ask);
+      const answer = await this.#desk.answer(message.params, ask.signal);
+      this.#asks.delete(message.id);
+      this.send({ id: message.id, ...answer });
+      return;
+    }
     const answer = await this.#asked?.(message);
     if (message.id !== undefined) this.send({ id: message.id, result: answer ?? { action: "decline" } });
   }

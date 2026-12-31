@@ -72,7 +72,7 @@ pub struct InitScript {
     pub world: Option<String>,
     /// The addresses it runs at (`https://*.example/*`). Empty: all.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub(crate) urls: Vec<crate::plugin::Pattern>,
+    pub(crate) urls: Vec<crate::scripted::Pattern>,
 }
 
 /// How page dialogs are answered.

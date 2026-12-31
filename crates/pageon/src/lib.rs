@@ -53,6 +53,7 @@ mod disclosure;
 mod documents;
 mod downloads;
 mod error;
+pub mod extension;
 mod files;
 mod filter;
 mod frames;
@@ -74,6 +75,7 @@ mod protocol;
 mod receipt;
 pub mod replay;
 mod sandbox;
+mod scripted;
 mod scripts;
 mod search;
 mod secrets;
@@ -84,6 +86,7 @@ mod state_file;
 mod steps;
 mod tab;
 pub mod takeover;
+mod taking_part;
 pub mod threat_model;
 pub mod trace;
 pub mod verify;
@@ -109,7 +112,7 @@ pub use pageon_env::Loopback;
 pub use pageon_env::Sends;
 pub use pageon_env::media_type;
 pub use pageon_env::{
-    Env, Identity, Limits, Live, Platform, Profile, Purpose, Recording, Replay, Request,
+    Env, Identity, Limits, Live, Platform, Profile, Purpose, Recording, Replay, Request, Response,
 };
 pub use pageon_js::Dialog;
 pub use pageon_js::{DragKind, Dragged};

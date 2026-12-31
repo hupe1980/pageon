@@ -159,6 +159,9 @@ pub struct Config {
     cross_site_writes: bool,
     filters: Vec<Rc<dyn crate::RequestFilter>>,
     plugins: Vec<Rc<crate::plugin::Plugin>>,
+    extensions: Vec<crate::hooks::Member>,
+    /// Runs beside a session with the same extensions: its end is not theirs.
+    beside: bool,
     record: Option<PathBuf>,
     replay: Option<PathBuf>,
     identity: Option<PathBuf>,
@@ -187,6 +190,8 @@ impl Default for Config {
             cross_site_writes: false,
             filters: Vec::new(),
             plugins: Vec::new(),
+            extensions: Vec::new(),
+            beside: false,
             record: None,
             replay: None,
             identity: None,
@@ -267,6 +272,14 @@ impl Config {
         self
     }
 
+    /// Whether something answers for the writes the policy holds.
+    fn asks(&self) -> bool {
+        let approve = crate::extension::Event::Approve;
+        self.approver.is_some()
+            || self.extensions.iter().any(|m| m.has(approve))
+            || self.plugins.iter().any(|p| p.has(approve))
+    }
+
     /// Whether writes to an address are sent.
     pub(crate) fn writes(&self) -> Result<crate::policy::Writes, ConfigError> {
         let mut scope = self.scope.clone()?;
@@ -277,7 +290,7 @@ impl Config {
             scope,
             offline: self.replay.is_some(),
             held: self.hold_writes,
-            asked: self.approver.is_some() || self.guard.is_some(),
+            asked: self.asks() || self.guard.is_some(),
             guarded: self.guard.is_some(),
         })
     }
@@ -296,7 +309,7 @@ impl Config {
         Ok(serde_json::json!({
             "mode": mode, "offline": self.replay.is_some(), "read_write_count": write, "read_only_count": read,
             "unasked_write_count": unasked,
-            "approver": self.approver.is_some(), "guard": self.guard.is_some(),
+            "approver": self.asks(), "guard": self.guard.is_some(),
             "hold_writes": self.hold_writes, "cross_site_writes_refused": self.cross_site_writes,
         }))
     }
@@ -400,12 +413,7 @@ impl Config {
     /// first needed. The settings it names are read from the environment now.
     pub fn plugin(mut self, dir: impl AsRef<Path>) -> Result<Self, ConfigError> {
         let plugin = crate::plugin::Plugin::load(dir.as_ref()).map_err(ConfigError::Plugin)?;
-        if self.plugins.iter().any(|p| p.name() == plugin.name()) {
-            return Err(ConfigError::Plugin(format!(
-                "two plugins have the name {}",
-                plugin.name()
-            )));
-        }
+        self.free_name(plugin.name())?;
         let rules = plugin.rules();
         self.plugins.push(Rc::new(plugin));
         if rules.is_empty() {
@@ -415,9 +423,48 @@ impl Config {
         Ok(self.filter(list))
     }
 
-    /// The plugins together.
+    /// Adds code of yours: it is asked at the events it names (see [`crate::extension`]).
+    pub fn extension(
+        mut self,
+        extension: impl crate::extension::Extension + 'static,
+    ) -> Result<Self, ConfigError> {
+        let member = crate::hooks::Member::of(extension);
+        crate::extension::check_name(member.name()).map_err(ConfigError::Plugin)?;
+        self.free_name(member.name())?;
+        self.extensions.push(member);
+        Ok(self)
+    }
+
+    fn free_name(&self, name: &str) -> Result<(), ConfigError> {
+        let plugins = self.plugins.iter().map(|p| p.name());
+        let mut names = plugins.chain(self.extensions.iter().map(|m| m.name()));
+        if names.any(|n| n == name) {
+            return Err(ConfigError::Plugin(format!(
+                "two plugins or extensions have the name {name}"
+            )));
+        }
+        Ok(())
+    }
+
+    /// Calls `f` when the agent needs a person: send the link of the
+    /// [`Handoff`](crate::extension::Handoff) to somebody and return. An extension of its own,
+    /// with the name `person`.
+    ///
+    /// ```
+    /// let config = pageon::Config::new()
+    ///     .on_handoff(|handoff| println!("{}: {}", handoff.reason, handoff.link))
+    ///     .unwrap();
+    /// ```
+    pub fn on_handoff(
+        self,
+        f: impl Fn(crate::extension::Handoff) + 'static,
+    ) -> Result<Self, ConfigError> {
+        self.extension(crate::extension::OnHandoff(f))
+    }
+
+    /// The plugins and extensions together.
     pub(crate) fn plugins(&self) -> Result<Rc<crate::hooks::Plugins>, ConfigError> {
-        let all = crate::hooks::Plugins::new(self.plugins.clone());
+        let all = crate::hooks::Plugins::new(self.plugins.clone(), &self.extensions);
         Ok(Rc::new(all.map_err(ConfigError::Plugin)?))
     }
 
@@ -603,11 +650,13 @@ impl Config {
         c.record = None;
         c.identity = identity;
         c.signature_tag = None;
+        c.beside = true;
         c
     }
 
     /// Runs `job` with the vault, staged files and origin policy around an environment of the
-    /// caller's (a resumed recording, an embedder's own network); nothing is saved.
+    /// caller's (a resumed recording, an embedder's own network); nothing is saved. Extensions
+    /// see its requests and answers, except in a recording, which holds what they did.
     pub fn run_on<T>(
         &self,
         base: &dyn Env,
@@ -618,6 +667,13 @@ impl Config {
         let files = self.all_files()?;
         let plugins = self.plugins()?;
         self.passkey_store()?;
+        let hooked;
+        let base: &dyn Env = if plugins.is_empty() || base.recorder().is_some() {
+            base
+        } else {
+            hooked = crate::hooks::Hooked::new(base, plugins.clone());
+            &hooked
+        };
         Ok(self
             .guarded(scope.live(), base, &secrets, &files, &plugins, job)?
             .0)
@@ -702,15 +758,16 @@ impl Config {
             !self.page_writes
                 || !secrets.is_empty()
                 || self.passkeys.is_some()
-                || self
-                    .plugins
-                    .iter()
-                    .any(|p| p.has(crate::plugin::Hook::Secret)),
+                || plugins.has(crate::extension::Event::Secret),
         );
         policy.filters = self.filters.clone();
-        if let Some(a) = &self.approver {
-            let a = a.clone();
-            policy = policy.approver(move |e| a(e));
+        let asked = plugins.has(crate::extension::Event::Approve);
+        if asked || self.approver.is_some() {
+            let (own, plugins) = (self.approver.clone(), plugins.clone());
+            policy = policy.approver(move |e| {
+                own.as_ref().is_none_or(|a| a(e))
+                    && (!asked || plugins.approve(crate::extension::Approval::Send(e)))
+            });
         }
         if self.hold_writes {
             policy = policy.hold_writes();
@@ -743,7 +800,9 @@ impl Config {
             }
             None => job(&staged),
         };
-        plugins.end();
+        if !self.beside {
+            plugins.end();
+        }
         Ok((r, vault.values()))
     }
 

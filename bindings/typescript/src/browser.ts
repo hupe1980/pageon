@@ -2,6 +2,7 @@ import { createRequire } from "node:module";
 import { findBinary } from "./binary.ts";
 import { ActionError, PageonError } from "./errors.ts";
 import type { Schema } from "./extract.ts";
+import { Desk } from "./handlers.ts";
 import { type BrowserOptions, given, seconds, startWith } from "./options.ts";
 import { type Json, Pipe } from "./pipe.ts";
 import { errorOf, textOf } from "./results.ts";
@@ -52,6 +53,8 @@ export class Browser implements AsyncDisposable {
   readonly #env: NodeJS.ProcessEnv;
   readonly #wantsViewer: boolean;
   readonly #quiet: boolean;
+  readonly #desk: Desk;
+  readonly #live: string;
   #pipe: Pipe | undefined;
   #started: Promise<Pipe> | undefined;
   #closed = false;
@@ -63,7 +66,9 @@ export class Browser implements AsyncDisposable {
   constructor(options: BrowserOptions = {}) {
     const { args, env } = startWith(options);
     this.#command = findBinary(options.binary);
-    this.#args = args;
+    this.#desk = new Desk(options.on);
+    this.#live = options.live?.url ? "http" : "http://127.0.0.1:";
+    this.#args = [...args, ...this.#desk.arguments];
     this.#env = env;
     this.#wantsViewer = !!(options.ui || options.approve);
     this.#quiet = options.stderr === "ignore";
@@ -209,7 +214,7 @@ export class Browser implements AsyncDisposable {
     const pipe = new Pipe(this.#command, this.#args, this.#env, (reply) => {
       // The answer to a call that was given up: only its tabs count.
       if (reply.result) this.#track(reply.result);
-    }, this.#quiet);
+    }, this.#desk, this.#quiet);
     this.#pipe = pipe;
     const hello = await pipe.request("initialize", {
       protocolVersion: PROTOCOL,
@@ -259,8 +264,8 @@ export class Browser implements AsyncDisposable {
       if (message.method === "notifications/progress") {
         await onProgress?.(about);
         // The address is pageon's, in a field of its own; the message may carry page text.
-        if (isLiveView(about._meta?.url)) await onUrl?.(about._meta.url);
-      } else if (message.method === "elicitation/create" && about.mode === "url" && onUrl && isLiveView(about.url)) {
+        if (this.#isLiveView(about._meta?.url)) await onUrl?.(about._meta.url);
+      } else if (message.method === "elicitation/create" && about.mode === "url" && onUrl && this.#isLiveView(about.url)) {
         await onUrl(about.url);
         return { action: "accept" };
       }
@@ -310,6 +315,10 @@ export class Browser implements AsyncDisposable {
     return result;
   }
 
+  #isLiveView(url: unknown): url is string {
+    return typeof url === "string" && url.startsWith(this.#live);
+  }
+
   /** Follows pageon's tabs: every reply names the current one, a list names them all. */
   #track(result: Json): void {
     const content: Json = result.structuredContent ?? {};
@@ -353,8 +362,4 @@ export class Browser implements AsyncDisposable {
   #loaded(result: Json): Tab {
     return this.#tab(result.structuredContent.tab).loaded(result);
   }
-}
-
-function isLiveView(url: unknown): url is string {
-  return typeof url === "string" && url.startsWith("http://127.0.0.1:");
 }
