@@ -63,12 +63,14 @@ inside them.
   button or file field that shows only its label is listed like any other.
 - **Fields name what they take** by their role: `textbox`, `date`, `time`, `datetime`, `slider`, `file`. A
   file field shows the names of its files: `file e4 "CV" ="cv.pdf"`.
+- **Limits** follow the value when the page states them: `slider e6 "Price" ="200" range:0..500 step:10`, `date e8 "Day" range:2027-01-01..`. A divider that takes the focus is `separator e9 "Panel width" ="30" range:10..90`.
 - **Controls inside a control** (the items of a tree item, the close button of a tab) follow it one level deeper. One with the same name, like the button in a link, is not repeated.
 - **Text** an agent may need is quoted, also text a stylesheet adds (`::before`, `::after`); long runs keep their head and tail. A word made of several
   elements stays one word, boxes with a gap between them stay apart, and raised cents do not
   become digits of the price: `$4<sup>99</sup>` reads `$4 99`.
 - **Progress bars and meters** are lines without a ref: `progressbar "Upload" ="25%"`,
   `meter "Stars" ="3/5"`.
+- **Rows of a table** are one line each, with `|` between the columns: see [Tables](#tables).
 - **Clickable elements** that are no button or link are `clickable eN "Berlin"`: a script listens
   on them for a click, the hand cursor starts there, the Tab key reaches them (paragraphs and headings
   aside) or they can be dragged. The name is the text and the picture names that a person sees in them. A card or a
@@ -86,6 +88,18 @@ inside them.
   Markdown links the file of a video or audio and its captions, which
   [open as text](@/docs/documents.md).
 - **Drop targets** (columns, drop zones) are `droptarget eN "Done"`, under their heading.
+
+## Tables
+
+```text
+columns "Order" | "Customer" | "State"
+row link e1 "#101" | "Ada" | "open" | button e2 "Edit" button e3 "Delete"
+row link e4 "#102" | | "paid" | button e5 "Edit"
+```
+
+`columns` holds the headers. A value stands under its header by its position: an empty cell keeps its place, and so do cells after one that spans several columns or rows. The budget keeps a row or leaves it out as a whole.
+
+A table that arranges a page, with headings, regions or lists of options in its cells, is listed line by line.
 
 ## Refs
 
@@ -210,7 +224,9 @@ After the first observation, an agent can get only what changed:
 ~ text "2 items" was:"1 item" after:"Your cart"
 ```
 
-A line without a ref says what it was (`was:`) and names the nearest line before it that you can tell from the others: a ref or its text. `after:·` is the line above.
+A line without a ref says what it was (`was:`) and names the nearest line before it that you can tell from the others: a ref or its text. An added line without `after:` follows the line above it. Refs that went together share a line: `- e14 e15 e16`.
+
+When a feed grows or a list turns its page, only the new entries come. A small page (up to 300 tokens) comes whole when much of it changed. A page that changed in many places comes as a whole, with `full:fallback` in its header.
 
 A last line `@left-out by the budget, still on the page: e40 e41 +3` names what the previous view showed and this one has no room for. It is not gone.
 

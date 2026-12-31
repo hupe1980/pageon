@@ -61,6 +61,17 @@ fn compact_views_are_smaller_and_keep_every_element() {
             if t.starts_with("text ") || t.starts_with("hidden-text ") {
                 continue;
             }
+            // Of a table row, its controls.
+            if t.starts_with("row ") || t.starts_with("columns ") {
+                for w in l.split(' ') {
+                    let number = w.strip_prefix('e').map(str::parse::<u32>);
+                    if matches!(number, Some(Ok(_))) {
+                        let at = format!(" {w}");
+                        assert!(compact.contains(&at), "{name}: compact lost {w} of {l:?}");
+                    }
+                }
+                continue;
+            }
             assert!(compact.contains(l), "{name}: compact lost {l:?}");
         }
         let case: Case = std::fs::read_to_string(corpus().join(format!("{name}.case.toml")))

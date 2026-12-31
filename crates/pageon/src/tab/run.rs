@@ -638,6 +638,25 @@ impl<'s, E: Env> Tab<'s, E> {
                         }
                         Action::Hover(_) => engine.hover(live.realm, node, point),
                         Action::Type(_, text) => {
+                            if !engine.takes_text(live.realm, node)
+                                && let Some(range) = engine.stated_range(live.realm, node)
+                            {
+                                let Ok(asked) = text.trim().parse::<f64>() else {
+                                    return Err(ActionError::Malformed {
+                                        target: r.clone(),
+                                        kind: "number".into(),
+                                        example: "a number, for example 7.5".into(),
+                                    });
+                                };
+                                let (at, env) = ((live.realm, node), self.session.env());
+                                out.became = super::range::set(&mut engine, env, at, range, asked)
+                                    .map_err(|()| ActionError::NotActionable {
+                                        target: r.clone(),
+                                        reason: Reason::NoKeys,
+                                    })?;
+                                drop(engine);
+                                return self.after(frame, &live, errors, out);
+                            }
                             if !engine.takes_text(live.realm, node) {
                                 return Err(ActionError::NotActionable {
                                     target: r.clone(),
@@ -668,7 +687,12 @@ impl<'s, E: Env> Tab<'s, E> {
                                     self.session.keep_secret(v.clone(), text.clone());
                                     engine.fill_secret(live.realm, node, &v);
                                 }
-                                None => engine.type_text(live.realm, node, text),
+                                None => {
+                                    engine.type_text(live.realm, node, text);
+                                    out.became = engine
+                                        .took_another(live.realm, node, text)
+                                        .map(|v| format!("it is at {v}, the nearest it takes"));
+                                }
                             }
                         }
                         Action::Select(_, values) if !engine.is_select(live.realm, node) => {

@@ -291,6 +291,8 @@ impl Action {
                 "searchbox",
                 "combobox",
                 "spinbutton",
+                "slider",
+                "separator",
                 "date",
                 "datetime",
                 "time",

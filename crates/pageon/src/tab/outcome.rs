@@ -136,6 +136,9 @@ pub struct Outcome {
     /// `type "…"` found nothing editable focused: the keys went to the page.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub unfocused: bool,
+    /// The number typed into a slider is not the one it has now: which one, and why.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub became: Option<String>,
     /// The click did not reach the element: it moved or went away while the button was down.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub missed: bool,
@@ -304,6 +307,7 @@ impl Outcome {
             && self.tool_result.is_none()
             && self.scrolled.is_empty()
             && !self.missed
+            && self.became.is_none()
             && self.invalid.is_empty()
             && self.file_chooser.is_none()
             && self.value.is_none()
@@ -369,6 +373,7 @@ impl fmt::Display for Outcome {
             parts.push("nothing editable had the focus: the keys went to the page".into());
         }
         parts.extend(self.scrolled.iter().cloned());
+        parts.extend(self.became.clone());
         if let Some(u) = &self.navigated {
             parts.push(if self.same_document {
                 format!("navigated to {} (same page)", q(u.as_str()))

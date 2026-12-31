@@ -88,7 +88,7 @@ fn controls_say_their_state() {
         r#"button e1 "Bold" pressed"#,
         r#"button e2 "Italic" unpressed"#,
         r#"textbox e3 "Code" ="A-17" readonly"#,
-        r#"slider e4 "Volume" ="5""#,
+        r#"slider e4 "Volume" ="5" range:0..10"#,
         r#"progressbar "Upload" ="25%""#,
         r#"progressbar "Busy""#,
         r#"meter "Stars" ="3/5""#,

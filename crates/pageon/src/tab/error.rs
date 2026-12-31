@@ -27,6 +27,8 @@ pub enum Reason {
     Inert,
     /// Not a text field, textarea or editable element (for `type`).
     NotEditable,
+    /// A slider or divider of the page that no key moves.
+    NoKeys,
     /// Not a file input, and activating it opened no file chooser (for `upload`).
     NotFileInput,
     /// A file input without `multiple`, given several files.
@@ -59,6 +61,7 @@ impl fmt::Display for Reason {
                 f.write_str("inert (the page has turned it off, as beside an open dialog)")
             }
             Self::NotEditable => f.write_str("not editable"),
+            Self::NoKeys => f.write_str("its value stays when keys are pressed"),
             Self::NotFileInput => {
                 f.write_str("not a file input (and clicking it opened no file chooser)")
             }
@@ -260,6 +263,9 @@ impl ActionError {
                 Reason::Inert => "act in the open dialog or menu, or close it first".into(),
                 Reason::NotEditable => {
                     "type into a text field, a textarea or an editable element".into()
+                }
+                Reason::NoKeys => {
+                    "drag it, or use the buttons or the field beside it".into()
                 }
                 Reason::NotFileInput => {
                     "upload to the file input, or to the button or label that opens it".into()

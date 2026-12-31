@@ -2,6 +2,19 @@
 
 use super::*;
 
+/// What a widget the page made says about its value.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct StatedRange {
+    /// The value.
+    pub now: f64,
+    /// The least, if stated.
+    pub min: Option<f64>,
+    /// The most, if stated.
+    pub max: Option<f64>,
+    /// It moves to the left and right, not up and down.
+    pub sideways: bool,
+}
+
 impl Engine {
     /// Runs one input task (`f` gets the realm's call context) under the time limit, with a
     /// microtask checkpoint; `None` if the realm is gone or the engine is exhausted.
@@ -84,6 +97,57 @@ impl Engine {
             Ok(cx.dom().focused() == Some(node) && crate::dom::input::takes_text(cx, node))
         })
         .unwrap_or(false)
+    }
+
+    /// The value and limits of a widget the page made: a slider, a number or a divider that says
+    /// its value and takes keys. `None` for anything else, an input too.
+    pub fn stated_range(&self, realm: usize, node: NodeId) -> Option<StatedRange> {
+        let r = self.realm(realm)?;
+        let dom = r.dom.borrow();
+        let n = dom.get(node)?;
+        let role = n.attr("role")?.split_ascii_whitespace().next()?;
+        if n.is_html("input") || !matches!(role, "slider" | "spinbutton" | "separator") {
+            return None;
+        }
+        let read = |name| {
+            let v = dom.aria(node, name)?.trim().parse::<f64>().ok()?;
+            v.is_finite().then_some(v)
+        };
+        let upright = dom.aria(node, "aria-orientation");
+        Some(StatedRange {
+            now: read("aria-valuenow")?,
+            min: read("aria-valuemin"),
+            max: read("aria-valuemax"),
+            // A divider between two panes side by side stands upright and moves sideways.
+            sideways: match role {
+                "slider" => upright != Some("vertical"),
+                "separator" => upright == Some("vertical"),
+                _ => false,
+            },
+        })
+    }
+
+    /// Gives `node` the focus; `false`: it does not take it.
+    pub fn focus(&mut self, realm: usize, node: NodeId) -> bool {
+        self.activate(realm);
+        self.input(realm, "focus", |cx| {
+            crate::dom::event_target::move_focus(cx, Some(node))?;
+            Ok(cx.dom().focused() == Some(node))
+        })
+        .unwrap_or(false)
+    }
+
+    /// The number in a slider or number field after `text` was typed into it, when it is
+    /// another one: the field has limits and steps of its own.
+    pub fn took_another(&self, realm: usize, node: NodeId, text: &str) -> Option<String> {
+        let asked = text.trim().parse::<f64>().ok()?;
+        let r = self.realm(realm)?;
+        let dom = r.dom.borrow();
+        let range = dom.get(node)?.is_html("input")
+            && dom.get(node)?.attr("type")?.eq_ignore_ascii_case("range");
+        let now = pageon_dom::forms::value(&dom, node);
+        let now = pageon_dom::forms::sanitize(&dom, node, &now);
+        (range && now.parse::<f64>().ok()? != asked).then_some(now)
     }
 
     /// What to write into a field whose type takes only values of one format, when `text` is

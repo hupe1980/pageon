@@ -338,9 +338,14 @@ pub fn quoted(line: &str) -> Vec<String> {
 
 /// `(ref, name)` of every element with this role, in order.
 pub fn refs(obs: &str, role: &str) -> Vec<(String, String)> {
-    obs.lines()
-        .filter_map(|l| {
-            let rest = l.trim_start().strip_prefix(role)?.strip_prefix(' ')?;
+    let word = format!("{role} ");
+    let lines = obs.lines();
+    // Of the row of a table, each control.
+    let starts = lines.flat_map(|l| l.match_indices(&word).map(move |(i, _)| (l, i)));
+    starts
+        .filter_map(|(l, i)| {
+            let own = l[..i].chars().next_back().is_none_or(char::is_whitespace);
+            let rest = own.then(|| &l[i + word.len()..])?;
             let r = rest.split_whitespace().next()?;
             r.strip_prefix('e')?.parse::<u32>().ok()?;
             Some((

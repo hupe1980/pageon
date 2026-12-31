@@ -24,9 +24,14 @@ All notable changes to this project are documented here. The format follows
 - Rust: `takeover::Live::start` takes `LiveOptions`, `Live::wait` an answer from elsewhere, and `takeover::Ended` has `Refused` and is no longer `Copy`.
 - The Playwright test export of workflows is gone: `pageon workflow export`, the `playwright` argument of `browser_workflow_save`, `playwright_test()`, `playwrightTest()` and `workflow::playwright`. Playwright over CDP and `replay --trace` stay.
 - `Capture` has no `baselines` (Rust and Python).
+- A table row is one line of the view: `row link e1 "#101" | "Ada" | "open" | button e2 "Edit"`, under `columns "Order" | "Customer" | "State"`.
+- In a diff, an added line that follows the line above it has no `after:` (was `after:·`), and refs that went share a line.
 
 ### Added
 
+- `type REF NUMBER` sets sliders, numbers and dividers that a page made itself, by keys. The outcome says when a slider ended at another value.
+- Controls name their limits: `range:0..500 step:10`. A divider that takes the focus has a ref.
+- A feed that grows and a list that turns its page are told by their new entries, not by the whole view.
 - Cells of a sheet (`role="grid"`), also empty ones, are lines with a ref, and so are elements that the Tab key reaches (but not paragraphs and headings) or that can be dragged.
 - A `clickable` line is named by the pictures in it too (`clickable e4 "Red shoe 29 €"`), and no longer by text that nobody sees.
 - `--downloads DIR` (Python and TypeScript `downloads`) saves what pages download, and the outcome names each file. `pageon save download:1 [PATH]` and `tab.save("download:1", path)` write a single one. No file is ever replaced.

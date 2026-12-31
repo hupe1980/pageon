@@ -46,7 +46,9 @@ pub use dom::scroll::{Amount, Scroller, Wheeled, fragment_target};
 pub use dom::session::{Arrival, HistoryAt, HistoryOp, Place, State};
 pub use dom::validation::Blocked;
 pub use dom::webmcp::{Api as ToolApi, READY_TIMEOUT_MS, ToolInfo};
-pub use engine::{CanvasPicture, Engine, Limits, Listening, RealmConfig, ScrollOffsets, Settled};
+pub use engine::{
+    CanvasPicture, Engine, Limits, Listening, RealmConfig, ScrollOffsets, Settled, StatedRange,
+};
 pub use eval::{Arg, Handle, PromiseState, Thrown};
 pub use indexeddb::free as free_databases;
 pub use modules::{ScriptKind, script_kind};

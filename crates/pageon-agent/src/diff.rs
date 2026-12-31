@@ -3,7 +3,7 @@
 
 use std::collections::{HashMap, HashSet};
 
-use crate::ax::Line;
+use crate::ax::{Line, row_text};
 use crate::quote::{clip, quote};
 
 /// One diff operation.
@@ -202,10 +202,39 @@ pub fn render(
         Op::Add { line, .. } | Op::Change { line } => unfocused(&line.text).is_some(),
         Op::Remove { .. } => false,
     });
+    let removed: HashSet<&str> = ops
+        .iter()
+        .filter_map(|op| match op {
+            Op::Remove { key } => Some(key.as_str()),
+            _ => None,
+        })
+        .collect();
+    let new_rows = rows(page);
+    // Rows that went as a whole.
+    let mut gone_rows = rows(old);
+    gone_rows.retain(|_, row| {
+        let gone = |l: &Line| {
+            let key = l.key.as_str();
+            removed.contains(key) && !there.contains(key) && !behind.contains(key)
+        };
+        row.iter().all(gone)
+    });
+    let old_rows: HashMap<&str, (usize, usize)> = old
+        .iter()
+        .filter_map(|l| Some((l.key.as_str(), l.cell?.row)))
+        .collect();
+    // The line written last names refs that went.
+    let mut naming = false;
+    // Lines of a row that was written as a whole.
+    let mut written = 0;
     let (mut refs, mut left_out) = (Vec::new(), 0);
     // Refs by what covers them now; `None`: nothing does any more.
     let mut covers: Vec<(Option<&str>, Vec<&str>)> = Vec::new();
-    for op in ops {
+    for (i, op) in ops.iter().enumerate() {
+        if written > 0 {
+            written -= 1;
+            continue;
+        }
         if let Op::Remove { key } = op
             && behind.contains(key.strip_prefix("in:").unwrap_or(key))
         {
@@ -247,25 +276,54 @@ pub fn render(
             }
             continue;
         }
+        if let Op::Remove { key } = op {
+            let row = old_rows.get(key.as_str());
+            let row = row.and_then(|id| gone_rows.get(id));
+            let is_ref = key.starts_with('e');
+            let text = match row {
+                _ if is_ref => key.clone(),
+                // Its refs, or one line, say that it went.
+                Some(row) if row.iter().any(|l| l.key.starts_with('e')) => continue,
+                Some(row) if row[0].key != *key => continue,
+                Some(row) => row_text(row),
+                None => texts.get(key.as_str()).copied().unwrap_or(key).to_string(),
+            };
+            out.push_str(if is_ref && naming { " " } else { "\n- " });
+            out.push_str(&text);
+            naming = is_ref;
+            last = None;
+            continue;
+        }
+        naming = false;
         out.push('\n');
+        let mut end = op;
         match op {
             Op::Add { line, after } => {
-                let place = match after {
-                    None => "^".to_string(),
-                    Some(k) if k.starts_with('e') => k.clone(),
-                    Some(k) if last == Some(k) => "·".to_string(),
-                    Some(k) => places.after(k),
-                };
-                out.push_str(&format!("+ {} after:{place}", line.text));
-            }
-            Op::Remove { key } => {
-                let text = texts.get(key.as_str()).copied().unwrap_or(key);
-                if key.starts_with('e') {
-                    out.push_str(&format!("- {key}"));
-                } else {
-                    out.push_str(&format!("- {text}"));
+                let row = line.cell.and_then(|c| new_rows.get(&c.row));
+                let row = row.filter(|row| {
+                    ops[i..].len() >= row.len()
+                        && ops[i..]
+                            .iter()
+                            .zip(row.iter())
+                            .all(|(op, l)| matches!(op, Op::Add { line, .. } if line.key == l.key))
+                });
+                match row {
+                    Some(row) => {
+                        written = row.len() - 1;
+                        end = &ops[i + written];
+                        out.push_str(&format!("+ {}", row_text(row)));
+                    }
+                    None => out.push_str(&format!("+ {}", line.text)),
+                }
+                match after {
+                    None => out.push_str(" after:^"),
+                    // It follows the line above.
+                    Some(k) if last == Some(k) => {}
+                    Some(k) if k.starts_with('e') => out.push_str(&format!(" after:{k}")),
+                    Some(k) => out.push_str(&format!(" after:{}", places.after(k))),
                 }
             }
+            Op::Remove { .. } => {}
             Op::Change { line } => {
                 out.push_str(&format!("~ {}", line.text));
                 if !line.key.starts_with('e')
@@ -276,7 +334,7 @@ pub fn render(
                 }
             }
         }
-        last = match op {
+        last = match end {
             Op::Add { line, .. } => Some(line.key.as_str()),
             _ => None,
         };
@@ -304,6 +362,38 @@ pub fn render(
         }
     }
     out
+}
+
+/// The rows of a page that are one line each.
+fn rows(page: &[Line]) -> HashMap<(usize, usize), &[Line]> {
+    let mut out = HashMap::new();
+    let id = |l: &Line| l.cell.map(|c| c.row);
+    for row in page.chunk_by(|a, b| a.cell.is_some() && id(a) == id(b)) {
+        if let Some(id) = id(&row[0]) {
+            out.insert(id, row);
+        }
+    }
+    out
+}
+
+/// In how many places of the page `ops` add or change lines: lines that follow each other are
+/// one place.
+pub(crate) fn places(new: &[Line], ops: &[Op]) -> usize {
+    let touched: HashSet<&str> = ops
+        .iter()
+        .filter_map(|op| match op {
+            Op::Add { line, .. } | Op::Change { line } => Some(line.key.as_str()),
+            Op::Remove { .. } => None,
+        })
+        .collect();
+    let on: Vec<bool> = new
+        .iter()
+        .map(|l| touched.contains(l.key.as_str()))
+        .collect();
+    on.iter()
+        .enumerate()
+        .filter(|&(i, &on_here)| on_here && (i == 0 || !on[i - 1]))
+        .count()
 }
 
 /// The text of a line without its focus; `None` when it has none. A name is quoted, so page
@@ -399,7 +489,7 @@ mod tests {
             "@diff v1→v2\n\
              ~ text \"Sent\" was:\"Open\" after:\"Order 2\"\n\
              + text \"Open\" after:\"Order 3\"\n\
-             + text \"a \\\"quote\\\" after:e1\" after:·"
+             + text \"a \\\"quote\\\" after:e1\""
         );
         // Of a long text, what is around the difference.
         let long = |w: &str| format!("{}{w}{}", "x".repeat(200), "y".repeat(200));

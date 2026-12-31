@@ -13,6 +13,7 @@ use crate::cv::{self, Cx};
 use crate::dom::scroll::{Amount, Scroller, Wheeled};
 
 mod actions;
+pub use actions::StatedRange;
 mod context;
 mod event_loop;
 mod report;

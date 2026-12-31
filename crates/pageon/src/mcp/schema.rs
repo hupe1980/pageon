@@ -148,7 +148,7 @@ pub(super) fn tool_list() -> Vec<Value> {
         tool(
             "browser_type",
             "Type",
-            "Replace editable text. Use secret://NAME for passwords. submit=true presses Enter.",
+            "Replace editable text or set a slider. Use secret://NAME for passwords. submit=true presses Enter.",
             json!({"ref": r, "text": {"type": "string"}, "submit": {"type": "boolean"}}),
             &["ref", "text"],
             act.clone(),

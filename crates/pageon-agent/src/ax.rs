@@ -34,6 +34,7 @@ const LEAF: &[&str] = &[
     "switch",
     "slider",
     "spinbutton",
+    "splitter",
     "combobox",
     "menuitem",
     "menuitemcheckbox",
@@ -185,6 +186,101 @@ pub struct Line {
     behind: bool,
     /// One of many empty cells: one line stands for them ([`fold_spare`]).
     spare: bool,
+    /// Where in a table it is, when its row is one line.
+    pub(crate) cell: Option<Cell>,
+}
+
+/// The place of a line in a table.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Cell {
+    /// The row's accessibility node (frame, index).
+    pub(crate) row: (usize, usize),
+    column: u16,
+    /// The row holds the headers of the columns.
+    head: bool,
+}
+
+impl Cell {
+    /// How a row starts, up to this cell.
+    fn start(self) -> String {
+        let word = if self.head { "columns" } else { "row" };
+        format!("{word} {}", "| ".repeat(self.column.into()))
+    }
+
+    /// What stands between this cell and one after it in its row.
+    fn until(self, next: Self) -> String {
+        format!(
+            " {}",
+            "| ".repeat(next.column.saturating_sub(self.column).into())
+        )
+    }
+}
+
+/// Most lines that are written as one row.
+const MAX_ROW: usize = 40;
+
+/// Lets go of the rows that are more than texts and controls side by side: a table that
+/// arranges a page is listed line by line.
+fn keep_rows(lines: &mut [Line]) {
+    let mut seen = HashSet::new();
+    let mut from = 0;
+    while from < lines.len() {
+        let Some(first) = lines[from].cell else {
+            from += 1;
+            continue;
+        };
+        let same = |l: &Line| l.cell.is_some_and(|c| c.row == first.row);
+        let n = lines[from..].iter().take_while(|l| same(l)).count();
+        let row = &mut lines[from..from + n];
+        let flat = row.iter().all(|l| {
+            l.depth == row[0].depth
+                && matches!(
+                    l.kind,
+                    LineKind::Text | LineKind::DrawnText | LineKind::HiddenText | LineKind::Element
+                )
+        });
+        let apart = row
+            .iter()
+            .any(|l| l.cell.map(|c| c.column) != Some(first.column));
+        if !flat || !apart || n > MAX_ROW || !seen.insert(first.row) {
+            row.iter_mut().for_each(|l| l.cell = None);
+        }
+        from += n;
+    }
+}
+
+/// The lines that are kept or left out together, as ranges: the cells of a row, else one line.
+fn units(lines: &[Line]) -> Vec<std::ops::Range<usize>> {
+    let mut out: Vec<std::ops::Range<usize>> = Vec::with_capacity(lines.len());
+    for (i, l) in lines.iter().enumerate() {
+        match out.last_mut() {
+            Some(last) if l.cell.is_some_and(|c| in_row(&lines[last.start], c)) => {
+                last.end = i + 1;
+            }
+            _ => out.push(i..i + 1),
+        }
+    }
+    out
+}
+
+fn in_row(line: &Line, cell: Cell) -> bool {
+    line.cell.is_some_and(|c| c.row == cell.row)
+}
+
+/// The text of a row, or of a single line.
+pub(crate) fn row_text(cells: &[Line]) -> String {
+    let mut out = String::new();
+    let mut last: Option<Cell> = None;
+    for l in cells {
+        if let Some(cell) = l.cell {
+            out.push_str(&last.map_or_else(|| cell.start(), |last| last.until(cell)));
+            last = Some(cell);
+            out.push_str(l.text.strip_prefix("text ").unwrap_or(&l.text));
+        } else {
+            out.push_str(&l.text);
+        }
+    }
+    out
 }
 
 // Where a line came from and whether it is in view do not make it another line: the diff
@@ -219,6 +315,7 @@ impl Line {
             chrome: false,
             behind: false,
             spare: false,
+            cell: None,
         }
     }
 
@@ -297,6 +394,7 @@ fn build_folded(
     w.run();
     let mut lines = std::mem::take(&mut w.modal);
     lines.extend(w.lines);
+    keep_rows(&mut lines);
     let mut hidden = HashSet::new();
     if lines.iter().any(|l| l.behind) {
         let (back, front): (Vec<_>, Vec<_>) = lines.into_iter().partition(|l| l.behind);
@@ -338,6 +436,7 @@ pub(crate) fn section(
     let mut active = None;
     let mut found = false;
     let mut result = Vec::new();
+    keep_rows(&mut w.lines);
     for line in w.lines.into_iter().filter(|l| !l.behind) {
         let Some((0, idx)) = line.at else { continue };
         let frame = &page.frames[0];
@@ -537,6 +636,7 @@ fn name_regions(lines: Vec<Line>, regions: &Regions) -> Vec<Line> {
                     role: "region".into(),
                     text: text.unwrap_or_else(|| "## page".into()),
                     block: None,
+                    cell: None,
                     ..line.clone()
                 });
             }
@@ -546,6 +646,11 @@ fn name_regions(lines: Vec<Line>, regions: &Regions) -> Vec<Line> {
         out.push(line);
     }
     out
+}
+
+/// Lets go of all rows: their texts are not shown, so a row says no more than its controls.
+pub(crate) fn no_rows(lines: &mut [Line]) {
+    lines.iter_mut().for_each(|l| l.cell = None);
 }
 
 /// Fits lines into the budget (the header counts against it), names the region where it
@@ -576,6 +681,7 @@ fn fold_spare(lines: &[Line]) -> Vec<Line> {
         fold.key = format!("spare:{}", line.key);
         fold.kind = LineKind::Text;
         fold.spare = false;
+        fold.cell = None;
         // The last one, as a person would write it.
         let name = line.text.split_once(" \"").map(|(_, name)| name);
         fold.text = match name {
@@ -603,6 +709,7 @@ pub(crate) fn fit_among(
         && whole.iter().all(|line| {
             bytes = bytes
                 .saturating_add(1 + 2 * line.depth as usize)
+                .saturating_add(line.cell.map_or(0, |c| 8 + 2 * c.column as usize))
                 .saturating_add(line.text.len());
             bytes <= budget.max_tokens
         })
@@ -612,29 +719,43 @@ pub(crate) fn fit_among(
     let header_cost = budget.count(header) + 1;
     let reserve = 40; // omission line
     let available = budget.max_tokens.saturating_sub(header_cost + reserve);
+    let units = units(lines);
+    let first = |u: &std::ops::Range<usize>| {
+        let priorities = lines[u.clone()].iter().map(|l| l.priority);
+        priorities.min().unwrap_or(u8::MAX)
+    };
     let mut counts: BTreeMap<u8, usize> = BTreeMap::new();
-    for l in lines {
-        *counts.entry(l.priority).or_default() += 1;
+    for u in &units {
+        *counts.entry(first(u)).or_default() += u.len();
     }
     // A line that names its region again pays for it.
     let mut named = whole.iter();
     let mut seen: BTreeMap<u8, usize> = BTreeMap::new();
-    let mut candidates: Vec<Candidate> = lines
+    let mut candidates: Vec<Candidate> = units
         .iter()
-        .map(|l| {
-            let again: usize = named
-                .by_ref()
-                .take_while(|n| n.key != l.key)
-                .map(|n| budget.count(&n.render()) + 1)
+        .map(|u| {
+            let row = &lines[u.clone()];
+            let again: usize = row
+                .iter()
+                .map(|l| {
+                    let before = named.by_ref().take_while(|n| n.key != l.key);
+                    before.map(|n| budget.count(&n.render()) + 1).sum::<usize>()
+                })
                 .sum();
-            let pos = seen.entry(l.priority).or_default();
-            let n = counts[&l.priority];
-            let edge = (*pos).min(n - 1 - *pos);
-            *pos += 1;
+            let priority = first(u);
+            let pos = seen.entry(priority).or_default();
+            let n = counts[&priority];
+            // Counted in lines: a row of many controls is not nearer to the end than they are.
+            let edge = (*pos).min(n - u.len() - *pos);
+            *pos += u.len();
+            let text = match row {
+                [line] => line.render(),
+                row => row_text(row),
+            };
             Candidate {
-                priority: l.priority,
+                priority,
                 edge_distance: edge,
-                tokens: budget.count(&l.render()) + 1 + again,
+                tokens: budget.count(&text) + 1 + again,
             }
         })
         .collect();
@@ -648,13 +769,18 @@ pub(crate) fn fit_among(
         return whole;
     }
     if estimate > available {
-        for (line, cost) in lines.iter().zip(&mut candidates) {
+        for (u, cost) in units.iter().zip(&mut candidates) {
+            let line = &lines[u.start];
             if line.chrome && line.kind == LineKind::Landmark {
                 cost.tokens += 12;
             }
         }
     }
-    let mut keep = fit(&candidates, available);
+    let mut keep: Vec<bool> = fit(&candidates, available)
+        .into_iter()
+        .zip(&units)
+        .flat_map(|(kept, u)| std::iter::repeat_n(kept, u.len()))
+        .collect();
     fix_frames(lines, &mut keep);
     loop {
         let out = name_regions(assemble(lines, &keep), regions);
@@ -663,13 +789,16 @@ pub(crate) fn fit_among(
             return out;
         }
         // Drop the least important kept line and retry.
-        let Some(victim) = (0..lines.len())
-            .filter(|&i| keep[i] && lines[i].kind != LineKind::FrameClose)
+        let Some(victim) = (0..units.len())
+            .filter(|&i| {
+                let at = units[i].start;
+                keep[at] && lines[at].kind != LineKind::FrameClose
+            })
             .max_by_key(|&i| (candidates[i].priority, candidates[i].edge_distance, i))
         else {
             return out;
         };
-        keep[victim] = false;
+        keep[units[victim].clone()].fill(false);
         fix_frames(lines, &mut keep);
     }
 }
@@ -677,9 +806,15 @@ pub(crate) fn fit_among(
 /// Renders the header and lines.
 pub fn render_lines(header: &str, lines: &[Line]) -> String {
     let mut out = String::from(header);
-    for l in lines {
+    for u in units(lines) {
         out.push('\n');
-        out.push_str(&l.render());
+        match &lines[u] {
+            [line] if line.cell.is_none() => out.push_str(&line.render()),
+            row => {
+                out.push_str(&"  ".repeat(row[0].depth.into()));
+                out.push_str(&row_text(row));
+            }
+        }
     }
     out
 }
@@ -795,6 +930,10 @@ struct Walker<'a, 'b> {
     grid: Option<Grid>,
     /// The next line is one of many empty cells.
     spare: bool,
+    /// The places of the cells of the table being walked, by accessibility node.
+    table_cells: HashMap<usize, Cell>,
+    /// The cell being walked.
+    cell: Option<Cell>,
 }
 
 /// A grid whose cells a person can use, unlike those of a table.
@@ -864,6 +1003,59 @@ impl Grid {
 
 /// Roles of what a row holds.
 const CELLS: [&str; 4] = ["gridcell", "cell", "columnheader", "rowheader"];
+
+/// Most columns a cell spans, as in HTML.
+const MAX_SPAN: usize = 1000;
+
+/// The place of each cell of the table at `ax`. A cell that spans rows takes its place in each.
+fn places_in(frame: &crate::page::FramePage, f: usize, ax: usize) -> HashMap<usize, Cell> {
+    let span = |cell: usize, name: &str| {
+        let dom = frame.ax[cell].backend_dom_node_id;
+        let dom = dom.and_then(|b| frame.by_backend.get(&b));
+        let n = dom.and_then(|&d| frame.dom[d].attr(name)?.trim().parse().ok());
+        n.unwrap_or(1).clamp(1, MAX_SPAN)
+    };
+    let mut rows = Vec::new();
+    below(frame, ax, &["row"], &mut rows, usize::MAX);
+    let mut out = HashMap::new();
+    // For how many more rows a column is taken from above.
+    let mut taken: Vec<usize> = Vec::new();
+    for row in rows {
+        let mut cells = Vec::new();
+        below(frame, row, &CELLS, &mut cells, usize::MAX);
+        let head = cells
+            .iter()
+            .all(|&c| role_of(&frame.ax[c]) == "columnheader");
+        let mut next: Vec<usize> = taken.iter().map(|n| n.saturating_sub(1)).collect();
+        let mut column = 0;
+        for cell in cells {
+            while taken.get(column).is_some_and(|&n| n > 0) {
+                column += 1;
+            }
+            let (wide, high) = (span(cell, "colspan"), span(cell, "rowspan"));
+            // A place far to the right would be a line of bars.
+            let Ok(at) = u16::try_from(column.min(MAX_ROW)) else {
+                break;
+            };
+            let row = (f, row);
+            out.insert(
+                cell,
+                Cell {
+                    row,
+                    column: at,
+                    head,
+                },
+            );
+            if high > 1 {
+                next.resize(next.len().max(column + wide), 0);
+                next[column..column + wide].fill(high - 1);
+            }
+            column += wide;
+        }
+        taken = next;
+    }
+    out
+}
 
 /// The nearest nodes with one of `roles` below `ax`, in order, at most `most`.
 fn below(
@@ -961,6 +1153,8 @@ impl<'a, 'b> Walker<'a, 'b> {
             cut: false,
             grid: None,
             spare: false,
+            table_cells: HashMap::new(),
+            cell: None,
         }
     }
 
@@ -1088,6 +1282,7 @@ impl<'a, 'b> Walker<'a, 'b> {
             chrome: self.chrome,
             behind: ctx.behind,
             spare: self.spare,
+            cell: self.cell,
         }
     }
 
@@ -1139,13 +1334,28 @@ impl<'a, 'b> Walker<'a, 'b> {
         }
         let outer = self.current.replace((f, ax));
         let frame = &self.page.frames[f];
-        let grid = matches!(role_of(&frame.ax[ax]).as_str(), "grid" | "treegrid")
+        let role = role_of(&frame.ax[ax]);
+        let grid = matches!(role.as_str(), "grid" | "treegrid")
             .then(|| self.grid.replace(Grid::of(frame, ax)));
+        let cell_around = self.cell;
+        let mut cells_around = None;
+        if matches!(role.as_str(), "table" | "grid" | "treegrid") {
+            self.cell = None;
+            let cells = places_in(frame, f, ax);
+            cells_around = Some(std::mem::replace(&mut self.table_cells, cells));
+        } else if CELLS.contains(&role.as_str()) {
+            let own = self.table_cells.get(&ax).copied();
+            self.cell = own.filter(|c| c.row.0 == f);
+        }
         self.generated(f, ax, ctx, GENERATED[0]);
         self.walk_node(f, ax, ctx, guard);
         self.generated(f, ax, ctx, GENERATED[1]);
         if let Some(around) = grid {
             self.grid = around;
+        }
+        self.cell = cell_around;
+        if let Some(cells) = cells_around {
+            self.table_cells = cells;
         }
         self.current = outer;
     }
@@ -1269,6 +1479,9 @@ impl<'a, 'b> Walker<'a, 'b> {
                     Visibility::Visible => (LineKind::Text, "text"),
                     _ => (LineKind::HiddenText, "hidden-text"),
                 };
+                if kind == LineKind::HiddenText && !tells(&name) {
+                    return;
+                }
                 let l = self.line(
                     format!("t:{}", key_str(k)),
                     ctx,
@@ -1485,6 +1698,9 @@ impl<'a, 'b> Walker<'a, 'b> {
                     Visibility::Hidden => (LineKind::HiddenText, "hidden-text"),
                     Visibility::NotRendered => return,
                 };
+                if kind == LineKind::HiddenText && !tells(&name) {
+                    return;
+                }
                 let mut l = self.line(
                     format!("t:{}", key_str(k)),
                     ctx,
@@ -1730,6 +1946,9 @@ impl<'a, 'b> Walker<'a, 'b> {
             text.push_str(" =");
             text.push_str(&quote(&v));
         }
+        if let Some(d) = dom {
+            text.push_str(&limits(&frame.dom[d], role));
+        }
         if role == "combobox" {
             let opts = options(frame, node);
             if !opts.is_empty() {
@@ -1969,8 +2188,38 @@ fn role_label(role: &str) -> &str {
         "Date" => "date",
         "DateTime" => "datetime",
         "InputTime" => "time",
+        "splitter" => "separator",
         r => r,
     }
+}
+
+/// ` range:0..500 step:10`: what a control takes, where the page states it as numbers or dates.
+fn limits(n: &crate::page::DomNode, role: &str) -> String {
+    let number = matches!(role, "slider" | "spinbutton" | "splitter");
+    if !number && !matches!(role, "Date" | "DateTime" | "InputTime") {
+        return String::new();
+    }
+    let said = |names: &[&str]| {
+        let v = names.iter().find_map(|a| n.attr(a))?.trim();
+        let own = if number {
+            v.parse::<f64>().is_ok_and(f64::is_finite)
+        } else {
+            v.bytes()
+                .all(|b| b.is_ascii_digit() || b"-:TW.".contains(&b))
+        };
+        (own && !v.is_empty() && v.len() <= 20).then_some(v)
+    };
+    let native = |v| (n.name == "input" && role == "slider").then_some(v);
+    let min = said(&["aria-valuemin", "min"]).or(native("0"));
+    let max = said(&["aria-valuemax", "max"]).or(native("100"));
+    let mut out = String::new();
+    if min.is_some() || max.is_some() {
+        out = format!(" range:{}..{}", min.unwrap_or(""), max.unwrap_or(""));
+    }
+    if number && let Some(step) = said(&["step"]).filter(|s| *s != "1") {
+        out.push_str(&format!(" step:{step}"));
+    }
+    out
 }
 
 fn name_prefix(n: &crate::page::DomNode, name: &str) -> &'static str {
@@ -2512,6 +2761,11 @@ fn unseen(frame: &crate::page::FramePage, dom: Option<usize>, children: &[usize]
     text || dom.is_some_and(|d| visibility(frame, d) == Visibility::Hidden)
 }
 
+/// Whether hidden text could tell or ask something: a mark for the clipboard has no words.
+fn tells(text: &str) -> bool {
+    text.chars().any(char::is_alphanumeric)
+}
+
 /// Roles that hold what belongs together: one entry of a table or a list.
 const ENTRY: [&str; 4] = ["row", "listitem", "article", "treeitem"];
 /// Most characters of an entry's text that `find` reads.
@@ -2667,6 +2921,7 @@ impl Line {
             chrome: false,
             behind: false,
             spare: false,
+            cell: None,
         }
     }
 }

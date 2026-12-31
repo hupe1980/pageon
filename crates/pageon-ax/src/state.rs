@@ -380,7 +380,7 @@ pub(crate) fn value(dom: &Dom, id: NodeId, role: &str) -> Option<String> {
             .aria(id, "aria-valuetext")
             .map(str::to_string)
             .or_else(|| amount(dom, id, role)),
-        "slider" | "spinbutton" | "scrollbar" => dom
+        "slider" | "spinbutton" | "scrollbar" | "separator" => dom
             .aria(id, "aria-valuetext")
             .or_else(|| dom.aria(id, "aria-valuenow"))
             .or_else(|| n.attr("value"))

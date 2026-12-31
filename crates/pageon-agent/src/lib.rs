@@ -88,8 +88,15 @@ impl Detail {
     }
 }
 
-/// Share of the full observation above which a diff is replaced by the full observation.
+/// Share of the full observation above which a diff with changes in many places is replaced by
+/// the full observation.
 pub const DIFF_FALLBACK: f64 = 0.4;
+
+/// A change in at most this many places of the page reads well however long it is: a feed that
+/// grew, a page of a table. It is sent unless the full observation is shorter.
+const FEW_PLACES: usize = 4;
+/// Up to this many tokens the full observation costs little and shows everything at once.
+const SMALL: usize = 300;
 
 /// How many of the versions shown last a diff can be against.
 const VERSIONS: usize = 4;
@@ -335,6 +342,9 @@ impl Episode {
         let detail = self.detail;
         let (mut lines, behind) = ax::folded(&page, &mut self.table, self.step);
         lines.retain(|l| detail.shows(l));
+        if detail == Detail::Compact {
+            ax::no_rows(&mut lines);
+        }
         let prev_version = self.version;
         let head = |version: u64, budget: Budget, fallback: bool| {
             let mut h = ax::header(capture, &page, version, budget, fallback);
@@ -376,17 +386,22 @@ impl Episode {
                 let known = if changed { VERSIONS } else { 1 };
                 let told = self.shown.iter().rev().take(known).map(|(v, old)| {
                     let ops = diff::diff(old, &fitted);
-                    diff::render((*v, self.version), &ops, old, &lines, &behind)
+                    let text = diff::render((*v, self.version), &ops, old, &lines, &behind);
+                    (text, diff::places(&fitted, &ops))
                 });
-                told.min_by_key(String::len)
+                told.min_by_key(|(text, _)| text.len())
             })
             .flatten();
         let body = match change {
-            Some(d) => {
+            Some((d, places)) => {
                 let full_text = full(false);
-                if (self.budget.count(&d) as f64)
-                    > DIFF_FALLBACK * self.budget.count(&full_text) as f64
-                {
+                let size = self.budget.count(&full_text);
+                let share = if places <= FEW_PLACES && size > SMALL {
+                    1.0
+                } else {
+                    DIFF_FALLBACK
+                };
+                if (self.budget.count(&d) as f64) > share * size as f64 {
                     full(true)
                 } else {
                     d

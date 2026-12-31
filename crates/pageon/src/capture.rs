@@ -673,6 +673,8 @@ fn view_role(dom: &pageon_dom::Dom, node: &pageon_ax::AxNode, root: bool) -> Str
             _ => node.role.into(),
         },
         _ if node.role == "graphics-document" => "image".into(),
+        // One a person moves, unlike a line between two parts of a text.
+        _ if node.role == "separator" && n.attr("tabindex").is_some() => "splitter".into(),
         _ => node.role.into(),
     }
 }

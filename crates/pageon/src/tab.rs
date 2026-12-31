@@ -25,6 +25,7 @@ mod error;
 mod files;
 mod history;
 mod outcome;
+mod range;
 mod resolve;
 mod run;
 mod tools;

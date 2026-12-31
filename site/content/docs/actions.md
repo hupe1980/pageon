@@ -19,6 +19,7 @@ toggling labels).
 | Click an element, or a viewport point; another button, a double or triple click, modifiers | `click e5` · `click 120,40` · `click e5 right` · `click e5 double` · `click e2 ctrl` |
 | Type into a field, key by key; or at the end of the focused one | `type e3 hello world` · `type e4 secret://shop` · `type "hello"` |
 | Set a slider, a colour, a date or a time, in the format of the field | `type e6 70` · `type e8 #ff0000` · `type e9 2027-03-05` · `type e10 14:30` |
+| Set a slider or a divider that the page made itself | `type e6 350` |
 | Upload staged files into a file input, the chooser a button opens, or a drop zone | `upload e9 cv` · `upload e9 cv,photo` · `upload e9 download:1` |
 | Press a key, a chord or a sequence on the focused element | `press Enter` · `press ctrl+a` · `press shift+Tab` · `press Down Down Enter` · `press Tab x3` |
 | Hold a key (ms of virtual time, with key repeat) | `hold shift 2000` |
@@ -170,6 +171,13 @@ in the shell, `browser_wait {"ms": 3000}` over MCP or `tab.wait(3000)` in Python
 
 Timers the page set before the action (carousels, polling) never make an action unknown, and
 an action that sent a request or changed the page is `ok`.
+
+A slider, number or divider that the page made itself (`role="slider"`, `spinbutton` or `separator` with `aria-valuenow`) is set with arrow, Page and Home/End keys, at most 300. When a slider ends at another value than the one typed, the outcome names it:
+
+```text
+ok type e6 "347" · it is at 350, the nearest to 347 by keys
+ok type e6 "900" · it is at 500, its most
+```
 
 When an action changed nothing at all, the outcome says so (`no_effect: true` in JSON,
 `outcome.no_effect` in Python): no navigation, request, dialog, popup, download, DOM change,
