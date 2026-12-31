@@ -97,6 +97,13 @@ pub enum ActionError {
     StaleRef(String),
     /// Multiple possible replacements. None inherits the original ref.
     AmbiguousRef(String, String),
+    /// The tab has no download with this handle or file name.
+    NoDownload {
+        /// As written, `download:7`.
+        asked: String,
+        /// The handles there are.
+        have: Vec<String>,
+    },
     /// No element has the name given in place of a ref.
     NoSuchName {
         /// The target as it was given.
@@ -195,6 +202,7 @@ impl ActionError {
             Self::StaleRef(_) => "stale_ref",
             Self::AmbiguousRef(..) => "ambiguous_ref",
             Self::NoSuchName { .. } => "no_such_name",
+            Self::NoDownload { .. } => "no_download",
             Self::AmbiguousName { .. } => "ambiguous_name",
             Self::NotActionable { .. } => "not_actionable",
             Self::NoSuchOption { .. } => "no_such_option",
@@ -231,6 +239,11 @@ impl ActionError {
             Self::Section(pageon_agent::SectionError::Invalid) => "use a heading and query of 1–256 bytes and a limit of 1–20".into(),
             Self::Section(_) => "inspect the current headings and choose a unique visible heading, matching case".into(),
             Self::AmbiguousRef(_, hint) if !hint.is_empty() => hint.clone(),
+            Self::NoDownload { have, .. } => if have.is_empty() {
+                Fix::Observe.render(surface)
+            } else {
+                Fix::Read(have.len()).render(surface)
+            },
             Self::NoSuchName { near, .. } if near.is_empty() => Fix::Observe.render(surface),
             Self::NoSuchName { near, .. } => format!("the nearest:\n{}", near.join("\n")),
             Self::AmbiguousName { choices, .. } => {
@@ -338,6 +351,13 @@ impl fmt::Display for ActionError {
             }),
             Self::InterruptedDrag => f.write_str("drag interrupted after input may have started"),
             Self::UnknownRef(r) => write!(f, "unknown ref {r}"),
+            Self::NoDownload { asked, have } if have.is_empty() => {
+                write!(f, "there is no {asked}: this tab has no downloads")
+            }
+            Self::NoDownload { asked, have } => {
+                let have = have.join(", ");
+                write!(f, "there is no {asked}: this tab has {have}")
+            }
             Self::NoSuchName { target, .. } => {
                 write!(
                     f,

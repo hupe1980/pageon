@@ -338,7 +338,10 @@ Files are uploaded by name, never by path: the operator stages each one for the 
 to (`--file cv@https://jobs.example=./cv.pdf`; `files=` in Python), and the broker hands it out
 only for the agent's own `upload` naming it. A click that opens a file chooser says so
 (`file chooser for e9 (upload e9 NAME)`). Downloads come back as handles (`download:1`, with
-the file's name, type and size) and can be uploaded again to the site they came from. Files that
+the file's name, type and size) and can be uploaded again to the site they came from.
+`goto download:1` or `goto download:prices.csv` reads one in a tab of its own. An address that
+you open and that sends a [document](@/docs/documents.md) as a file is read at once. A web page
+that came as a file runs no scripts. Files that
 the page makes itself, as most "Export" buttons do, come back the same way, up to 20 files and
 128 MiB for each action.
 

@@ -159,6 +159,10 @@ fn the_vault_signs_in_and_shows_no_value() {
     // Another login of the vault, and a page the login is not for.
     let r = type_(&mut m, &field(&view, "Password"), "secret://vault/bank");
     assert!(r.contains("has none for https://shop.test"), "{r}");
+    // A refusal names the logins of this site once more, with what to do.
+    assert!(r.contains(told) && r.contains("type the handle"), "{r}");
+    let r = type_(&mut m, &field(&view, "Password"), "my own words");
+    assert!(r.contains(told) && r.contains("type the handle"), "{r}");
     let again = m.call("browser_open", json!({"url": "https://shop.test/two"}));
     assert!(!again.contains("@note"), "told once: {again}");
     let evil = m.call("browser_open", json!({"url": "https://evil.test/"}));
@@ -166,6 +170,7 @@ fn the_vault_signs_in_and_shows_no_value() {
     let r = type_(&mut m, &field(&evil, "Password"), "secret://vault/my-shop");
     assert!(r.contains("has none for https://evil.test"), "{r}");
     all += &(again + &evil + &r);
+    assert!(!r.contains("@note") && !r.contains("bob"), "{r}");
     for value in [
         "correct horse",
         "second-pass",

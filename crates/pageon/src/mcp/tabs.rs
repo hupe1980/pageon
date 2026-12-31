@@ -174,6 +174,22 @@ impl<T> TabSet for Tabs<T> {
 /// Most tabs a session holds (each holds a page in memory).
 pub(super) const MAX_TABS: usize = 8;
 
+/// The last file of an outcome that can be read and was not opened.
+fn unread(outcome: &Value) -> Option<usize> {
+    let d = outcome["downloads"].as_array()?.last()?;
+    let text = |k: &str| d[k].as_str().unwrap_or_default().to_string();
+    let file = crate::Download {
+        handle: text("handle"),
+        url: String::new(),
+        filename: text("filename"),
+        content_type: text("content_type"),
+        bytes: Vec::new(),
+        path: None,
+    };
+    let n = file.handle.strip_prefix("download:")?.parse().ok()?;
+    (outcome["opened"].is_null() && file.is_document()).then_some(n)
+}
+
 /// Adds `structuredContent.tab` (the current tab), the tab line while several tabs are open,
 /// and how to open reported popups.
 pub(super) fn tagged(surface: Surface, b: &dyn Backend, mut result: Value) -> Value {
@@ -206,6 +222,9 @@ pub(super) fn tagged(surface: Surface, b: &dyn Backend, mut result: Value) -> Va
         } else {
             format!("\n{}", Fix::SelectTab(h).render(surface))
         });
+    }
+    if let Some(n) = unread(outcome) {
+        text.push_str(&format!("\n{}", Fix::Read(n).render(surface)));
     }
     if let Some(url) = outcome["popups"][0].as_str() {
         // Only JSON can safely embed a page-provided URL in a tool call.
@@ -247,6 +266,14 @@ pub(super) fn visit(b: &mut dyn Backend, url: &str) -> Result<Outcome, LoadError
     }
     match b.act(Action::Goto(url.into())) {
         Ok(mut o) => {
+            // The agent wants to see what is there: a file that came instead of a page is read.
+            let file = o.downloads.last().filter(|d| d.is_document());
+            let file = file
+                .filter(|_| o.navigated.is_none())
+                .map(|d| d.handle.clone());
+            if let Some(read) = file.and_then(|f| b.act(Action::Goto(f)).ok()) {
+                o = o.then(read);
+            }
             o.action = format!("open {url}");
             Ok(o)
         }

@@ -69,7 +69,7 @@ pub(super) fn tool_of(step: &str) -> Option<&'static str> {
         "wait" | "await" => "browser_wait",
         "back" => "browser_back",
         "forward" => "browser_forward",
-        "goto" => "browser_open",
+        "goto" | "open" => "browser_open",
         "tool" => "browser_call_tool",
         _ => return None,
     })

@@ -88,6 +88,8 @@ pub(crate) enum Fix {
     NewTab,
     /// The tab a popup was opened in.
     SelectTab(u32),
+    /// The download with this number, as text.
+    Read(usize),
     CloseTab,
     Wait(u64),
     Takeover,
@@ -146,6 +148,12 @@ impl Fix {
                 TypeScript => "open a popup with browser.newTab(url)",
                 Rust => "open the popup URL with Session::open",
             }.into(),
+            Self::Read(n) => match surface {
+                Cli => format!("read the file with pageon open download:{n}"),
+                Mcp => format!("read the file with browser_open {{\"url\": \"download:{n}\"}}"),
+                Python | TypeScript => format!("read the file with browser.open(\"download:{n}\")"),
+                Rust => format!("read the file with Action::Goto(\"download:{n}\")"),
+            },
             Self::SelectTab(h) => match surface {
                 Cli => format!("go to it with pageon tabs select t{h}"),
                 Mcp => format!("go to it with browser_tabs {{\"action\": \"select\", \"tab\": \"t{h}\"}}"),
@@ -185,6 +193,9 @@ impl LoadError {
         match self {
             Self::InvalidUrl { .. } => {
                 "pass an absolute http(s) URL, a file:// URL or a path to a local file".into()
+            }
+            Self::UnsupportedScheme(s) if s == "secret" => {
+                "a handle is no address: type it into the field that needs it, and pageon puts the value in".into()
             }
             Self::UnsupportedScheme(_) => "pageon loads http:, https: and file: URLs".into(),
             Self::LocalFilesOff(u) if u.starts_with("file:") => Fix::Files.render(surface),
@@ -372,6 +383,15 @@ mod guidance_tests {
                     "browser_tabs",
                     "tab.close()",
                     "drop an unused Tab",
+                ],
+            ),
+            (
+                Fix::Read(1),
+                [
+                    "pageon open download:1",
+                    r#"browser_open {"url": "download:1"}"#,
+                    "browser.open(\"download:1\")",
+                    "Action::Goto",
                 ],
             ),
             (

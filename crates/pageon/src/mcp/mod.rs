@@ -366,6 +366,7 @@ fn tell_writes(result: &mut Value, writes: crate::policy::WriteAccess) {
 /// What to do instead of writing a password, or a handle that is none, on a site with `handles`.
 fn type_handle(handles: &[String]) -> String {
     match handles {
+        [] => "type the handle of the login into it: pageon puts the value in".into(),
         [one] => format!("type the text {one} into it: pageon puts the value in"),
         many => format!(
             "type one of these texts into it, pageon puts the value in: {}",

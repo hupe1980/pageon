@@ -6,8 +6,10 @@ use std::fmt::Write as _;
 
 mod captions;
 mod docx;
+mod table;
 pub(crate) use captions::captions;
 pub(crate) use docx::{docx, is_docx};
+pub(crate) use table::table;
 
 /// Most PDF pages read.
 pub(crate) const MAX_PAGES: usize = 500;
@@ -20,6 +22,8 @@ pub(crate) enum Kind {
     Docx,
     Markdown,
     Text,
+    /// Separated values.
+    Table,
     Captions,
 }
 
@@ -93,6 +97,12 @@ impl Kind {
             "text/vtt" | "application/x-subrip" | "text/srt" => Self::Captions,
             "text/plain" | "application/octet-stream" if captions_name => Self::Captions,
             "text/plain" | "application/octet-stream" if markdown_name => Self::Markdown,
+            "text/csv" | "application/csv" | "text/tab-separated-values" => Self::Table,
+            "text/plain" | "application/octet-stream" | "binary/octet-stream"
+                if name.ends_with(".csv") || name.ends_with(".tsv") =>
+            {
+                Self::Table
+            }
             "application/octet-stream" | "binary/octet-stream" if is_text_name(&name) => Self::Text,
             e if is_text(e) => Self::Text,
             _ => return None,
@@ -107,6 +117,7 @@ impl Kind {
             Self::Docx => Some("docx"),
             Self::Markdown => Some("markdown"),
             Self::Text => Some("text"),
+            Self::Table => Some("table"),
             Self::Captions => Some("captions"),
         }
     }
@@ -395,13 +406,19 @@ mod tests {
         assert_eq!(Kind::of("text/markdown", "/x"), Some(Kind::Markdown));
         assert_eq!(Kind::of("image/png", "/x.png"), None);
         for (essence, path) in [
-            ("text/csv", "/x"),
             ("application/json", "/x"),
             ("application/ld+json", "/x"),
             ("application/atom+xml", "/feed"),
-            ("application/octet-stream", "/data.CSV"),
+            ("application/octet-stream", "/data.JSON"),
         ] {
             assert_eq!(Kind::of(essence, path), Some(Kind::Text), "{essence}");
+        }
+        for (essence, path) in [
+            ("text/csv", "/x"),
+            ("application/octet-stream", "/data.CSV"),
+            ("text/plain", "/data.tsv"),
+        ] {
+            assert_eq!(Kind::of(essence, path), Some(Kind::Table), "{essence}");
         }
         assert_eq!(Kind::of("image/svg+xml", "/x.svg"), None);
         assert_eq!(Kind::of("application/octet-stream", "/x.zip"), None);

@@ -22,6 +22,15 @@ pub struct Download {
     pub path: Option<String>,
 }
 
+impl Download {
+    /// Whether it can be shown as text: data, a document or plain text, but no web page,
+    /// whose scripts would run.
+    pub(crate) fn is_document(&self) -> bool {
+        use crate::documents::Kind;
+        Kind::of(&self.content_type, &self.filename).is_some_and(|k| k != Kind::Html)
+    }
+}
+
 /// How settling ended.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Settle {

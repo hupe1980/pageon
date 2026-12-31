@@ -100,6 +100,8 @@ pub(super) struct Server {
     pub(super) writes_told: std::cell::Cell<Option<crate::policy::WriteAccess>>,
     /// The origins whose handles the agent knows.
     pub(super) handles_told: std::cell::RefCell<std::collections::HashSet<String>>,
+    /// What plugins said about handles, by the origin of the page.
+    pub(super) noted: std::cell::RefCell<std::collections::HashMap<String, Vec<String>>>,
     pub(super) surface: crate::Surface,
     /// Fields go to every client.
     structured: bool,
@@ -234,6 +236,7 @@ impl Server {
             state_file: extras.state_file,
             writes_told: std::cell::Cell::new(None),
             handles_told: std::cell::RefCell::default(),
+            noted: std::cell::RefCell::default(),
             surface: extras.surface,
             structured: extras.structured,
             full_told: false,
@@ -586,10 +589,27 @@ impl Server {
                 let origin = crate::frames::origin_of(&url);
                 let handles = permissions.handles_at(&origin);
                 let kind = result["structuredContent"]["error"]["kind"].as_str();
-                if handles.is_empty() {
+                let said = &result["structuredContent"]["outcome"]["notes"];
+                let said = said.as_array().into_iter().flatten();
+                let said = said.filter_map(|n| n.as_str().map(str::to_string));
+                let said: Vec<String> = said.filter(|n| n.contains("secret://")).collect();
+                if !said.is_empty() {
+                    self.noted.borrow_mut().insert(origin.clone(), said);
+                }
+                let noted = self
+                    .noted
+                    .borrow()
+                    .get(&origin)
+                    .cloned()
+                    .unwrap_or_default();
+                if handles.is_empty() && noted.is_empty() {
                 } else if matches!(kind, Some("password_requires_secret" | "secret")) {
                     advise(result, &type_handle(&handles));
+                    for note in noted {
+                        tell(result, &format!("@{note}"));
+                    }
                     self.handles_told.borrow_mut().insert(origin);
+                } else if handles.is_empty() {
                 } else if result["structuredContent"]["outcome"].is_object()
                     && self.handles_told.borrow_mut().insert(origin)
                 {

@@ -739,6 +739,8 @@ fn fetch_now(
     let url = response.url.clone();
     let chain = response.chain.clone();
     let mut client = match start.parent {
+        // The site sent it as a file so that it does not run there: it is read, no more.
+        None if start.preloaded.is_some() => Client::top(&url).sandboxed(Some("")),
         None => Client::top(&url),
         Some(p) => {
             let mut c = p.frame(&url).sandboxed(start.sandbox);
@@ -811,10 +813,11 @@ fn fetch_now(
             Some(crate::documents::Kind::Markdown | crate::documents::Kind::Captions)
         )
         .then_some("utf-8"))
-        .or(
-            (kind == Some(crate::documents::Kind::Text) && essence != "text/plain")
-                .then_some("utf-8"),
-        );
+        .or((matches!(
+            kind,
+            Some(crate::documents::Kind::Text | crate::documents::Kind::Table)
+        ) && essence != "text/plain")
+            .then_some("utf-8"));
     // A document read as a page: its HTML, what it was read from and its page count.
     let converted = match kind {
         Some(k) if !attachment && !html => convert(k, &response.body, charset).map(|(h, pages)| {
@@ -1118,6 +1121,7 @@ fn convert(
         Kind::Docx => documents::docx(body).ok().map(|h| (h, 0)),
         Kind::Markdown => Some((documents::markdown(&decoded()), 0)),
         Kind::Text => Some((documents::text(&decoded()), 0)),
+        Kind::Table => Some((documents::table(&decoded()), 0)),
         Kind::Captions => Some((documents::captions(&decoded()), 0)),
     }
 }

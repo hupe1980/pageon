@@ -29,10 +29,13 @@ All notable changes to this project are documented here. The format follows
 
 - The error of `select` quotes the options it names, at most 100.
 - A wait and its steps are one line of the reply: `ok wait 4500 · 4 request(s)`. They were one line each.
-- `browser_open`, `pageon open` in a session and `browser.open` load the address in the current tab as its next step: `back` returns to the page before, and refs go on counting instead of starting at `e1`. An address that is a download leaves the page where it is.
+- `browser_open`, `pageon open` in a session and `browser.open` load the address in the current tab as its next step: `back` returns to the page before, and refs go on counting instead of starting at `e1`. An address that is a download leaves the page where it is, and a document (CSV, PDF, text) is shown in a tab of its own.
 
 ### Added
 
+- A download is opened by its file name too (`goto download:prices.csv`), and the reply to the click that downloaded it says how to read it. A name that no download has is the error `no_download`.
+- `open URL` is a step, the same as `goto URL`.
+- A refused password is answered with the logins that a plugin named for this site, too.
 - A wait for something on a page that has no timer left says so, and that the address can be opened again.
 - A list of up to 12 options is named whole in the view, and a longer one when it is observed alone, up to 300. A click on a `<select>` says to choose with `select`.
 - `type` writes into a cell of a sheet (`role="gridcell"`): it selects the cell and types with the keys, or in the editor that opens, and presses Enter.
@@ -52,7 +55,7 @@ All notable changes to this project are documented here. The format follows
 - `select` chooses in dropdowns and lists that a page made itself.
 - `pageon observe REF`, `browser_observe {"ref"}` and `observe(ref=…)` read one part of the page.
 - `find` finds plain text, with its heading and the next ref.
-- CSV, JSON, XML, YAML and other text are read as pages.
+- JSON, XML, YAML and other text are read as pages, CSV and TSV as tables.
 - [Your own code](https://hupe1980.github.io/pageon/docs/handlers/) in a session: functions for requests, responses, pages, actions, secrets, approvals and handoffs in Python (`Browser(on={…})`), TypeScript (`new Browser({ on: { … } })`) and Rust (`Config::extension`, `Config::on_handoff`).
 - Plugins handle `approve` and `handoff` too, and an `action` handler may answer `{ ask: true }`.
 - Rust: plugins and extensions take part in tabs of this process (`Session`) and with a network of your own (`Config::run_on`), as they do in the sandbox.
@@ -79,6 +82,7 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
+- Security: a web page that a site sends as a file (`Content-Disposition: attachment`) ran as a page of that site when the agent opened it with `download:N`. It runs no scripts now and has no origin.
 - A page that polls its server gets real time while an expectation is waited for. Its clock ran ahead before: 20 requests went out in one burst, and the wait gave up after some milliseconds.
 - A saved workflow has a wait as one step, with at least 30 s for what it waits for. It had a step for each part, and 5 s.
 - Cookies without a name cannot pass as `__Host-` or `__Secure-` ones, and a script cannot shadow an `HttpOnly` cookie because another site has a readable one of its name.

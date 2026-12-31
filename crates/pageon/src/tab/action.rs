@@ -686,7 +686,7 @@ impl FromStr for Action {
                     .parse()
                     .map_err(|_| format!("`await` needs milliseconds, not {first:?}"))?,
             ),
-            "goto" => Self::Goto(need("a URL")?),
+            "goto" | "open" => Self::Goto(need("a URL")?),
             "back" => Self::Back,
             "forward" => Self::Forward,
             "resize" => Self::Resize(rest.parse()?),
@@ -712,7 +712,7 @@ impl FromStr for Action {
             }
             other => {
                 return Err(format!(
-                    "unknown action {other:?}: use click, type, upload, drag, press, hold, select, hover, scroll, wait, goto, back, forward, resize, tool or eval"
+                    "unknown action {other:?}: use click, type, upload, drag, press, hold, select, hover, scroll, wait, open, back, forward, resize, tool or eval"
                 ));
             }
         })
@@ -911,6 +911,10 @@ mod tests {
             assert_eq!(text.parse::<Action>(), Ok(want.clone()), "{text}");
             assert_eq!(want.to_string().parse::<Action>(), Ok(want));
         }
+        assert_eq!(
+            "open https://a.test/".parse::<Action>(),
+            Ok(Action::Goto("https://a.test/".into()))
+        );
         assert!("jump e1".parse::<Action>().is_err());
         assert!("click".parse::<Action>().is_err());
     }

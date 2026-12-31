@@ -251,19 +251,16 @@ impl<'s, E: Env> Tab<'s, E> {
                 result
             }
             Action::Goto(handle) if action.reads_download() => {
-                let d = self
-                    .downloads
+                let name = handle.trim_start_matches("download:");
+                let all = &self.downloads;
+                let d = all
                     .iter()
                     .find(|d| d.handle == *handle)
+                    .or_else(|| all.iter().rev().find(|d| d.filename == name))
                     .cloned()
-                    .ok_or_else(|| {
-                        let have: Vec<&str> =
-                            self.downloads.iter().map(|d| d.handle.as_str()).collect();
-                        ActionError::Unsupported(if have.is_empty() {
-                            format!("no {handle}: this tab has no downloads")
-                        } else {
-                            format!("no {handle}: this tab has {}", have.join(", "))
-                        })
+                    .ok_or_else(|| ActionError::NoDownload {
+                        asked: handle.clone(),
+                        have: all.iter().map(|d| d.handle.clone()).collect(),
                     })?;
                 // Beside the page it came from, which keeps its refs and what was typed.
                 out.popups.push(d.url.clone());

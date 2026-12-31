@@ -288,7 +288,7 @@ fn data_is_read_like_a_long_page() {
         "{}",
         r[1].len()
     );
-    assert!(r[4].contains("Lamp,20"), "{}", r[4]);
+    assert!(r[4].contains("row \"Lamp\" | \"20\""), "{}", r[4]);
 }
 
 /// A recording holds the element, not the name: it replays though a name would now fit twice.

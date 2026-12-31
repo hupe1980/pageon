@@ -705,6 +705,76 @@ fn a_wait_ends_when_the_agent_said() {
     let _ = std::fs::remove_file(&rec);
 }
 
+/// A file is read in one step: after a click, by its address and by its name. A web page that
+/// a site sends as a file is not shown unasked, and never runs.
+#[test]
+fn a_file_is_one_step_away() {
+    let file_at = |url: &str, name: &str, kind: &str, body: &str| {
+        let disposition = format!("attachment; filename={name}");
+        let headers = [
+            ("content-type", kind),
+            ("content-disposition", disposition.as_str()),
+        ];
+        ex("GET", url, 200, &headers, body)
+    };
+    let csv = |body: &str| file_at("https://shop.test/list", "prices.csv", "text/csv", body);
+    let start = "<h1>Files</h1><a href=/list>Prices</a> <a href=/page>Page</a>";
+    let evil = "<h1>Report</h1><script>document.title = 'ran ' + location.origin</script>";
+    let rec = file(
+        "mcp-one-step",
+        &site(vec![
+            html("https://shop.test/", start),
+            csv("thing,price\nclock,51.51\n"),
+            csv("thing,price\nclock,60.00\n"),
+            csv("thing,price\nclock,70.00\n"),
+            file_at("https://shop.test/page", "report.html", "text/html", evil),
+        ]),
+    );
+    for extra in [&[][..], &["--no-sandbox"][..]] {
+        let mut s = Server::start(&rec, extra, &[]);
+        s.init("2025-06-18");
+        let open = |s: &mut Server, url: &str| s.call("browser_open", json!({"url": url}));
+        open(&mut s, "https://shop.test/");
+        let back = |s: &mut Server| {
+            s.call("browser_tabs", json!({"action": "select", "tab": "t1"}));
+        };
+        let click =
+            |s: &mut Server| text(&s.call("browser_click", json!({"ref": "link \"Prices\""})));
+        let t = click(&mut s);
+        let hint = "read the file with browser_open {\"url\": \"download:1\"}";
+        assert!(t.contains(hint), "{t}");
+        // The last file of that name.
+        click(&mut s);
+        let t = text(&open(&mut s, "download:prices.csv"));
+        assert!(t.contains("columns \"thing\" | \"price\""), "{t}");
+        assert!(t.contains("row \"clock\" | \"60.00\""), "{t}");
+        assert!(!t.contains("read the file"), "{t}");
+        let e = open(&mut s, "download:other.csv");
+        assert_eq!(kind(&e), "no_download", "{e}");
+        assert!(
+            text(&e).starts_with("error: there is no download:other.csv: this tab has download:1, download:2\nread the file with"),
+            "{e}"
+        );
+        // By its address.
+        back(&mut s);
+        let t = text(&open(&mut s, "https://shop.test/list"));
+        assert!(t.starts_with("ok open https://shop.test/list"), "{t}");
+        assert!(t.contains("row \"clock\" | \"70.00\""), "{t}");
+        assert!(t.contains("the page before stays open"), "{t}");
+        back(&mut s);
+        let t = text(&open(&mut s, "https://shop.test/page"));
+        assert!(
+            t.contains("\"report.html\"") && !t.contains("Report\""),
+            "{t}"
+        );
+        assert!(!t.contains("read the file"), "{t}");
+        let t = text(&open(&mut s, "download:report.html"));
+        assert!(t.contains("# \"Report\"") && !t.contains("ran"), "{t}");
+        let e = text(&open(&mut s, "secret://vault/shop"));
+        assert!(e.contains("a handle is no address"), "{e}");
+    }
+}
+
 /// What the operator set holds for an address opened later, too.
 #[test]
 fn a_later_address_follows_the_same_rules() {
