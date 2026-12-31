@@ -135,7 +135,7 @@ export class Tab {
     return this.#act("browser_hover", { ref }, options);
   }
 
-  /** Drags `ref` onto `to`, a ref or a name such as `region "Done"`, as a person does. */
+  /** Drags `ref` onto `to`, as a person does: a ref, a name such as `region "Done"`, or a distance in pixels such as `by 120,0`. */
   drag(ref: string, to: string, options?: Omit<ActionOptions, "dialog">): Promise<Outcome> {
     return this.#act("browser_drag", { ref, to }, options);
   }

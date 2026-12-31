@@ -364,3 +364,100 @@ fn a_card_is_dropped_on_a_column_by_its_name() {
     let steps: Vec<_> = log.steps.iter().map(|s| s.action.clone()).collect();
     assert!(steps[2].ends_with("heading \"Later\""), "{steps:?}");
 }
+
+/// A divider that only listens to the pointer and stops 80 px from where it starts, a card on
+/// a free board, and a picture that goes nowhere.
+const FREE: &str = "<style>body{margin:0}div{position:absolute;width:20px;height:20px}</style>
+<div id=split role=button style='left:100px;top:10px'>Split</div>
+<div id=card role=button style='left:100px;top:100px'>Card</div>
+<div id=fixed role=button style='left:300px;top:10px'>Fixed</div>
+<script>
+for (const [el, max] of [[split, 180], [card, 900]]) {
+  let from = null;
+  el.onpointerdown = e => { from = [e.clientX - el.offsetLeft, e.clientY - el.offsetTop]; };
+  document.addEventListener('pointermove', e => {
+    if (!from || !e.isTrusted) return;
+    el.style.left = Math.min(max, e.clientX - from[0]) + 'px';
+    if (el === card) el.style.top = e.clientY - from[1] + 'px';
+  });
+  document.addEventListener('pointerup', () => { from = null; });
+}
+</script>";
+
+#[test]
+fn an_element_is_dragged_by_a_distance() {
+    let session = Session::new(Replay::new(site(vec![html("https://free.test/", FREE)])));
+    let mut tab = session
+        .open("https://free.test/", LoadOptions::default())
+        .unwrap_or_else(|e| panic!("{e}"));
+    tab.observe();
+    let mut go = |step: &str| {
+        let action: Action = step.parse().unwrap_or_else(|e| panic!("{e}"));
+        tab.act(action).map(|o| o.to_string())
+    };
+    for (step, told) in [
+        ("drag \"Card\" by 120,-40", "it moved by 120,-40"),
+        ("drag button \"Split\" by 50,0", "it moved by 50,0"),
+        // Its page stops it at 180.
+        ("drag \"Split\" by 120,0", "it moved by 30,0"),
+        ("drag \"Fixed\" by 9,9", "it stayed where it was"),
+        // Beyond the window the page goes on getting the pointer.
+        ("drag \"Card\" by -900,0", "it moved by -900,0"),
+    ] {
+        let line = go(step).unwrap_or_else(|e| panic!("{step}: {e}"));
+        assert!(line.contains(told), "{line}");
+    }
+    for wrong in ["drag e1 by 5", "drag e1 by a,b", "drag e1 by 1,99999"] {
+        let e = wrong
+            .parse::<Action>()
+            .map_or_else(|e| e, |a| a.to_string());
+        assert!(e.contains("drag e3 by 120,0"), "{e}");
+    }
+    let e = tab.act(Action::Drag("e1".into(), "by 5".into()));
+    assert!(e.is_err_and(|e| e.to_string().contains("by 120,0")));
+}
+
+/// By a distance onto a drop zone: HTML drag and drop, as onto the zone itself.
+#[test]
+fn a_distance_ends_on_a_drop_zone() {
+    let session = Session::new(Replay::new(board()));
+    let mut tab = session
+        .open("https://board.test/", LoadOptions::default())
+        .unwrap_or_else(|e| panic!("{e}"));
+    tab.observe();
+    let step = "drag \"Write report\" by 0,90".parse();
+    let out = tab
+        .act(step.unwrap_or_else(|e| panic!("{e}")))
+        .unwrap_or_else(|e| panic!("{e}"));
+    assert!(out.to_string().contains("dragged (dropped)"), "{out}");
+    assert!(text_of_page(&tab).contains("drop c1 on done;end move;"));
+}
+
+/// What lies under a cover is not dragged, and a frame of another site gets nothing of a drag
+/// that ends over it.
+#[test]
+fn a_distance_keeps_the_gates_and_the_document() {
+    let cover = "<section role=dialog aria-label=Ask style='position:fixed;inset:0;background:#fff'>Sure?</section>";
+    let frame = "<iframe src=https://other.test/ style='position:absolute;left:400px;top:0;width:300px;height:300px;border:0'></iframe>";
+    let inner = "<p id=log>nothing yet</p><script>for (const t of ['pointermove', 'mousemove', 'pointerup', 'mouseup', 'dragover'])
+        document.addEventListener(t, () => log.textContent = 'got ' + t);</script>";
+    let session = Session::new(Replay::new(site(vec![
+        html("https://free.test/covered", &format!("{FREE}{cover}")),
+        html("https://free.test/", &format!("{FREE}{frame}")),
+        html("https://other.test/", inner),
+    ])));
+    let mut tab = session
+        .open("https://free.test/covered", LoadOptions::default())
+        .unwrap_or_else(|e| panic!("{e}"));
+    tab.observe();
+    let card = |by: &str| Action::Drag("button \"Card\"".into(), by.into());
+    let e = tab.act(card("by 50,0"));
+    assert!(e.is_err(), "{e:?}");
+    let mut tab = session
+        .open("https://free.test/", LoadOptions::default())
+        .unwrap_or_else(|e| panic!("{e}"));
+    tab.observe();
+    tab.act(card("by 400,0")).unwrap_or_else(|e| panic!("{e}"));
+    let view = tab.observe_full();
+    assert!(view.contains("nothing yet"), "{view}");
+}

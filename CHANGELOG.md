@@ -47,6 +47,7 @@ All notable changes to this project are documented here. The format follows
 - Python and TypeScript: `outcome.downloads`.
 - Actions take an element's exact name in place of a ref: `click "Add to cart"`, `click button "Pay"`. A name that no element or more than one has is an error with the candidates.
 - `find` also searches the page's tools.
+- `drag e3 by 120,0` drags by a distance in pixels, and the outcome tells how far the element moved (`outcome.drag.moved`). In MCP, Python and TypeScript `to` is `by 120,0`.
 - `drag` also drops on a region, group, list or heading by its name: `drag e7 region "Done"`.
 - `select` chooses in dropdowns and lists that a page made itself.
 - `pageon observe REF`, `browser_observe {"ref"}` and `observe(ref=…)` read one part of the page.

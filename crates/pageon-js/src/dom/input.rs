@@ -2081,6 +2081,9 @@ pub struct Dragged {
     /// The client took the drag over (CDP interception): its data, as (type, value).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub intercepted: Option<Vec<(String, String)>>,
+    /// After a drag by a distance: how far the element itself moved, in whole CSS pixels.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub moved: Option<(i32, i32)>,
 }
 
 /// The element a drag starts from when the press was on `el`: `draggable=true`, a link or an
@@ -2296,6 +2299,7 @@ fn drag_finish(cx: &mut Cx<'_, '_, '_>, el: NodeId, point: (f64, f64), drop: boo
         html: true,
         dropped,
         intercepted: None,
+        moved: None,
     })
 }
 
@@ -2446,6 +2450,37 @@ pub fn drag(
         return drag_finish(cx, b, p1, true).map(Some);
     }
     pointer_up(cx, b, p1).map(Some)
+}
+
+/// Drags `from` by (`dx`, `dy`) CSS pixels, over whatever is there: the elements under the
+/// pointer get the events, and beyond the window `from` does.
+pub fn drag_by(
+    cx: &mut Cx<'_, '_, '_>,
+    from: NodeId,
+    start: Option<(f64, f64)>,
+    (dx, dy): (f64, f64),
+) -> R<Option<Dragged>> {
+    let (pressed, p0) = target_at(cx, from, start);
+    pointer_down(cx, pressed, p0)?;
+    let under = |cx: &Cx<'_, '_, '_>, p: (f64, f64)| {
+        let hit = cx.realm.layout().element_at(p.0 as f32, p.1 as f32);
+        hit.unwrap_or(from)
+    };
+    let mut p = p0;
+    for i in 1..=4 {
+        if !cx.dom().is_connected(from) {
+            cx.st().pressed = None;
+            cx.st().capture = pointer::Capture::default();
+            cx.st().drag = None;
+            return Ok(None);
+        }
+        let t = f64::from(i) / 4.0;
+        p = (p0.0 + dx * t, p0.1 + dy * t);
+        let el = under(cx, p);
+        pointer_move(cx, el, p, false)?;
+    }
+    let el = under(cx, p);
+    pointer_up(cx, el, p).map(Some)
 }
 
 /// Drops files on `el` (a drop zone): `dragenter`, `dragover`, then `drop` if it accepts.

@@ -717,9 +717,10 @@ class Tab:
         return self._act("browser_hover", {"ref": ref}, expect)
 
     def drag(self, ref: str, to: str, expect: str | Sequence[str] = ()) -> Outcome:
-        """Drag ``ref`` onto ``to`` (centre to centre), as a person does. ``to`` is a ref or a name:
-        ``drag("e7", 'region "Done"')``. The outcome says whether the page ran drag and drop and
-        whether the drop was accepted."""
+        """Drag ``ref`` onto ``to`` (centre to centre), as a person does. ``to`` is a ref, a name
+        (``drag("e7", 'region "Done"')``) or a distance in pixels to the right and down
+        (``drag("e7", "by 120,0")``). The outcome says whether the page ran drag and drop, whether
+        the drop was accepted, and how far a distance moved the element."""
         return self._act("browser_drag", {"ref": ref, "to": to}, expect)
 
     def scroll(

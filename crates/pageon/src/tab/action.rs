@@ -261,7 +261,10 @@ impl Action {
     pub(crate) fn refs_mut(&mut self) -> Vec<&mut String> {
         match self {
             Self::WithDialog(inner, _) => inner.refs_mut(),
-            Self::Drag(a, b) => vec![a, b],
+            Self::Drag(a, b) => {
+                let far = distance(b).is_some();
+                std::iter::once(a).chain((!far).then_some(b)).collect()
+            }
             Self::Click(r)
             | Self::Type(r, _)
             | Self::Upload(r, _)
@@ -439,6 +442,22 @@ impl fmt::Display for Action {
 pub(crate) struct Name {
     pub role: Option<String>,
     pub name: String,
+}
+
+/// The distance in `by DX,DY`, where a drag has it in place of a target; an error if it is
+/// written so but is none.
+pub(crate) fn distance(to: &str) -> Option<Result<(f64, f64), String>> {
+    let written = to.trim().strip_prefix("by ")?;
+    let number = |n: &str| {
+        let n: f64 = n.trim().parse().ok()?;
+        (n.abs() <= 10_000.0).then_some(n)
+    };
+    let by = written
+        .split_once(',')
+        .and_then(|(x, y)| Some((number(x)?, number(y)?)));
+    Some(by.ok_or_else(|| {
+        format!("`by {written}` is no distance: give the pixels to the right and down, at most 10000, e.g. `by 120,0` or `by 0,-40`")
+    }))
 }
 
 impl Name {
@@ -622,7 +641,14 @@ impl FromStr for Action {
                 Self::Eval(rest.to_string())
             }
             "drag" => {
-                let help = "`drag` needs the element and where to drop it, e.g. `drag e3 e7` or `drag e3 \"Done\"`";
+                let help = "`drag` needs the element and where to drop it, e.g. `drag e3 e7` or `drag e3 \"Done\"`, or how far in pixels: `drag e3 by 120,0`";
+                if let Some(by) = tail.trim().strip_prefix("by ") {
+                    let to = format!("by {}", by.trim());
+                    if first.is_empty() || !matches!(distance(&to), Some(Ok(_))) {
+                        return Err(help.into());
+                    }
+                    return Ok(Self::Drag(first.to_string(), to));
+                }
                 let (to, more) = split_target(tail);
                 if first.is_empty() || to.is_empty() || !more.trim().is_empty() {
                     return Err(help.into());

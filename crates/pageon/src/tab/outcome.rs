@@ -469,6 +469,11 @@ impl fmt::Display for Outcome {
                 }
                 .into(),
             );
+            match d.moved {
+                Some((0, 0)) => parts.push("it stayed where it was".into()),
+                Some((x, y)) => parts.push(format!("it moved by {x},{y}")),
+                None => {}
+            }
         }
         if self.dialogs_more > 0 {
             parts.push(format!("and {} more dialogs", self.dialogs_more));

@@ -499,6 +499,21 @@ impl Engine {
         .flatten()
     }
 
+    /// Drags `from` by a distance in CSS pixels, to wherever that is.
+    pub fn drag_by(
+        &mut self,
+        realm: usize,
+        from: NodeId,
+        start: Option<(f64, f64)>,
+        by: (f64, f64),
+    ) -> Option<Dragged> {
+        self.activate(realm);
+        self.input(realm, "drag", |cx| {
+            crate::dom::input::drag_by(cx, from, start, by)
+        })
+        .flatten()
+    }
+
     /// A step of a drag a CDP client drives (`Input.dispatchDragEvent`).
     pub fn drag_from_client(
         &mut self,

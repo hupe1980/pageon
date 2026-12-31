@@ -100,7 +100,7 @@ pub(super) fn tool_list() -> Vec<Value> {
         tool(
             "browser_open",
             "Open a page",
-            "Replace the current page. Returns a view, including for PDF, Markdown and text.",
+            "Open in the current tab. Returns a view, also of PDF, Markdown and text.",
             json!({"url": {"type": "string", "description": "An http(s) URL, or download:N"}}),
             &["url"],
             json!({"readOnlyHint": false, "destructiveHint": false, "idempotentHint": true, "openWorldHint": true}),
@@ -164,7 +164,7 @@ pub(super) fn tool_list() -> Vec<Value> {
         tool(
             "browser_press",
             "Press a key",
-            "Press keys on the focused element, e.g. Enter, ctrl+a or Tab x3. Invalid sequences send no keys.",
+            "Press keys on the focused element, e.g. Enter, ctrl+a or Tab x3.",
             json!({"key": {"type": "string"}}),
             &["key"],
             act.clone(),
@@ -180,7 +180,7 @@ pub(super) fn tool_list() -> Vec<Value> {
         tool(
             "browser_paste",
             "Paste",
-            "Paste at the focused caret or append to an editable ref. Fires paste.",
+            "Paste at the focused caret or append to an editable ref.",
             json!({"ref": r, "text": {"type": "string"}}),
             &["text"],
             act.clone(),
@@ -196,15 +196,15 @@ pub(super) fn tool_list() -> Vec<Value> {
         tool(
             "browser_drag",
             "Drag",
-            "Drag ref onto to. Reports acceptance. Use browser_upload for files.",
-            json!({"ref": r, "to": {"type": "string", "description": "A ref, or a name: region \"Done\""}}),
+            "Drag ref onto a target or by a distance. Not for files.",
+            json!({"ref": r, "to": {"type": "string", "description": "A ref, a name (region \"Done\") or pixels: by 120,0"}}),
             &["ref", "to"],
             act.clone(),
         ),
         tool(
             "browser_scroll",
             "Scroll",
-            "Scroll the page or a container ref by one page or the requested pixels. A ref alone brings it into view. Actions auto-scroll. Use for lazy content.",
+            "Scroll the page or a container ref by a page or by pixels. A ref alone brings it into view. Actions auto-scroll. Use for lazy content.",
             json!({"direction": {"type": "string", "enum": ["down", "up", "left", "right"]}, "pixels": {"type": "number", "minimum": 0}, "ref": r}),
             &[],
             json!({"readOnlyHint": false, "destructiveHint": false, "idempotentHint": false, "openWorldHint": true}),

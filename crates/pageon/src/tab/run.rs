@@ -463,6 +463,7 @@ impl<'s, E: Env> Tab<'s, E> {
                         html: true,
                         dropped: false,
                         intercepted: Some(items),
+                        moved: None,
                     });
                 }
                 if !live.engine.borrow().pressed(live.realm) {
@@ -502,6 +503,33 @@ impl<'s, E: Env> Tab<'s, E> {
                     self.pressed_frame = engine.pressed(live.realm).then_some(frame);
                 }
                 self.after(frame, &live, errors, out)
+            }
+            Action::Drag(from, to) if let Some(by) = distance(to) => {
+                let by = by.map_err(ActionError::Unsupported)?;
+                let (frame, node, start) = self.aim(from, action, out)?;
+                let live = self.live(frame)?;
+                let errors = self.frame_errors(frame);
+                let at = |tab: &Self| {
+                    let rect = tab.frame_document(frame)?.layout().client_rect(node)?;
+                    Some((rect.x, rect.y))
+                };
+                let before = at(self);
+                out.drag = live
+                    .engine
+                    .borrow_mut()
+                    .drag_by(live.realm, node, start, by);
+                let settled = self.after(frame, &live, errors, out);
+                let after = at(self);
+                let Some(drag) = &mut out.drag else {
+                    if let Some(rec) = self.session.env().recorder() {
+                        rec.interrupt();
+                    }
+                    return Err(ActionError::InterruptedDrag);
+                };
+                if let (Some(a), Some(b), None) = (before, after, &out.navigated) {
+                    drag.moved = Some(((b.0 - a.0).round() as i32, (b.1 - a.1).round() as i32));
+                }
+                settled
             }
             Action::Drag(from, to) => {
                 // As a person does: bring the element into view, then drag it where the

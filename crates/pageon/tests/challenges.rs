@@ -104,6 +104,8 @@ fn a_widget_is_reported_from_its_vendor_and_the_agent_cannot_operate_it() {
     assert_eq!(e.kind(), "challenge_widget");
     assert!(e.to_string().contains("only a person answers"), "{e}");
     assert!(e.guidance().contains("takeover"), "{}", e.guidance());
+    let e = tab.act(Action::Drag(r, "by 40,0".into()));
+    assert!(matches!(e, Err(ActionError::ChallengeWidget(_))), "{e:?}");
     let obs = tab.observe_full();
     assert!(
         obs.contains("nothing yet"),

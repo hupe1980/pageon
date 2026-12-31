@@ -79,7 +79,7 @@ function action(i) {
     case "select": return `Chose ${(a.values || []).map(q).join(", ")} in ${t(a.ref)}`;
     case "paste": return a.ref ? `Pasted into ${t(a.ref)}` : "Pasted";
     case "hover": return `Pointed at ${t(a.ref)}`;
-    case "drag": return `Dragged ${t(a.ref)} onto ${t(a.to)}`;
+    case "drag": return `Dragged ${t(a.ref)} ${/^by /.test(a.to) ? a.to : `onto ${t(a.to)}`}`;
     case "scroll": return a.ref && !a.direction ? `Scrolled to ${t(a.ref)}` : `Scrolled ${a.direction || "down"}`;
     case "wait": return `Waited ${a.ms} ms`;
     case "back": return "Went back";

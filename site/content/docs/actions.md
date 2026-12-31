@@ -28,6 +28,7 @@ toggling labels).
 | Paste text into an element, or at the focused caret | `paste e9 Thanks for the review` · `paste "text"` |
 | Hover, which also opens menus that a stylesheet opens (`:hover`) | `hover e2` · `hover 120,40` |
 | Drag an element onto another, or onto a named region, group, list or heading | `drag e3 e7` · `drag e3 region "Done"` |
+| Drag an element by a distance: pixels to the right and down | `drag e3 by 120,0` |
 | Scroll the page, a container, what is at a point, or to an element | `scroll down` · `scroll down 300` · `scroll e5 down` · `scroll 640,380 down 300` · `scroll e12` |
 | Let time pass | `wait 500` |
 | Give the window [another size](#window-size) | `resize 390x844` |
@@ -360,7 +361,9 @@ that lead out of the folder or hide the file's true ending are taken out. Only y
 that drag with pointer events (sortable lists, sliders) see trusted events, and draggable
 elements (`draggable`, links, images) run HTML drag and drop, with the data readable in
 `dragstart` and `drop` only. Elements that accept drops are listed as `droptarget eN "Done"`,
-so columns and drop zones have refs. The outcome says what happened: `dragged (dropped)`,
+so columns and drop zones have refs. `drag e3 by 120,-40` goes 120 pixels to the right and 40
+up, for dividers, handles, free boards and maps, and the outcome tells how far the element
+itself moved: `it moved by 80,0`. The outcome says what happened: `dragged (dropped)`,
 `dragged (not accepted: no drop)` when the target never accepted it, or `pointer drag`.
 `upload e9 cv` on a drop zone drops the staged file there. Drags stay within one frame and are
 not part of [workflows](@/docs/workflows.md).
