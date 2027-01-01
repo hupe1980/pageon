@@ -35,6 +35,8 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- The page behind a consent dialog is one line of the view, `@behind e1: 844 lines until it closes; markdown shows them now`, also when the site only says that the dialog is modal (`aria-modal`) and covers the page with it. The front page of a news site went from 53,000 to 2,700 characters.
+- `button Refresh` needs no quotes where a ref is asked for.
 - A download is opened by its file name too (`goto download:prices.csv`), and the reply to the click that downloaded it says how to read it. A name that no download has is the error `no_download`.
 - `open URL` is a step, the same as `goto URL`.
 - A refused password is answered with the logins that a plugin named for this site, too.
@@ -84,6 +86,7 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
+- A name behind a dialog is answered with what covers it and how to close it, and a name with the wrong role says so (`no button on the page is named "Search"`). Both said that nothing has the name.
 - Security: the page process of a crawl started with `browser_crawl` was allowed to fork.
 - Security: a web page that a site sends as a file (`Content-Disposition: attachment`) ran as a page of that site when the agent opened it with `download:N`. It runs no scripts now and has no origin.
 - A page that polls its server gets real time while an expectation is waited for. Its clock ran ahead before: 20 requests went out in one burst, and the wait gave up after some milliseconds.

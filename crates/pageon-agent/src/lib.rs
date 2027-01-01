@@ -428,6 +428,18 @@ impl Episode {
     pub fn elements(&mut self, capture: &Capture) -> Vec<Element> {
         let page = Page::build(capture);
         let lines = ax::reconciled(&page, &mut self.table, self.step);
+        self.of_lines(lines)
+    }
+
+    /// The elements behind an open layer, which the view leaves out: they keep their refs, and
+    /// an action on one is told what to close.
+    pub fn elements_behind(&mut self, capture: &Capture) -> Vec<Element> {
+        let page = Page::build(capture);
+        let lines = ax::behind_lines(&page, &mut self.table, self.step);
+        self.of_lines(lines)
+    }
+
+    fn of_lines(&self, lines: Vec<ax::Line>) -> Vec<Element> {
         lines
             .into_iter()
             .filter(|l| matches!(l.kind, ax::LineKind::Element | ax::LineKind::Container))

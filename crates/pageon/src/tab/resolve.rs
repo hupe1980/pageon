@@ -254,19 +254,47 @@ impl<'s, E: Env> Tab<'s, E> {
         target: &str,
         roles: &[String],
     ) -> Result<String, ActionError> {
-        let Some(Name { role, name }) = Name::of(target) else {
+        let Some(mut asked) = Name::of(target) else {
             return Ok(target.into());
         };
-        let wanted = crate::verify::normal(&name);
-        let mut found: Vec<_> = self
-            .episode
-            .elements(capture)
-            .into_iter()
-            .filter_map(|e| Some((crate::workflow::element(&e.line)?, e.control)))
-            .filter(|((r, _, n), _)| {
+        let listed = |all: Vec<pageon_agent::Element>| -> Vec<_> {
+            let of =
+                |e: pageon_agent::Element| Some((crate::workflow::element(&e.line)?, e.control));
+            all.into_iter().filter_map(of).collect()
+        };
+        let of = |elements: &[((String, String, String), bool)], Name { role, name }: &Name| {
+            let wanted = crate::verify::normal(name);
+            let fits = |r: &String, n: &str| {
                 role.as_ref().is_none_or(|x| x == r) && crate::verify::normal(n) == wanted
-            })
-            .collect();
+            };
+            let all = elements.iter();
+            all.filter(|((r, _, n), _)| fits(r, n))
+                .cloned()
+                .collect::<Vec<_>>()
+        };
+        let mut found = Vec::new();
+        // What is behind a dialog last: the action then says what to close.
+        for behind in [false, true] {
+            let elements = listed(if behind {
+                self.episode.elements_behind(capture)
+            } else {
+                self.episode.elements(capture)
+            });
+            found = of(&elements, &asked);
+            // `button Refresh`, when nothing has all of it as its name.
+            if found.is_empty()
+                && let Some(other) = Name::unquoted(target)
+            {
+                found = of(&elements, &other);
+                if !found.is_empty() {
+                    asked = other;
+                }
+            }
+            if !found.is_empty() {
+                break;
+            }
+        }
+        let Name { role, name } = asked;
         // A field before its button, a control before the picture in it.
         for better in [
             &(|(e, _): &((String, String, String), bool)| roles.contains(&e.0))
@@ -301,6 +329,7 @@ impl<'s, E: Env> Tab<'s, E> {
         Err(if refs.is_empty() {
             ActionError::NoSuchName {
                 target: name,
+                role,
                 near: lines.filter(|l| of(l).is_some()).collect(),
             }
         } else {

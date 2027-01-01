@@ -253,6 +253,14 @@ impl<'a> Page<'a> {
         }
     }
 
+    /// The frame around frame `f`, and the index of the `<iframe>` in it.
+    pub fn owner(&self, f: usize) -> Option<(usize, usize)> {
+        let id = self.frames[f].parent_frame_id?;
+        let parent = self.frames.iter().position(|p| p.frame_id == id)?;
+        let owner = self.frames[f].owner_backend_id?;
+        Some((parent, *self.frames[parent].by_backend.get(&owner)?))
+    }
+
     /// Index of the frame owned by `<iframe>` with `backend_id` in frame `parent`.
     pub fn child_frame(&self, parent: usize, backend_id: i64) -> Option<usize> {
         let parent_id = &self.frames[parent].frame_id;

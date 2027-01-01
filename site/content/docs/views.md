@@ -136,7 +136,7 @@ Content an agent should treat with care is marked:
 | `flagged hidden-field` | An invisible editable field with no visible label; pageon refuses to act on it |
 | `== frame e3 … third-party` | A cross-origin frame; the indented lines up to `== /frame` are its content |
 | `covered-by:e9` | All of the element that is on screen is under another one, `e9`: a person could not click it either. It reads `covered` when what lies over it has no ref |
-| `@behind e9: 88 lines until it closes` | A dialog or menu, `e9`, has the page to itself. The refs of the 88 lines behind it stay valid. Markdown and plain text have them now |
+| `@behind e9: 88 lines until it closes; markdown shows them now` | A dialog or menu, `e9`, has the page to itself: the site hides the rest, or the dialog says that it is modal and covers every control on screen. The refs behind it stay valid, and to only read you need not answer the dialog |
 | `inert` | Shown, but the page has turned it off: it takes no click and no focus |
 
 ## Budgets

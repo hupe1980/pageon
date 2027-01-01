@@ -128,7 +128,7 @@ jobs:
             > "$RUNNER_TEMP/journeys/cold-start.json"
           # Tokens are exact, memory has a tenth of room; times depend on the runner and have none.
           jq -e '
-            {"checkout": [184, 44], "long-list": [17061, 101], "modal-cover": [80, 140]} as $limits
+            {"checkout": [184, 44], "long-list": [17061, 101], "modal-cover": [85, 140]} as $limits
             | [.pages[] | (.page | split("/") | last | rtrimstr(".html")) as $name
                | select(.tokens != $limits[$name][0] or .memory_mb > $limits[$name][1])
                | {page: $name, tokens, memory_mb}]

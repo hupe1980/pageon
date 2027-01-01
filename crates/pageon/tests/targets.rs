@@ -116,6 +116,36 @@ fn a_name_hits_the_one_element_that_has_it() {
     assert!(r[8].contains("click \"Add to cart\""), "{}", r[8]);
 }
 
+/// A role and a name do without quotes, unless something has all of it as its name.
+#[test]
+fn a_role_and_a_name_need_no_quotes() {
+    let body = "<button onclick=\"out.textContent='plain'\">Refresh</button>\
+<a href=#x onclick=\"out.textContent='whole'\">button Reload</a><button>Reload</button>\
+<button>Twin</button><button>Twin</button><input aria-label=Search><p id=out></p>";
+    let rec = one_page("targets-unquoted", body);
+    let click = |r: &str| ("browser_click", json!({ "ref": r }));
+    let r = session(
+        &rec,
+        &[],
+        &[
+            open(),
+            click("button Refresh"),
+            click("button Reload"),
+            click("button Twin"),
+            click("button \"Search\""),
+        ],
+    );
+    assert!(r[1].contains("plain"), "{}", r[1]);
+    assert!(r[2].contains("whole"), "{}", r[2]);
+    assert!(r[3].contains("2 elements are named \"Twin\""), "{}", r[3]);
+    assert!(
+        r[4].starts_with("error: no button on the page is named \"Search\"")
+            && r[4].contains("textbox e"),
+        "{}",
+        r[4]
+    );
+}
+
 /// What a page does to mislead: a hidden twin is none, and a hint tells no secret.
 #[test]
 fn a_page_cannot_misuse_names() {

@@ -465,7 +465,9 @@ fn document(
                         // Where the hand cursor starts, a person clicks as well.
                         let hand = |f: &Facts| f.styles[CURSOR] == "pointer";
                         let starts = hand(&f) && !parent_facts.is_some_and(|p| hand(&facts[p]));
-                        if (clicks || drops || starts || controls.contains(&id))
+                        // What covers a frame covers the controls in it.
+                        let holds = n.is_html("iframe");
+                        if (clicks || drops || starts || holds || controls.contains(&id))
                             && let Some(by) = l.covered_by(id)
                         {
                             covered.push((idx, backend(fi, by)));

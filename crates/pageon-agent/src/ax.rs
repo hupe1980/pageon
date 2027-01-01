@@ -383,7 +383,47 @@ pub(crate) fn folded(page: &Page, table: &mut RefTable, step: u32) -> (Vec<Line>
         Vec::new()
     };
     table.reconcile(&collected, page.nav, step);
-    build_folded(page, table, &collected)
+    let (lines, back) = build_folded(page, table, &collected);
+    (lines, back.into_iter().map(|l| l.key).collect())
+}
+
+/// The lines behind the open layer, which [`reconciled`] leaves out.
+pub(crate) fn behind_lines(page: &Page, table: &mut RefTable, step: u32) -> Vec<Line> {
+    let collected = collect(page);
+    table.reconcile(&collected, page.nav, step);
+    build_folded(page, table, &collected).1
+}
+
+/// Whether the layout bears out a dialog that says it is modal: of the controls beside it that
+/// are on screen some are covered and none is free. The word of the page alone hides nothing.
+fn all_covered(page: &Page, beside: &[Line]) -> bool {
+    let covered = |(mut f, ax): (usize, usize)| {
+        let frame = &page.frames[f];
+        let id = frame.ax[ax].backend_dom_node_id;
+        let mut node = id.and_then(|id| frame.by_backend.get(&id).copied());
+        // What covers a frame covers what is in it.
+        for _ in 0..=page.frames.len() {
+            let frame = &page.frames[f];
+            if node.is_some_and(|d| frame.dom[d].covered_by.is_some()) {
+                return true;
+            }
+            let Some((parent, owner)) = page.owner(f) else {
+                return false;
+            };
+            (f, node) = (parent, Some(owner));
+        }
+        false
+    };
+    let mut any = false;
+    for l in beside {
+        if l.kind == LineKind::Element && l.in_view && !is_media(&l.role) {
+            if !l.at.is_some_and(covered) {
+                return false;
+            }
+            any = true;
+        }
+    }
+    any
 }
 
 fn has_labels(page: &Page) -> bool {
@@ -414,31 +454,36 @@ pub(crate) fn build_collected(
     build_folded(page, table, collected).0
 }
 
-/// The lines of the page, and the keys of those that are behind an open layer: they are made,
-/// so that their refs stay, and one line stands for them.
+/// The lines of the page, and those that are behind an open layer: they are made, so that their
+/// refs stay, and one line stands for them.
 fn build_folded(
     page: &Page,
     table: &mut RefTable,
     collected: &[(NodeKey, Signature)],
-) -> (Vec<Line>, HashSet<String>) {
+) -> (Vec<Line>, Vec<Line>) {
     let mut w = Walker::new(page, Some(table));
     w.control_names = control_names(collected);
     w.run();
     let mut lines = std::mem::take(&mut w.modal);
+    if !lines.is_empty() && all_covered(page, &w.lines) {
+        for l in &mut w.lines {
+            l.behind = !ALERTISH.contains(&l.role.as_str());
+        }
+    }
     lines.extend(w.lines);
     keep_rows(&mut lines);
-    let mut hidden = HashSet::new();
+    let mut hidden = Vec::new();
     if lines.iter().any(|l| l.behind) {
         let (back, front): (Vec<_>, Vec<_>) = lines.into_iter().partition(|l| l.behind);
         lines = front;
-        hidden = back.into_iter().map(|l| l.key).collect();
+        hidden = back;
         // The one opened last is over the others.
         let over = lines
             .iter()
             .rfind(|l| l.kind == LineKind::Container && LAYERS.contains(&l.role.as_str()));
         let of = over.map_or(String::new(), |l| format!(" {}", l.key));
         let n = hidden.len();
-        let text = format!("{BEHIND}{of}: {n} lines until it closes");
+        let text = format!("{BEHIND}{of}: {n} lines until it closes; markdown shows them now");
         lines.push(Line::omission(BEHIND_KEY, text));
     }
     let used: HashSet<_> = lines.iter().filter_map(|line| line.landmark).collect();

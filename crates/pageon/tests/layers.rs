@@ -53,6 +53,86 @@ fn behind(view: &str) -> Vec<&str> {
         .collect()
 }
 
+/// A dialog of the site that says it is modal: `style` places it, `beside` stands next to it.
+fn claimed(style: &str, beside: &str) -> String {
+    let links: String = (0..30)
+        .map(|i| format!("<p><a href=/{i}>Article {i}</a> about {i}</p>"))
+        .collect();
+    format!(
+        "<title>News</title><h1>News</h1><button id=b>Cookies</button>{links}{beside}\
+         <div id=d role=dialog aria-modal=true aria-label=Consent hidden \
+         style='position:fixed;background:#fff;{style}'><p>We use cookies</p>\
+         <button id=ok>Accept</button></div><script>\
+         const d = document.getElementById('d');\
+         document.getElementById('b').onclick = () => d.hidden = false;\
+         document.getElementById('ok').onclick = () => d.hidden = true;</script>"
+    )
+}
+
+#[test]
+fn a_dialog_that_covers_the_page_has_it_to_itself() {
+    let toast = "<div role=status style='position:fixed;bottom:0;z-index:9'>Offline</div>";
+    let frame = "<iframe srcdoc='<button>Inner</button>' \
+                 style='position:fixed;right:0;top:0'></iframe>";
+    for beside in ["", toast, frame] {
+        with(&claimed("inset:0", beside), |tab| {
+            let first = tab.observe();
+            let open = click(tab, &first, "button", "Cookies");
+            let all = tab.observe_full();
+            for view in [&open, &all] {
+                let line = behind(view);
+                assert!(
+                    line.len() == 1
+                        && line[0].ends_with("lines until it closes; markdown shows them now"),
+                    "{view}"
+                );
+                assert!(!view.contains("Article"), "{view}");
+                assert!(view.contains("We use cookies"), "{view}");
+            }
+            assert_eq!(all.contains("Offline"), beside == toast, "{all}");
+            let text = tab.document().markdown(pageon::Budget::o200k(4000));
+            assert!(text.contains("about 7"), "{text}");
+            // By its name, too, the answer is what to close.
+            let e = tab.act("click \"Article 1\"".parse().unwrap());
+            let e = e.unwrap_err();
+            assert!(e.to_string().contains("covered by e"), "{e}");
+            let refs = refs(&first, "link");
+            click(tab, &all, "button", "Accept");
+            let after = tab.observe_full();
+            assert!(behind(&after).is_empty(), "{after}");
+            assert!(refs.iter().all(|(r, _)| after.contains(&format!(" {r} "))));
+        });
+    }
+}
+
+/// The word of the page alone hides nothing: a control beside the dialog can be used.
+#[test]
+fn a_dialog_that_leaves_controls_free_hides_nothing() {
+    for (style, beside) in [
+        ("right:0;bottom:0;width:200px", ""),
+        (
+            "inset:0",
+            "<button style='position:fixed;top:0;z-index:9'>Help</button>",
+        ),
+    ] {
+        with(&claimed(style, beside), |tab| {
+            let first = tab.observe();
+            click(tab, &first, "button", "Cookies");
+            let all = tab.observe_full();
+            assert!(behind(&all).is_empty(), "{all}");
+            assert!(all.contains("Article 1") && all.contains("We use cookies"));
+        });
+    }
+    // Nothing shows that it covers a page without controls.
+    let page = "<title>Note</title><h1>Long read</h1><p>All of the text</p>\
+                <div role=dialog aria-modal=true aria-label=Hi>\
+                <button>Close</button></div>";
+    with(page, |tab| {
+        let all = tab.observe_full();
+        assert!(behind(&all).is_empty() && all.contains("All of the text"));
+    });
+}
+
 const WAYS: [(&str, &str); 2] = [
     (
         "rest.setAttribute('aria-hidden', 'true')",

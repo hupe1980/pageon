@@ -486,6 +486,18 @@ impl Name {
     }
 }
 
+impl Name {
+    /// `button Refresh`, without quotes, as a role and a name.
+    pub(crate) fn unquoted(target: &str) -> Option<Self> {
+        let (role, name) = target.trim().split_once(' ')?;
+        let name = name.trim();
+        (is_role(role) && !name.is_empty() && !name.starts_with('"')).then(|| Self {
+            role: Some(role.into()),
+            name: name.into(),
+        })
+    }
+}
+
 fn is_role(word: &str) -> bool {
     !word.is_empty() && word.bytes().all(|b| b.is_ascii_lowercase())
 }

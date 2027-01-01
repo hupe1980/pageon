@@ -108,6 +108,8 @@ pub enum ActionError {
     NoSuchName {
         /// The target as it was given.
         target: String,
+        /// The role that was given with it.
+        role: Option<String>,
         /// Lines of the elements that come near.
         near: Vec<String>,
     },
@@ -358,12 +360,12 @@ impl fmt::Display for ActionError {
                 let have = have.join(", ");
                 write!(f, "there is no {asked}: this tab has {have}")
             }
-            Self::NoSuchName { target, .. } => {
-                write!(
-                    f,
-                    "nothing on the page is named {}",
-                    pageon_agent::quote::quote(target)
-                )
+            Self::NoSuchName { target, role, .. } => {
+                let role = role
+                    .as_ref()
+                    .map_or_else(|| "thing".into(), |r| format!(" {r}"));
+                let name = pageon_agent::quote::quote(target);
+                write!(f, "no{role} on the page is named {name}")
             }
             Self::AmbiguousName { target, choices } => write!(
                 f,
