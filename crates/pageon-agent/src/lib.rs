@@ -24,6 +24,7 @@
 pub mod ax;
 pub mod browsergym;
 pub mod budget;
+mod caption;
 pub mod capture;
 pub mod diff;
 mod hints;
@@ -662,6 +663,7 @@ impl Episode {
                 Some((ref_name(r), (s.role.as_str(), s.name.as_str())))
             })
             .collect();
+        let captions: Vec<Option<String>> = lines.iter().map(caption::of).collect();
         let mut scored = Vec::new();
 
         // What stands around an element: its row or list item, else the line before it.
@@ -720,6 +722,7 @@ impl Episode {
                     let Some(&(role, name)) = sig.get(&l.key) else {
                         continue;
                     };
+                    let name = captions[i].as_deref().unwrap_or(name);
                     context_of[i] = context;
                     groups.entry((role, name)).or_default().push(i);
                     let Some((frame, id)) = l.at else { continue };

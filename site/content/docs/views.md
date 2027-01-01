@@ -134,9 +134,10 @@ Content an agent should treat with care is marked:
 | `drawn-text` | Transparent text over a drawing on a canvas, as PDF viewers lay it there to be selected. The drawing may show other words: compare with a screenshot before relying on it. Markdown and plain text hold it, and the first line of Markdown counts its words (`drawn-text:1835`). Over a blank canvas such text is `hidden-text` |
 | `{"Lamps"\|"Chairs"\|+9}` | After `collapsed`: what [a click would open](#collapsed-content) |
 | `~~$99~~` | A line goes through the text: a price or a task that no longer holds. Markdown has it too |
+| `by:"First name"` | On a field without a name: the text beside or above it on the screen, with a placeholder only beside it. A guess by position, but actions, `find` and workflows take it like a name. A text that two fields could claim stays a line of its own |
 | `hint:cart` | On a control or picture without a name: what its icon, file, `id` or address is called in the markup, or the colour it is filled with (`hint:#1677ff`). A guess, never a name; `find` matches it |
 | `current` | The link to the page or step a person is on |
-| `class:active` | Of several alike, the one the markup calls `active`, `selected`, `current` or `checked` without telling screen readers |
+| `class:active` | Of several alike, the one the markup calls `active`, `selected`, `current`, `checked`, `on` or the like without telling screen readers |
 | `title:"…"` | After `disabled`: the tooltip, often the reason |
 | `flagged hidden-field` | An invisible editable field with no visible label; pageon refuses to act on it |
 | `== frame e3 … third-party` | A cross-origin frame; the indented lines up to `== /frame` are its content |

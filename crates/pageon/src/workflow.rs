@@ -288,6 +288,8 @@ pub(crate) fn element(line: &str) -> Option<(String, String, String)> {
     let (role, rest) = line.split_once(' ')?;
     let (r, rest) = rest.split_once(' ').unwrap_or((rest, ""));
     r.strip_prefix('e')?.parse::<u32>().ok()?;
+    // The text beside a field without a name stands for it.
+    let rest = rest.strip_prefix("by:").unwrap_or(rest);
     let name = rest
         .strip_prefix('"')
         .and_then(|_| unquote(rest))

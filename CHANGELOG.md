@@ -35,6 +35,8 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- A field without a label is named by the text beside or above it (with a placeholder: beside it): `textbox e1 by:"First name"`. Actions (`type "First name" Ann`), `find` and workflows take it like a name.
+- A control without a name hints at a class that says what it does (`hint:modal-close`), and `class:` also shows `on`, `sel`, `cur` and `here` on the chosen one of several.
 - The page behind a consent dialog is one line of the view, `@behind e1: 844 lines until it closes; markdown shows them now`, also when the site only says that the dialog is modal (`aria-modal`) and covers the page with it. The front page of a news site went from 53,000 to 2,700 characters.
 - The header of a view and of Markdown names scripts of the site that did not load (`missing:"/app.js HTTP 404"+2`) and says why a page that shows nothing is empty (`empty:"TypeError: x is null"`).
 - The last line of Markdown counts the words of an open dialog as `open dialog`.
@@ -93,6 +95,7 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
+- `Range.getClientRects` and `getBoundingClientRect` of a text end before the field or picture that follows it. They included it.
 - A secret that a page writes into a long name or its title is hidden before the view cuts the text. Its first part could be seen.
 - `type "Name" text` types the text into the field called Name. It typed all of it, quotes too, into the element with the focus.
 - An element whose `title` repeats its text is `clickable e3 "Canada"`, not `title:"Canada"`, and `click "Canada"` finds it.

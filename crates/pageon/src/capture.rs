@@ -455,6 +455,7 @@ fn document(
     let set = |nodes: &[NodeId]| nodes.iter().copied().collect::<HashSet<_>>();
     let drops = set(&doc.listening().drops);
     let presses = set(&doc.listening().presses);
+    let beside = beside(dom, controls.iter().chain(&presses));
     let mut covered = Vec::new();
     let mut items = crate::disclosure::Items::new();
     let closed = crate::disclosure::closed(dom, l);
@@ -552,13 +553,14 @@ fn document(
                         let slot = facts.len();
                         facts.push(f);
                         own_facts = Some(slot);
-                        rows.push((idx, slot));
+                        rows.push((idx, slot, None));
                     }
                 } else if let NodeData::Text(t) = &n.data
                     && !t.trim().is_empty()
                     && let Some(slot) = parent_facts
                 {
-                    rows.push((idx, slot));
+                    let own = dom.parent(id).filter(|p| beside.contains(p));
+                    rows.push((idx, slot, own.and_then(|_| text_box(l, id, t))));
                 }
                 ancestors.push((idx, own_facts));
             }
@@ -582,7 +584,7 @@ fn document(
         }
     }
     // Intern styles after all DOM strings to preserve snapshot string indices.
-    for (idx, slot) in rows {
+    for (idx, slot, own) in rows {
         let f = &facts[slot];
         let mut styles = f.styles.each_ref().map(String::as_str);
         let text = nodes.node_type[idx as usize] == 3;
@@ -598,7 +600,7 @@ fn document(
             scroll = None;
         }
         lay.node_index.push(idx);
-        lay.bounds.push(f.bounds.to_vec());
+        lay.bounds.push(own.unwrap_or(f.bounds).to_vec());
         lay.styles
             .push(styles.into_iter().map(|v| s.id(v)).collect());
         lay.scroll_rects
@@ -610,6 +612,31 @@ fn document(
         nodes,
         layout: lay,
     }
+}
+
+/// The elements close around a field or something to press: where a text in them stands says
+/// whether it is the caption. Other text shares the box of its element, which costs nothing.
+fn beside<'a>(
+    dom: &pageon_dom::Dom,
+    controls: impl Iterator<Item = &'a NodeId>,
+) -> HashSet<NodeId> {
+    let named_by_its_text = |n: &pageon_dom::Node| n.is_html("a") || n.is_html("button");
+    controls
+        .filter(|&&c| dom.get(c).is_some_and(|n| !named_by_its_text(n)))
+        .flat_map(|&c| std::iter::successors(dom.parent(c), |&p| dom.parent(p)).take(3))
+        .collect()
+}
+
+/// The box around the lines of a text, in document coordinates.
+fn text_box(l: &Layout, id: NodeId, text: &str) -> Option<[f64; 4]> {
+    let units = u32::try_from(text.encode_utf16().count()).ok()?;
+    let lines = l.text_rects(id, 0, units);
+    let (sx, sy) = l.viewport_scroll();
+    let x = lines.iter().map(|r| r.x).reduce(f32::min)?;
+    let y = lines.iter().map(|r| r.y).reduce(f32::min)?;
+    let right = lines.iter().map(|r| r.x + r.width).reduce(f32::max)?;
+    let bottom = lines.iter().map(|r| r.y + r.height).reduce(f32::max)?;
+    Some([x + sx, y + sy, right - x, bottom - y].map(f64::from))
 }
 
 /// The nodes with a role that gets a ref.

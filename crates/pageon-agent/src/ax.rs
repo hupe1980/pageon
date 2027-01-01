@@ -215,7 +215,7 @@ pub struct Line {
     landmark: Option<(usize, usize)>,
     chrome: bool,
     /// An open layer is over it.
-    behind: bool,
+    pub(crate) behind: bool,
     /// One of many empty cells: one line stands for them ([`fold_spare`]).
     spare: bool,
     /// Where in a table it is, when its row is one line.
@@ -472,6 +472,7 @@ fn build_folded(
     }
     lines.extend(w.lines);
     keep_rows(&mut lines);
+    crate::caption::give(page, &mut lines);
     let mut hidden = Vec::new();
     if lines.iter().any(|l| l.behind) {
         let (back, front): (Vec<_>, Vec<_>) = lines.into_iter().partition(|l| l.behind);
@@ -514,6 +515,7 @@ pub(crate) fn section(
     let mut found = false;
     let mut result = Vec::new();
     keep_rows(&mut w.lines);
+    crate::caption::give(page, &mut w.lines);
     for line in w.lines.into_iter().filter(|l| !l.behind) {
         let Some((0, idx)) = line.at else { continue };
         let frame = &page.frames[0];

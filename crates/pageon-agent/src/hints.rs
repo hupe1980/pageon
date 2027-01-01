@@ -87,7 +87,71 @@ const EMPTY: &[&str] = &[
     "php",
 ];
 /// How markup says that one of several is the active one.
-const CHOSEN: &[&str] = &["active", "selected", "current", "checked"];
+const CHOSEN: &[&str] = &[
+    "active", "selected", "current", "checked", "on", "sel", "cur", "here",
+];
+/// What a class of its own may say about a control: what it does.
+const DOES: &[&str] = &[
+    "close",
+    "delete",
+    "remove",
+    "trash",
+    "edit",
+    "add",
+    "plus",
+    "minus",
+    "search",
+    "menu",
+    "burger",
+    "hamburger",
+    "next",
+    "prev",
+    "previous",
+    "back",
+    "forward",
+    "cart",
+    "basket",
+    "play",
+    "pause",
+    "mute",
+    "settings",
+    "more",
+    "download",
+    "upload",
+    "share",
+    "filter",
+    "sort",
+    "toggle",
+    "switch",
+    "expand",
+    "collapse",
+    "copy",
+    "print",
+    "refresh",
+    "reload",
+    "save",
+    "like",
+    "favorite",
+    "favourite",
+    "bookmark",
+    "star",
+    "help",
+    "info",
+    "send",
+    "attach",
+    "login",
+    "logout",
+    "user",
+    "profile",
+    "account",
+    "home",
+    "up",
+    "down",
+    "undo",
+    "redo",
+    "zoom",
+    "fullscreen",
+];
 
 /// The lower-case words of an identifier: `navIconCart` is `nav`, `icon`, `cart`.
 fn words(s: &str) -> Vec<String> {
@@ -211,6 +275,10 @@ pub(crate) fn hint(frame: &FramePage<'_>, d: usize) -> Option<String> {
     for a in OWN_ATTRS {
         // What a whole list is called tells none of its items apart.
         offer(4, n.attr(a).filter(|v| !repeats(a, v)).and_then(say));
+    }
+    for c in classes(n) {
+        let does = words(c).pop().filter(|w| DOES.contains(&w.as_str()));
+        offer(5, does.and_then(|_| say(c)));
     }
     if n.name == "a" {
         offer(5, n.attr("href").and_then(|h| say(stem(h))));

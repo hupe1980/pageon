@@ -93,6 +93,7 @@ impl Layout {
         let byte = |i: usize| laid.get(i).map_or(text.len(), |&(b, _)| b);
         let mut segments = Vec::new();
         for (node, data) in self.context_texts(root) {
+            let first = li;
             let mut units = Vec::with_capacity(data.len() + 1);
             for c in data.chars() {
                 for _ in 0..c.len_utf16() {
@@ -120,7 +121,9 @@ impl Layout {
                     }
                 }
             }
-            units.push(byte(li));
+            // A text ends behind its last character, before an atomic inline that follows.
+            let last = li.checked_sub(1).filter(|&l| l >= first);
+            units.push(last.map_or(byte(li), |l| laid[l].0 + laid[l].1.len_utf8()));
             segments.push(Segment { node, units });
         }
         Some(Context { root, segments })
