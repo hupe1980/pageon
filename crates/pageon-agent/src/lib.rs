@@ -466,7 +466,21 @@ impl Episode {
     /// does not change). For views of the same page, such as set-of-marks.
     pub fn elements(&mut self, capture: &Capture) -> Vec<Element> {
         let page = Page::build(capture);
-        let lines = ax::reconciled(&page, &mut self.table, self.step);
+        let mut lines = ax::reconciled(&page, &mut self.table, self.step);
+        lines.retain(|l| !l.off);
+        self.of_lines(lines)
+    }
+
+    /// The elements the page has turned off (`inert`): the view shows them without a ref, and an
+    /// action on one by its name is told why it cannot be.
+    pub fn elements_off(&mut self, capture: &Capture) -> Vec<Element> {
+        let page = Page::build(capture);
+        let mut lines = ax::reconciled(&page, &mut self.table, self.step);
+        lines.retain(|l| l.off);
+        for l in &mut lines {
+            let role = l.text.split(' ').next().unwrap_or_default().len();
+            l.text.insert_str(role, &format!(" {}", l.key));
+        }
         self.of_lines(lines)
     }
 

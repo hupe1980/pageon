@@ -144,7 +144,7 @@ Content an agent should treat with care is marked:
 | `== frame e3 … third-party` | A cross-origin frame; the indented lines up to `== /frame` are its content |
 | `covered-by:e9` | All of the element that is on screen is under another one, `e9`: a person could not click it either. It reads `covered` when what lies over it has no ref |
 | `@behind e9: 88 lines until it closes; markdown shows them now` | A dialog or menu, `e9`, has the page to itself: the site hides the rest, or the dialog says that it is modal and covers every control on screen. The refs behind it stay valid, and to only read you need not answer the dialog |
-| `inert` | Shown, but the page has turned it off: it takes no click and no focus |
+| `button "Pay" inert` | Shown, but the page has turned it off: it takes no click and no focus, so it has no ref until it does |
 
 ## Budgets
 

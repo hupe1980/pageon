@@ -216,6 +216,8 @@ pub struct Line {
     chrome: bool,
     /// An open layer is over it.
     pub(crate) behind: bool,
+    /// The page has turned it off (`inert`): it has no ref in its text.
+    pub(crate) off: bool,
     /// One of many empty cells: one line stands for them ([`fold_spare`]).
     spare: bool,
     /// Where in a table it is, when its row is one line.
@@ -360,6 +362,7 @@ impl Line {
             landmark: None,
             chrome: false,
             behind: false,
+            off: false,
             spare: false,
             cell: None,
         }
@@ -1408,6 +1411,7 @@ impl<'a, 'b> Walker<'a, 'b> {
             landmark: self.landmark,
             chrome: self.chrome,
             behind: ctx.behind,
+            off: false,
             spare: self.spare,
             cell: self.cell,
         }
@@ -2057,7 +2061,15 @@ impl<'a, 'b> Walker<'a, 'b> {
         if self.table.is_none() {
             return true;
         }
-        let mut text = format!("{label} {r}");
+        // What the page has turned off has nothing to take hold of: of two buttons with one
+        // name, the agent sees the one that works. Behind a layer it keeps its ref, so that the
+        // page is the same when the layer closes.
+        let off = inert(node) && !ctx.behind;
+        let mut text = if off {
+            label.to_string()
+        } else {
+            format!("{label} {r}")
+        };
         if !name.is_empty() {
             let kids = node.child_ids.iter();
             let kids = kids.filter_map(|k| frame.ax_by_id.get(k.as_str()).copied());
@@ -2136,7 +2148,7 @@ impl<'a, 'b> Walker<'a, 'b> {
         if modal {
             text.push_str(" modal");
         }
-        if inert(node) && !ctx.behind {
+        if off {
             text.push_str(" inert");
         }
         match covered {
@@ -2167,7 +2179,8 @@ impl<'a, 'b> Walker<'a, 'b> {
         } else {
             LineKind::Element
         };
-        let l = self.line(r, ctx, kind, label, text, None);
+        let mut l = self.line(r, ctx, kind, label, text, None);
+        l.off = off;
         self.push(ctx, l, in_view);
         true
     }
@@ -3152,6 +3165,7 @@ impl Line {
             landmark: None,
             chrome: false,
             behind: false,
+            off: false,
             spare: false,
             cell: None,
         }

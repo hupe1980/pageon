@@ -273,13 +273,13 @@ impl<'s, E: Env> Tab<'s, E> {
                 .collect::<Vec<_>>()
         };
         let mut found = Vec::new();
-        // What is behind a dialog last: the action then says what to close.
-        for behind in [false, true] {
-            let elements = listed(if behind {
-                self.episode.elements_behind(capture)
-            } else {
-                self.episode.elements(capture)
-            });
+        // What is behind a dialog or turned off last: the action then says why it cannot be.
+        for among in [
+            pageon_agent::Episode::elements,
+            pageon_agent::Episode::elements_behind,
+            pageon_agent::Episode::elements_off,
+        ] {
+            let elements = listed(among(&mut self.episode, capture));
             found = of(&elements, &asked);
             // `button Refresh`, when nothing has all of it as its name.
             if found.is_empty()

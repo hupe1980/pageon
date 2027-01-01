@@ -3,7 +3,7 @@
 mod common;
 
 use common::*;
-use pageon::{LoadOptions, Session, Tab};
+use pageon::{Action, LoadOptions, Session, Tab};
 use pageon_env::{Env, Replay};
 
 const TOP: &str = "https://a.test/";
@@ -266,11 +266,38 @@ fn inert_without_a_layer_is_marked() {
         |tab| {
             let view = tab.observe_full();
             let line = |n: &str| view.lines().find(|l| l.contains(n)).unwrap_or_default();
-            assert!(line("Old").ends_with(" inert"), "{view}");
+            assert_eq!(line("Old").trim(), "button \"Old\" inert", "{view}");
             assert!(!line("New").contains("inert"), "{view}");
             assert!(view.contains("Text"), "{view}");
         },
     );
+}
+
+/// Steps of a form: the one that is off has a button of the same name (spec 244).
+#[test]
+fn a_name_finds_the_control_that_works() {
+    let page = "<section id=a inert><p>Basket</p><button onclick=\"o.textContent='one'\">Confirm</button></section>\
+        <section id=b><p>Address</p><button onclick=\"o.textContent='two';b.inert=true;a.inert=false\">Confirm</button></section>\
+        <button inert>Alone</button><p id=o></p>";
+    with(page, |tab| {
+        tab.observe();
+        let click = |tab: &mut Tab<'_, Replay>, name: &str| tab.act(Action::Click(name.into()));
+        let error = click(tab, "button \"Alone\"")
+            .err()
+            .map(|e| e.to_string())
+            .unwrap_or_default();
+        assert!(error.contains("inert"), "{error}");
+        click(tab, "button \"Confirm\"").unwrap_or_else(|e| panic!("{e}"));
+        let view = tab.observe_full();
+        assert!(view.contains("\"two\""), "{view}");
+        // The steps changed places, and so did the ref.
+        let refs = refs(&view, "button");
+        assert_eq!(refs.len(), 1, "{view}");
+        tab.act(Action::Click(refs[0].0.clone()))
+            .unwrap_or_else(|e| panic!("{e}"));
+        let view = tab.observe_full();
+        assert!(view.contains("\"one\""), "{view}");
+    });
 }
 
 #[test]

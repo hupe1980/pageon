@@ -35,6 +35,7 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- A control that the page has turned off (`inert`) has no ref, and a name finds the one that works: `click button "Confirm"` was refused when a step that is off had such a button too.
 - A page that can be read no longer waits 15 s for a `defer` or `async` script whose server is silent: after 5 s it goes on, and the view names the script.
 - `find` shows a text of a table with its row, below the names of the columns, and finds a row whose cells and column names hold all the words: `capital R-36811`.
 - Code editors that draw their own lines (Monaco, Ace, CodeMirror 5) can be written to: the view lists the field and each line, `line e7 "let a = 1;" nr:12`. Click a line, then `press End` and type.
