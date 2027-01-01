@@ -135,6 +135,8 @@ pub struct Tab<'s, E: Env> {
     challenge_tokens: Vec<String>,
     /// The last capture without the secrets.
     masked: std::cell::RefCell<Option<Masked>>,
+    /// The long text the agent reads in parts.
+    long: std::cell::RefCell<Option<(views::LongKey, crate::parts::Whole)>>,
     /// Where a frame sent the tab, with the frame's client, until the action ends.
     sent: Option<(pageon_net::Client, NavRequest)>,
 }
@@ -473,6 +475,7 @@ impl<'s, E: Env> Tab<'s, E> {
             refused_vendors: Vec::new(),
             challenge_tokens: Vec::new(),
             masked: std::cell::RefCell::default(),
+            long: std::cell::RefCell::default(),
             sent: None,
         };
         // History changes the page made while loading (a router's `replaceState`).

@@ -7,7 +7,61 @@ pub(super) fn page_text(s: &str) -> String {
     pageon_agent::quote::quote(s)
 }
 
+/// What a text to read in parts was made from. While it is the same, so is the text.
+#[derive(Debug, PartialEq)]
+pub(super) struct LongKey {
+    page: crate::capture::Key,
+    /// With `from` 0.
+    kind: crate::Dump,
+    budget: Budget,
+    /// Links carry the agent's refs.
+    refs: bool,
+    /// How many secrets are left out.
+    secrets: usize,
+    challenge_tokens: Vec<String>,
+}
+
 impl<'s, E: Env> Tab<'s, E> {
+    fn long_key(&self, mut kind: crate::Dump, budget: Budget, refs: bool) -> LongKey {
+        match &mut kind {
+            crate::Dump::Markdown(o) => o.from = 0,
+            crate::Dump::TextPart(from) => *from = 0,
+            _ => {}
+        }
+        LongKey {
+            page: crate::capture::Key::of(&self.doc),
+            kind,
+            budget,
+            refs,
+            secrets: self.session.secrets().len(),
+            challenge_tokens: self.challenge_tokens.clone(),
+        }
+    }
+
+    /// The part at `from` of the text `key` names. A text of several parts is made once.
+    fn long_part(&self, key: LongKey, from: usize) -> String {
+        let make = || match key.kind {
+            crate::Dump::Markdown(options) => {
+                let episode = key.refs.then_some(&self.episode);
+                crate::markdown::whole(&self.doc, key.budget, episode, options, &|s| self.redact(s))
+            }
+            _ => crate::markdown::whole_text(&self.redact(self.doc.dump(crate::Dump::Text))),
+        };
+        let mut kept = self.long.borrow_mut();
+        let whole = match kept.take() {
+            Some((k, whole)) if k == key => {
+                debug_assert_eq!(whole, make(), "a kept text is not the page's");
+                whole
+            }
+            _ => make(),
+        };
+        let part = self.redact(whole.part(key.budget, from));
+        if from > 0 || part.len() < whole.body.len() {
+            *kept = Some((key, whole));
+        }
+        part
+    }
+
     /// A view of the page within a budget, with secrets redacted.
     pub fn view(&self, kind: crate::Dump, budget: Budget) -> String {
         if kind == crate::Dump::Console {
@@ -33,20 +87,13 @@ impl<'s, E: Env> Tab<'s, E> {
         }
         if let crate::Dump::Markdown(options) = kind {
             let seen = self.episode.last_lines().is_some();
-            return self.redact(crate::markdown::render(
-                &self.doc,
-                budget,
-                seen.then_some(&self.episode),
-                options,
-                &|s| self.redact(s),
-            ));
+            return self.long_part(self.long_key(kind, budget, seen), options.from);
         }
         if kind == crate::Dump::Ax {
             return self.redact(pageon_agent::ax(&self.capture(), budget));
         }
         if let crate::Dump::TextPart(from) = kind {
-            let text = self.redact(self.doc.dump(crate::Dump::Text));
-            return crate::markdown::text_part(&text, budget, from);
+            return self.long_part(self.long_key(kind, budget, false), from);
         }
         self.redact(self.doc.view(kind, budget))
     }
@@ -338,11 +385,12 @@ impl<'s, E: Env> Tab<'s, E> {
             crate::Read::Named { target, roles } => self.by_name(&capture, target, roles)?,
             crate::Read::At(x, y) => self.describe_at(*x, *y),
             crate::Read::Markdown { budget, options } => {
-                // Reconcile inserted and removed links without advancing the observation.
-                self.episode.elements(&self.capture());
-                crate::markdown::render(&self.doc, *budget, Some(&self.episode), *options, &|s| {
-                    self.redact(s)
-                })
+                let key = self.long_key(crate::Dump::Markdown(*options), *budget, true);
+                if !matches!(&*self.long.borrow(), Some((k, _)) if *k == key) {
+                    // Reconcile inserted and removed links without advancing the observation.
+                    self.episode.elements(&capture);
+                }
+                self.long_part(key, options.from)
             }
             crate::Read::Data { budget } => {
                 let v = crate::data::page_data(&self.doc, *budget);

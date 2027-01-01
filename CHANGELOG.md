@@ -82,6 +82,7 @@ All notable changes to this project are documented here. The format follows
 
 ### Changed
 
+- The parts of a long page cost a few milliseconds each: the text is made once for all of them (18 parts of a table of 3,000 rows: 40 ms, was 760 ms). Views count their tokens faster.
 - Pages whose scripts ask for styles load faster: 16 recorded heavy pages need 13 % less CPU time, reddit.com 40 %. A computed `overflow`, `gap` or `border` needs no layout.
 - `view layouts` has no column `styles`. In Rust, `LayoutOptions::styles_only`, `Layout::has_boxes` and `LayoutCause::styles` are gone.
 - `browser_reset`, approvals and replays work with several tabs. Each step of a recording says in which tab it ran, and a reset gives tabs their handles back.

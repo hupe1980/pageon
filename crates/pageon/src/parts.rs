@@ -48,19 +48,20 @@ pub fn worded(mut view: String, surface: Surface) -> String {
 }
 
 /// A text to read in parts.
-pub(crate) struct Whole<'a> {
+#[derive(Debug, Default, PartialEq)]
+pub(crate) struct Whole {
     /// The line over each part.
-    pub header: &'a str,
-    pub body: &'a str,
+    pub header: String,
+    pub body: String,
     /// The body is pageon's Markdown: links between NULs, code fences, tables and marks stay
     /// whole. Plain text has none.
     pub markup: bool,
     /// The addresses of the links, by ref.
-    pub definitions: Option<&'a HashMap<String, String>>,
+    pub definitions: Option<HashMap<String, String>>,
     /// Where in the body begins what the page does not show.
     pub hidden_at: Option<usize>,
     /// The line under the first part that counts what the view does not hold.
-    pub count: Option<&'a str>,
+    pub count: Option<String>,
 }
 
 /// A position where a part may end.
@@ -71,7 +72,7 @@ struct Cut {
     fence: Option<usize>,
 }
 
-impl Whole<'_> {
+impl Whole {
     /// The part at `from`, within `budget`. A position inside a block is moved to its start.
     pub(crate) fn part(&self, budget: Budget, from: usize) -> String {
         if self.body.is_empty() {
@@ -92,28 +93,32 @@ impl Whole<'_> {
             let text = self.rendered(Some((start, cuts[n])));
             (budget.count(&text) <= budget.max_tokens).then_some(text)
         };
-        // Never tokenize the whole of a long text to keep a part of it: grow until it does not
-        // fit, then halve.
-        let last = cuts.len() - 1;
-        let (mut low, mut high, mut best) = (first, last, None);
-        let mut step = if len - start.at <= budget.max_tokens.saturating_mul(4) {
-            last - first
-        } else {
-            1
-        };
-        let mut bounded = false;
+        // To count a part takes longest, so the first guess is good: the blocks that fit when
+        // each is counted alone. From there in growing steps, then halving.
+        let mut left = budget.max_tokens.saturating_sub(budget.count(&self.header));
+        let alone = cuts[first..].windows(2).take_while(|w| {
+            let tokens = budget.count(&self.body[w[0].at..w[1].at]);
+            let fit = tokens <= left;
+            left = left.saturating_sub(tokens);
+            fit
+        });
+        let mut n = first + alone.count().max(1);
+        let (mut low, mut high, mut best) = (first, cuts.len() - 1, None);
+        let (mut step, mut over) = (1, false);
         while low < high {
-            let n = (low + step).min(high);
             if let Some(text) = fits(n) {
                 (best, low) = (Some(text), n);
             } else {
-                (high, bounded) = (n - 1, true);
+                (high, over) = (n - 1, true);
             }
-            step = if bounded {
-                (high - low).div_ceil(2)
-            } else {
-                step.saturating_mul(2)
+            n = match (&best, over) {
+                (Some(_), true) => low + (high - low).div_ceil(2),
+                (Some(_), false) => (low + step).min(high),
+                (None, _) => (high + 1)
+                    .saturating_sub(step)
+                    .clamp(low + 1, high.max(low + 1)),
             };
+            step *= 2;
         }
         let Some(best) = best else {
             // Not even one block: say so, and where to go on.
@@ -123,7 +128,7 @@ impl Whole<'_> {
             return if budget.count(&text) <= budget.max_tokens {
                 text
             } else {
-                self.header.to_owned()
+                self.header.clone()
             };
         };
         // A code block is not torn when most of the part comes before it.
@@ -267,7 +272,7 @@ impl Whole<'_> {
             ),
             self.after(end),
         );
-        let mut out = self.header.to_owned();
+        let mut out = self.header.clone();
         let mut add = |piece: &str| {
             if !piece.is_empty() {
                 if !out.is_empty() {
@@ -284,7 +289,7 @@ impl Whole<'_> {
             add(&text);
         }
         if start.at == 0 {
-            add(self.count.unwrap_or_default());
+            add(self.count.as_deref().unwrap_or_default());
         }
         if end.at < len {
             add(&self.more(end.at));
@@ -299,7 +304,7 @@ impl Whole<'_> {
         for (i, token) in text.split('\0').enumerate() {
             out.push_str(token);
             if i % 2 == 1
-                && let Some(map) = self.definitions
+                && let Some(map) = &self.definitions
                 && let Some((_, label)) = token.rsplit_once("][")
                 && let Some(r) = label.strip_suffix(']')
                 && let Some(url) = map.get(r)

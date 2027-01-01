@@ -58,15 +58,25 @@ fn piece_count(bytes: &[u8]) -> usize {
     count
 }
 
-/// First o200k match on a nonempty printable ASCII line without contractions.
-/// A non-alphanumeric prefix can attach to a word. Only a space can attach
-/// to punctuation. Leave the last space of an internal run for the next match.
+/// Whether [`ascii_piece_len`] knows the byte.
+fn plain(b: u8) -> bool {
+    matches!(b, b' '..=b'~' | b'\n' | b'\r' | b'\t')
+}
+
+fn breaks(b: u8) -> bool {
+    matches!(b, b'\n' | b'\r')
+}
+
+/// First o200k match on a nonempty text of [`plain`] bytes.
+/// A non-alphanumeric prefix can attach to a word, and a contraction ends one. Only a space can
+/// attach to punctuation, which takes the line breaks after it. A run of blanks goes up to its
+/// last line break; without one its last blank is left for the next match.
 fn ascii_piece_len(s: &[u8]) -> usize {
     let first = s[0];
     if first.is_ascii_digit() {
         return s.iter().take(3).take_while(|b| b.is_ascii_digit()).count();
     }
-    let mut end = usize::from(!first.is_ascii_alphanumeric());
+    let mut end = usize::from(!first.is_ascii_alphanumeric() && !breaks(first));
     if s.get(end).is_some_and(u8::is_ascii_alphabetic) {
         while s.get(end).is_some_and(u8::is_ascii_uppercase) {
             end += 1;
@@ -74,22 +84,62 @@ fn ascii_piece_len(s: &[u8]) -> usize {
         while s.get(end).is_some_and(u8::is_ascii_lowercase) {
             end += 1;
         }
-        return end;
+        return end + contraction(&s[end..]);
     }
-    if first == b' ' && !s.get(1).is_some_and(u8::is_ascii_punctuation) {
-        while s.get(end) == Some(&b' ') {
-            end += 1;
-        }
-        return end - usize::from(end > 1 && end < s.len());
+    let blanks = s.iter().take_while(|b| b.is_ascii_whitespace()).count();
+    if blanks > 0 && !(first == b' ' && s.get(1).is_some_and(u8::is_ascii_punctuation)) {
+        return match s[..blanks].iter().rposition(|&b| breaks(b)) {
+            Some(last) => last + 1,
+            None => blanks - usize::from(blanks > 1 && blanks < s.len()),
+        };
     }
     while s.get(end).is_some_and(u8::is_ascii_punctuation) {
+        end += 1;
+    }
+    while s.get(end).is_some_and(|&b| breaks(b) || b == b'/') {
         end += 1;
     }
     end
 }
 
+/// The length of `'s`, `'t`, `'re`, `'ve`, `'m`, `'ll` or `'d` at the start of `s`.
+fn contraction(s: &[u8]) -> usize {
+    let at = |i: usize| s.get(i).map(u8::to_ascii_lowercase);
+    match (at(0), at(1), at(2)) {
+        (Some(b'\''), Some(b's' | b't' | b'm' | b'd'), _) => 2,
+        (Some(b'\''), Some(b'r' | b'v'), Some(b'e')) | (Some(b'\''), Some(b'l'), Some(b'l')) => 3,
+        _ => 0,
+    }
+}
+
+/// The length of the lines at the start of `text` that no match crosses the end of: a match takes
+/// line breaks, the blanks between them, and a slash after them.
+fn lines_len(text: &str) -> usize {
+    let mut from = 0;
+    while let Some(i) = text[from..].find('\n') {
+        from += i + 1;
+        let next = text[from..]
+            .chars()
+            .find(|&c| !c.is_whitespace() || c == '\n' || c == '\r');
+        if !matches!(next, Some('\n' | '\r')) && !text[from..].starts_with('/') {
+            return from;
+        }
+    }
+    text.len()
+}
+
 pub(crate) fn count(text: &str) -> usize {
-    if text.bytes().all(|b| matches!(b, b' '..=b'~') && b != b'\'') {
+    let (mut rest, mut total) = (text, 0);
+    while !rest.is_empty() {
+        let (lines, tail) = rest.split_at(lines_len(rest));
+        total += count_lines(lines);
+        rest = tail;
+    }
+    total
+}
+
+fn count_lines(text: &str) -> usize {
+    if text.bytes().all(plain) {
         let mut rest = text.as_bytes();
         let mut total = 0;
         while !rest.is_empty() {
@@ -127,7 +177,7 @@ fn matches_reference() {
         check(&s.repeat(512));
     }
     let mut seed = 17u32;
-    let alphabet: Vec<_> = "AZabcd é\t🧡\n国字مرحبا9! ’_'".chars().collect();
+    let alphabet: Vec<_> = "AZabcd é\t🧡\n\r/国字مرحبا9! ’_'\u{a0}".chars().collect();
     for i in 0..10000 {
         let s: String = (0..i % 64)
             .map(|_| {
@@ -152,16 +202,23 @@ fn ascii_boundaries_match_reference() {
         }
         assert!(rest.is_empty());
     };
-    // Every ordering of letter cases, digits, punctuation and spaces through length six.
-    for n in 1..=6 {
-        for mut i in 0..5usize.pow(n) {
+    // Every ordering of letter cases, digits, punctuation, blanks and line breaks through length
+    // five.
+    let kinds = b"Aa0!/ \t\n\r'";
+    for n in 1..=5 {
+        for mut i in 0..kinds.len().pow(n) {
             let mut s = String::new();
             for _ in 0..n {
-                s.push(char::from(b"Aa0! "[i % 5]));
-                i /= 5;
+                s.push(char::from(kinds[i % kinds.len()]));
+                i /= kinds.len();
             }
             check(&s);
         }
+    }
+    for c in [
+        "'s", "'T", "'re", "'Ve", "'m", "'LL", "'d", "'x", "'l", "'r",
+    ] {
+        check(&format!("we{c} {c} WE{c}{c}s"));
     }
     check("   XMLParser123456789   HTTP2://a.b/   ");
 }

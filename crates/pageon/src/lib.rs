@@ -719,8 +719,10 @@ impl Document {
         match kind {
             Dump::Boxes => self.boxes(),
             Dump::Ax => self.ax(budget),
-            Dump::Markdown(o) => markdown::render(self, budget, None, o, &|s| s),
-            Dump::TextPart(from) => markdown::text_part(&self.dump(Dump::Text), budget, from),
+            Dump::Markdown(o) => {
+                markdown::whole(self, budget, None, o, &|s| s).part(budget, o.from)
+            }
+            Dump::TextPart(from) => markdown::whole_text(&self.dump(Dump::Text)).part(budget, from),
             Dump::Data => data::page_data(self, budget).to_string(),
             other => self.dump(other),
         }

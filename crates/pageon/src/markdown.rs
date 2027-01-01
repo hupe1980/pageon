@@ -159,7 +159,8 @@ struct Md<'a> {
     line: String,
 }
 
-pub(crate) fn render(
+/// The page as Markdown, to be read in parts of at most `budget`; `from` is not looked at.
+pub(crate) fn whole(
     doc: &Document,
     budget: Budget,
     episode: Option<&pageon_agent::Episode>,
@@ -167,10 +168,10 @@ pub(crate) fn render(
         links,
         whole_page,
         hidden,
-        from,
+        from: _,
     }: MarkdownOptions,
     redact: &dyn Fn(String) -> String,
-) -> String {
+) -> Whole {
     let episode = episode.filter(|_| links != MarkdownLinks::Inline);
     let layout = doc.layout();
     // Shadow trees: the composed page, as it renders.
@@ -280,7 +281,7 @@ pub(crate) fn render(
     if budget.count(&header) > budget.max_tokens / 2 {
         header = format!("@markdown v2 \"…\" … budget:{budget}");
         if budget.count(&header) > budget.max_tokens {
-            return String::new();
+            return Whole::default();
         }
     }
     // Secrets go before the text is cut: half a secret would not be found.
@@ -297,33 +298,27 @@ pub(crate) fn render(
             let _ = write!(body, "{HIDDEN}\n\n{unseen}");
         }
     }
-    let whole = Whole {
-        header: &header,
-        body: &body,
+    Whole {
+        header,
+        body,
         markup: true,
-        definitions: definitions.as_ref(),
+        definitions,
         hidden_at,
-        count: count.as_deref(),
-    };
-    whole.part(budget, from)
+        count,
+    }
 }
 
-/// The part at `from` of the plain text of a page.
-pub(crate) fn text_part(text: &str, budget: Budget, from: usize) -> String {
+/// The plain text of a page, to be read in parts.
+pub(crate) fn whole_text(text: &str) -> Whole {
     // A line of the page must not pass for one that pageon adds at the end.
     let mut text = format!("\n{text}");
     for mark in [MORE, "@writes "] {
         text = text.replace(&format!("\n{mark}"), &format!("\n {mark}"));
     }
-    let whole = Whole {
-        header: "",
-        body: text[1..].trim_end(),
-        markup: false,
-        definitions: None,
-        hidden_at: None,
-        count: None,
-    };
-    whole.part(budget, from)
+    Whole {
+        body: text[1..].trim_end().to_owned(),
+        ..Whole::default()
+    }
 }
 
 fn destination(url: &str) -> String {

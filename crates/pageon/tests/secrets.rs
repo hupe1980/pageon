@@ -391,6 +391,43 @@ fn no_part_of_a_long_page_holds_half_a_secret() {
     }
 }
 
+/// The text of a page that was read before the secret was known is not read on.
+#[test]
+fn a_secret_typed_between_two_parts_is_hidden_in_the_next() {
+    let line = format!("<p>The word is {PASSWORD}.</p>").repeat(300);
+    let page = format!("<input id=pw type=password aria-label=Password>{line}");
+    let env = vault(Replay::new(site(vec![html("https://shop.test/", &page)])));
+    let session = Session::new(&env);
+    let mut tab = session
+        .open("https://shop.test/", LoadOptions::default())
+        .unwrap_or_else(|e| panic!("{e}"));
+    let kinds = |from| {
+        let markdown = pageon::MarkdownOptions {
+            from,
+            ..Default::default()
+        };
+        [Dump::TextPart(from), Dump::Markdown(markdown)]
+    };
+    let budget = Budget::o200k(300);
+    for kind in [0, 1] {
+        for from in [0, 500] {
+            let part = tab.view(kinds(from)[kind], budget);
+            assert!(part.contains(PASSWORD), "{part}");
+        }
+    }
+    tab.act(
+        "type \"Password\" secret://shop"
+            .parse()
+            .unwrap_or_else(|e| panic!("{e}")),
+    )
+    .unwrap_or_else(|e| panic!("{e}"));
+    for kind in kinds(500) {
+        let part = tab.view(kind, budget);
+        assert!(part.contains("secret://shop"), "{part}");
+        assert!(!part.contains(PASSWORD), "{part}");
+    }
+}
+
 /// A view cuts a long name, and half a secret would not be found in it.
 #[test]
 fn a_secret_is_hidden_before_a_text_is_cut() {

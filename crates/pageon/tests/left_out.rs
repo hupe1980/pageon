@@ -238,6 +238,68 @@ fn a_long_page_is_read_to_its_end() {
     assert!(past.starts_with("@more nothing is left"), "{past}");
 }
 
+/// The text of a tab is made once for all its parts, and again when the page is another.
+#[test]
+fn a_part_shows_the_page_as_it_is() {
+    let rows: String = (0..800).map(|i| format!("<p>Firm {i}</p>")).collect();
+    let firms = format!(
+        "<button onclick=\"last.innerHTML = 'Closed <a href=/why>since May</a>'\">Close</button>
+         <a href=/next>Next</a>{rows}<p id=last>Open until May</p>"
+    );
+    let env = pageon::Replay::new(common::site(vec![
+        common::html("https://a.test/", &firms),
+        common::html("https://a.test/next", &rows.replace("Firm", "Shop")),
+    ]));
+    let session = pageon::Session::new(env);
+    let mut tab = session
+        .open("https://a.test/", pageon::LoadOptions::default())
+        .unwrap_or_else(|e| panic!("{e}"));
+    tab.observe();
+    let budget = Budget::o200k(600);
+    let markdown = |from| MarkdownOptions {
+        from,
+        ..Default::default()
+    };
+    let read = |tab: &mut pageon::Tab<'_, _>, from| {
+        let options = markdown(from);
+        let same = tab.read(&pageon::Read::Markdown { budget, options });
+        let parts = [
+            tab.view(Dump::TextPart(from), budget),
+            tab.view(Dump::Markdown(options), budget),
+        ];
+        assert_eq!(same.as_ref().ok(), Some(&parts[1]));
+        parts
+    };
+    let last = |tab: &mut pageon::Tab<'_, _>, kind: usize| {
+        let (mut from, mut parts) = (0, 0);
+        loop {
+            let part = read(tab, from)[kind].clone();
+            parts += 1;
+            match part.rsplit_once(": from=") {
+                Some((_, at)) => from = at.parse().unwrap_or_else(|e| panic!("{at}: {e}")),
+                None => return (from, parts, part),
+            }
+        }
+    };
+    let ends = [last(&mut tab, 0), last(&mut tab, 1)];
+    for (from, parts, part) in &ends {
+        assert!(*from > 0 && *parts > 4, "{parts}");
+        assert!(part.contains("Open until May"), "{part}");
+    }
+    for (step, said) in [
+        ("click \"Close\"", "since May"),
+        ("click \"Next\"", "Shop 79"),
+    ] {
+        tab.act(step.parse().unwrap_or_else(|e| panic!("{e}")))
+            .unwrap_or_else(|e| panic!("{step}: {e}"));
+        for (kind, (from, ..)) in ends.iter().enumerate() {
+            let part = &read(&mut tab, *from - 200)[kind];
+            assert!(part.contains(said), "{step}: {part}");
+            assert!(!part.contains("Open until May"), "{step}: {part}");
+        }
+    }
+}
+
 #[test]
 fn a_part_says_what_it_begins_in() {
     let rows: String = (0..200)

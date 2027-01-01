@@ -145,6 +145,7 @@ impl<'s, E: Env> Tab<'s, E> {
                 out.refusal.clone_from(&doc.refusal);
                 self.close_streams();
                 self.doc = doc;
+                self.long.take();
                 if let Some(page) = self.doc.page.clone() {
                     self.keep_files(&page, out);
                 }
