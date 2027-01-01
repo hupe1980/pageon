@@ -467,6 +467,8 @@ fn refusal_is_recoverable_and_dialog_answer_is_local() {
     ok(&pageon(&dir, &["open", &page, "--allow-files"]));
     assert!(!pageon(&dir, &["open", "data:bad"]).status.success());
     assert!(ok(&pageon(&dir, &["view"])).contains("Ask"));
+    assert!(ok(&pageon(&dir, &["click", "e1"])).contains("to agree"));
+    ok(&pageon(&dir, &["view", "text", "--whole-page"]));
     assert!(ok(&pageon(&dir, &["click", "e1", "--dialog", "accept"])).contains("yes"));
     assert!(ok(&pageon(&dir, &["click", "e1"])).contains("no"));
     assert!(ok(&pageon(&dir, &["click", "e2", "--dialog", "Ada"])).contains("Ada"));

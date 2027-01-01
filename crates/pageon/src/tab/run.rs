@@ -832,7 +832,8 @@ impl<'s, E: Env> Tab<'s, E> {
                                     role: self
                                         .target_of(action)
                                         .map_or_else(|| "element".into(), |(_, t)| t.role),
-                                    editable: engine.editable(live.realm, node).is_some(),
+                                    editable: engine.takes_text(live.realm, node)
+                                        || engine.stated_range(live.realm, node).is_some(),
                                     starts: engine.text_start(live.realm, node, 60),
                                     text,
                                 });
@@ -920,7 +921,8 @@ impl<'s, E: Env> Tab<'s, E> {
         })
     }
 
-    /// Whether `r` is a dropdown or a list that a page made itself, not a `<select>`.
+    /// Whether `r` is a radio button, or a dropdown or a list that a page made itself, not a
+    /// `<select>`.
     /// A menu is none: its items are commands, which are clicked (and which a plugin that
     /// watches clicks sees).
     fn opens_a_list(&mut self, r: &str) -> bool {
@@ -939,7 +941,7 @@ impl<'s, E: Env> Tab<'s, E> {
             })
             .is_some_and(|(native, popup)| {
                 let role = line.split(' ').next().unwrap_or_default();
-                let made = matches!(role, "combobox" | "listbox")
+                let made = matches!(role, "combobox" | "listbox" | "radio")
                     || popup.is_some_and(|p| matches!(p.as_str(), "listbox" | "tree"));
                 !native && made
             })
@@ -954,8 +956,15 @@ impl<'s, E: Env> Tab<'s, E> {
     }
 
     /// Chooses in a list that a page made itself, as a person does: open it, type to narrow it
-    /// when it does not show the option, and click the option.
+    /// when it does not show the option, and click the option. In a group of radio buttons the
+    /// options are the buttons.
     fn choose(&mut self, r: &str, values: &[String], out: &mut Outcome) -> Result<(), ActionError> {
+        if values.len() > 1 && self.line_of(r).starts_with("radio ") {
+            return Err(ActionError::NotActionable {
+                target: r.into(),
+                reason: Reason::OneOption,
+            });
+        }
         for value in values {
             let mut options = self.list_options(r);
             if !self.shows_its_list(r) {
@@ -1003,7 +1012,7 @@ impl<'s, E: Env> Tab<'s, E> {
 
     /// Whether the list of `r` is open, or `r` is the list.
     fn shows_its_list(&mut self, r: &str) -> bool {
-        if self.line_of(r).starts_with("listbox ") {
+        if matches!(self.line_of(r).split(' ').next(), Some("listbox" | "radio")) {
             return true;
         }
         let Ok((frame, node)) = self.locate(r) else {
@@ -1024,18 +1033,25 @@ impl<'s, E: Env> Tab<'s, E> {
     }
 
     /// The refs and names of the options that `r` shows now: those in it or in the list it
-    /// names, else every option in its document.
+    /// names, else every option in its document. Those of a radio button are its group.
     fn list_options(&mut self, r: &str) -> Vec<(String, String)> {
         let Ok((frame, node)) = self.locate(r) else {
             return Vec::new();
         };
         let capture = self.capture();
         let all = self.episode.elements(&capture);
+        let radio = all
+            .iter()
+            .any(|e| e.reference == r && e.line.starts_with("radio "));
         let options: Vec<_> = all
             .into_iter()
             .filter_map(|e| {
                 let (role, r, name) = crate::workflow::element(&e.line)?;
-                let option = matches!(role.as_str(), "option" | "treeitem");
+                let option = match role.as_str() {
+                    "option" | "treeitem" => !radio,
+                    "radio" => radio,
+                    _ => false,
+                };
                 let (at, id) = self.doc.node_for(&e.target).filter(|_| option)?;
                 (at == frame).then_some((id, r, name))
             })
@@ -1044,6 +1060,11 @@ impl<'s, E: Env> Tab<'s, E> {
             return Vec::new();
         };
         let dom = doc.dom();
+        if radio {
+            let group = radio_group(dom, node);
+            let own = options.into_iter().filter(|(id, ..)| group.contains(id));
+            return own.map(|(_, r, n)| (r, n)).collect();
+        }
         let ids = dom
             .get(node)
             .and_then(|n| n.attr("aria-controls").or(n.attr("aria-owns")));
@@ -1416,4 +1437,22 @@ impl<'s, E: Env> Tab<'s, E> {
             });
         }
     }
+}
+
+/// The radio buttons of the group of `node`: those a browser lets one of be checked, or what the
+/// nearest `radiogroup` holds when the page made them itself.
+fn radio_group(dom: &pageon_dom::Dom, node: NodeId) -> Vec<NodeId> {
+    let named = |id, role| dom.get(id).is_some_and(|n| n.attr("role") == Some(role));
+    if dom.get(node).is_some_and(|n| n.is_html("input")) {
+        return pageon_dom::forms::radio_group(dom, node);
+    }
+    let Some(group) = dom.ancestors(node).find(|a| named(*a, "radiogroup")) else {
+        return vec![node];
+    };
+    dom.traverse(group)
+        .filter_map(|e| match e {
+            pageon_dom::Edge::Enter(d) if named(d, "radio") => Some(d),
+            _ => None,
+        })
+        .collect()
 }

@@ -166,7 +166,8 @@ A page nested deeper than 400 levels ends in a line that says so: what is deeper
 `full` (the default) shows everything above. `compact` keeps every element, landmark,
 heading, alert, status line and frame, and leaves out text runs; the header ends in
 `detail:compact`. It saves the most on text-heavy pages such as documentation; read
-the text with the `markdown` view when you need it.
+the text with the `markdown` view when you need it. An observation that names a level shows
+the whole page in it, and later ones keep it.
 
 ## One part of the page
 

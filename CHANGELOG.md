@@ -35,6 +35,8 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- `select` on a radio button clicks the button of its group that has the name: `select e5 Express`.
+- A `confirm` or `prompt` that was dismissed because nobody answered says how the same action agrees.
 - Controls that a page shows only under the pointer (row actions, carousel arrows) are in the view, marked `on-hover`, and an action on one moves the pointer there first. They were left out. What no pointer shows stays hidden, and so do the entries of hover menus.
 - A rich text editor shows its paragraphs, each with a ref: `line e5 "the key" item`. `click`, `type` and `select` take one.
 - The view shows what is selected in a field or an editor: `selected:"Monday"`. `select` finds a passage across paragraphs as the view writes it, and says when the text is in several places.
@@ -105,6 +107,9 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
+- An observation that names a `detail` shows the page. It said "no change" when the page was as before.
+- The error of `select` on a control without text to select names `type` or `click`.
+- `view` of the text takes `whole_page`, which it is anyway.
 - In an editor the focus stays with the editor, as in Chrome: a click gave it to the paragraph, and buttons such as Bold, which ask who has the focus, did nothing.
 - `type` and `paste` into a part of an editor change that part. They replaced, or went to the end of, the whole text.
 - Up and Down in an editor go to the next line over the gap between paragraphs, and keep their column. They stopped at the gap.

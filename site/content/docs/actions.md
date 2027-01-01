@@ -24,7 +24,7 @@ toggling labels).
 | Upload staged files into a file input, the chooser a button opens, or a drop zone | `upload e9 cv` · `upload e9 cv,photo` · `upload e9 download:1` |
 | Press a key, a chord or a sequence on the focused element | `press Enter` · `press ctrl+a` · `press shift+Tab` · `press Down Down Enter` · `press Tab x3` |
 | Hold a key (ms of virtual time, with key repeat) | `hold shift 2000` |
-| Select options by label or value, or text in any element | `select e7 Germany` · `select e5 quick brown` |
+| Select options or a radio button by label, or text in any element | `select e7 Germany` · `select e5 quick brown` |
 | Paste text into an element, or at the focused caret | `paste e9 Thanks for the review` · `paste "text"` |
 | Hover, which also opens menus that a stylesheet opens (`:hover`) | `hover e2` · `hover 120,40` |
 | Drag an element onto another, or onto a named region, group, list or heading | `drag e3 e7` · `drag e3 region "Done"` |
@@ -75,7 +75,7 @@ Case and extra whitespace do not matter; every other difference does. When sever
 
 ## Answer a page dialog
 
-Pass `--dialog accept` for a confirmation or plain text for a prompt; text accepts confirmations too. It applies to one action, and the next uses the session default (dismiss). Answers can be recorded, so never put credentials in them. A recording with `--dialog` answers does not compile to a workflow.
+Pass `--dialog accept` for a confirmation or plain text for a prompt; text accepts confirmations too. It applies to one action, and the next uses the session default (dismiss). The result of an action whose question was dismissed says so, and how to agree. Answers can be recorded, so never put credentials in them. A recording with `--dialog` answers does not compile to a workflow.
 
 ## Recover from input errors
 
@@ -86,7 +86,7 @@ If an outcome says `no click on it`, the element moved or went away between pres
 pageon checks every key in a sequence before sending the first one. If `pageon press "Tab Enterr"` suggests `Enter`, retry with `pageon press "Tab Enter"`. Use `+` for the plus key and `ctrl++` for Control and plus together.
 
 To replace a textbox value use `type e4 Alice`. 
-`select e4 Germany` chooses an option by its label, in a `<select>` (there also by value) and in a dropdown or list the page made itself: pageon opens it, types to narrow it when the option is not shown, and clicks the option. An option that is not there is an error that lists those that are. A menu is no list of options: click it, then its item. On ordinary text, `select` highlights an existing substring.
+`select e4 Germany` chooses an option by its label, in a `<select>` (there also by value) and in a dropdown or list the page made itself: pageon opens it, types to narrow it when the option is not shown, and clicks the option. Given any radio button of a group, `select e5 Express` clicks the one so named. An option that is not there is an error that lists those that are. A menu is no list of options: click it, then its item. On ordinary text, `select` highlights an existing substring.
 
 ## Scrolling
 

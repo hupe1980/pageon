@@ -59,6 +59,7 @@ export class Tab {
    * The whole page on the first call, then what changed since (`full`: the whole page again).
    * `ref` reads one part of the page: a ref or a name.
    * `detail: "compact"` leaves text runs out of this and later views, `"full"` brings them back.
+   * Naming one shows the whole page.
    */
   async observe(
     options: CallOptions & ({ full?: boolean; detail?: "full" | "compact"; ref?: never } | { ref: string }) = {},

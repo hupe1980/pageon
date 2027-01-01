@@ -637,7 +637,7 @@ class AsyncTab:
         the whole page). ``ref`` reads one part of the page: a ref or a name.
 
         ``detail="compact"`` leaves text runs out of this and later views; ``"full"`` brings
-        them back."""
+        them back. Naming one shows the whole page."""
         if ref is not None:
             return text_of(await self._call("browser_observe", {"ref": ref}))
         args: Json = {"full": full or not self._observed}

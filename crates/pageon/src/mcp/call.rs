@@ -113,7 +113,7 @@ pub(super) fn call_tool(
             );
         }
         "browser_observe" => {
-            let full = args.get("full").and_then(Value::as_bool).unwrap_or(false);
+            let mut full = args.get("full").and_then(Value::as_bool).unwrap_or(false);
             if let Some(d) = args.get("detail") {
                 let detail = d
                     .as_str()
@@ -125,6 +125,8 @@ pub(super) fn call_tool(
                         )
                     })?;
                 b.set_detail(detail);
+                // Who names a detail wants to see the page in it.
+                full = true;
             }
             if let Some(r) = args.get("ref").and_then(Value::as_str) {
                 let part = crate::Read::Page {
@@ -264,6 +266,9 @@ pub(super) fn call_tool(
                     (Dump::Markdown(_), _) => {
                         return Err((-32602, format!("browser_view: {name} must be a boolean")));
                     }
+                    // What the view does anyway.
+                    (_, Some(&Value::Bool(false))) => {}
+                    (Dump::TextPart(_), Some(&Value::Bool(true))) if name == "whole_page" => {}
                     _ => {
                         return Err((
                             -32602,

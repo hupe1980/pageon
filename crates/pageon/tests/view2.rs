@@ -385,11 +385,24 @@ fn detail_levels_switch_per_call() {
         for kept in ["# \"Guide\"", "alert \"Saved\"", "button e1 \"Next\""] {
             assert!(compact.contains(kept), "{kept}: {compact}");
         }
+        // Naming it again shows the page again, changed or not.
+        let same = s.text("browser_observe", json!({"detail": "compact"}));
+        let lines = |view: &str| view.split_once('\n').map(|(_, rest)| rest.to_owned());
+        assert_eq!(lines(&same), lines(&compact));
         // Later replies stay compact; full brings text back.
         let again = s.text("browser_observe", json!({"full": true}));
         assert!(!again.contains("A long paragraph"), "{again}");
         let back = s.text("browser_observe", json!({"detail": "full"}));
         assert!(back.contains("A long paragraph"), "{back}");
+        // The text is the whole page anyway, and holds no links to leave out.
+        let text = s.text("browser_view", json!({"kind": "text"}));
+        let same = json!({"kind": "text", "whole_page": true, "links": false});
+        assert_eq!(
+            s.text("browser_view", same).lines().nth(1),
+            text.lines().nth(1)
+        );
+        let links = s.call("browser_view", json!({"kind": "text", "links": true}));
+        assert_eq!(links["structuredContent"]["error"]["kind"], "bad_arguments");
         let bad = s.call("browser_observe", json!({"detail": "tiny"}));
         assert_eq!(
             bad["structuredContent"]["error"]["kind"], "bad_arguments",

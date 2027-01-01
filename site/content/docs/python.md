@@ -215,7 +215,7 @@ send, `run(response_content)` returns the results to send back. See
 
 | Method | Returns |
 | --- | --- |
-| `observe(full=False, detail=None, *, ref=None)` | The full view on the first call after open, then changes unless `full=True`; `detail="compact"` leaves text runs out; `ref` reads [one part](@/docs/views.md#one-part-of-the-page) |
+| `observe(full=False, detail=None, *, ref=None)` | The full view on the first call after open, then changes unless `full=True` or a `detail` is named; `detail="compact"` leaves text runs out from then on; `ref` reads [one part](@/docs/views.md#one-part-of-the-page) |
 | `find(query, limit=20, *, under=None)` | `tab.find("product 7")` lists complete matches first. Use `under` for one unique heading ([finding elements](@/docs/views.md#finding-elements)) |
 | `markdown(*, from_=0, links=False, whole_page=False, hidden=False)` | The main content. Use `links=True` for [Markdown destinations](@/docs/views.md#reading-links) and `hidden=True` for [what the page does not show](@/docs/views.md#what-the-page-hides); `from_` reads on in a [long page](@/docs/views.md#long-pages) |
 | `view(kind, *, from_=0)` | `"text"`, `"requests"`, `"errors"` or `"console"` |

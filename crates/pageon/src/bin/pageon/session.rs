@@ -673,7 +673,10 @@ fn tool_call(
                 eprintln!("error: --from applies to view markdown and view text");
                 return Err(ExitCode::from(2));
             }
-            _ if (links || whole_page || hidden) && !matches!(kind, ViewKind::Markdown) => {
+            // The text is the whole page anyway.
+            _ if (links || hidden || (whole_page && !matches!(kind, ViewKind::Text)))
+                && !matches!(kind, ViewKind::Markdown) =>
+            {
                 let flag = match (links, whole_page) {
                     (true, _) => "--links",
                     (_, true) => "--whole-page",

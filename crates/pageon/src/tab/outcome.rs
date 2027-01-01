@@ -368,6 +368,15 @@ pub(super) const MAX_NAMED_FAILURES: usize = 3;
 /// Most requests a page's list keeps; the oldest go first.
 pub(super) const MAX_REQUESTS: usize = 2000;
 
+impl Outcome {
+    /// Whether the action can carry an answer to a dialog and had none.
+    fn may_answer(&self) -> bool {
+        let verb = self.action.split(' ').next().unwrap_or_default();
+        matches!(verb, "click" | "type" | "select" | "paste" | "press")
+            && !self.action.ends_with(" dialog \"dismiss\"")
+    }
+}
+
 impl fmt::Display for Outcome {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let q = |s: &str| pageon_agent::quote::quote(&pageon_agent::quote::clip(s, 300));
@@ -435,7 +444,12 @@ impl fmt::Display for Outcome {
                     "dialog {} {:?} → {}{}",
                     d.kind,
                     d.message,
-                    if d.accepted { "accepted" } else { "dismissed" },
+                    match d.accepted {
+                        true => "accepted",
+                        false if self.may_answer() =>
+                            "dismissed (to agree, repeat the action with dialog \"accept\")",
+                        false => "dismissed",
+                    },
                     d.answer
                         .as_deref()
                         .map(|a| format!(" {}", q(a)))

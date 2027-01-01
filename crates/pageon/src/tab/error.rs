@@ -308,6 +308,8 @@ impl ActionError {
             Self::Malformed { example, .. } => format!("write it as {example}"),
             Self::NoSuchText { target, role, editable: true, .. } =>
                 format!("{target} is a {role}. Use type to change its value"),
+            Self::NoSuchText { target, role, starts, .. } if starts.is_empty() =>
+                format!("{target} is a {role} without text. Use click on it"),
             Self::NoSuchText { starts, role, .. } => format!(
                 "select text in this {role} (it reads {})",
                 pageon_agent::quote::quote(starts)
