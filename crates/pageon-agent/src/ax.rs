@@ -1001,6 +1001,8 @@ struct Walker<'a, 'b> {
     chrome: bool,
     /// Of several alike the active one, by frame.
     chosen: HashMap<usize, HashMap<usize, &'static str>>,
+    /// Names that several radio buttons of a frame have.
+    alike: HashMap<usize, HashSet<String>>,
     /// Something nested deeper than [`MOST_NESTED`] was left out.
     cut: bool,
     /// The grid being walked.
@@ -1227,6 +1229,7 @@ impl<'a, 'b> Walker<'a, 'b> {
             landmark: None,
             chrome: false,
             chosen: HashMap::new(),
+            alike: HashMap::new(),
             cut: false,
             grid: None,
             spare: false,
@@ -1525,7 +1528,7 @@ impl<'a, 'b> Walker<'a, 'b> {
                 && self.element(
                     f,
                     node,
-                    "clickable",
+                    word_of(frame, dom),
                     &content_name(frame, &children),
                     key.as_ref(),
                     dom,
@@ -1728,7 +1731,9 @@ impl<'a, 'b> Walker<'a, 'b> {
                         ctx.in_modal,
                     );
                     inner.block = ctx.block;
-                    for c in held(frame, r, &name, &children) {
+                    let arrow = r == "treeitem" && prop(node, "expanded").is_some();
+                    let arrow = arrow.then(|| arrow_of(frame, &children)).flatten();
+                    for c in arrow.into_iter().chain(held(frame, r, &name, &children)) {
                         self.walk(f, c, &inner, guard + 1);
                     }
                 }
@@ -1792,6 +1797,11 @@ impl<'a, 'b> Walker<'a, 'b> {
                 l.runs_on = prop_true(node, RUNS_ON);
                 self.push(ctx, l, in_view);
             }
+            // One the page made clickable: a click sets it.
+            r if matches!(r, "progressbar" | "meter")
+                && !ctx.suppress_text
+                && dom.is_some_and(|d| hand_starts(frame, d))
+                && self.element(f, node, r, &name, key.as_ref(), dom, ctx, in_view, false) => {}
             // Read like text: nothing can be done to them.
             r if matches!(r, "progressbar" | "meter")
                 && !ctx.suppress_text
@@ -1823,7 +1833,7 @@ impl<'a, 'b> Walker<'a, 'b> {
                     self.element(
                         f,
                         node,
-                        "clickable",
+                        word_of(frame, dom),
                         &normalize(&text),
                         key.as_ref(),
                         dom,
@@ -1948,6 +1958,7 @@ impl<'a, 'b> Walker<'a, 'b> {
         if let Some(d) = dom {
             match visibility(frame, d) {
                 Visibility::Visible => {}
+                Visibility::Hidden if role == "combobox" && in_a_box(frame, d) => {}
                 Visibility::Hidden => {
                     let labelled = label_of(frame, d)
                         .is_some_and(|l| visibility(frame, l) == Visibility::Visible);
@@ -1991,12 +2002,15 @@ impl<'a, 'b> Walker<'a, 'b> {
         }
         let mut text = format!("{label} {r}");
         if !name.is_empty() {
-            let prefix = dom.map(|d| name_prefix(&frame.dom[d], name)).unwrap_or("");
-            text.push(' ');
-            text.push_str(prefix);
             let kids = node.child_ids.iter();
             let kids = kids.filter_map(|k| frame.ax_by_id.get(k.as_str()).copied());
             let kids: Vec<usize> = kids.collect();
+            // A title that repeats the text is no other name.
+            let prefix = dom
+                .map(|d| name_prefix(&frame.dom[d], name))
+                .filter(|p| !p.is_empty() && normalize(&descendant_text(frame, &kids)) != name);
+            text.push(' ');
+            text.push_str(prefix.unwrap_or(""));
             text.push_str(&quote(&strike_in(frame, &kids, clip(name, MAX_NAME))));
         } else if let Some(hint) = hint_at(frame, node, role) {
             text.push_str(&format!(" hint:{hint}"));
@@ -2025,6 +2039,9 @@ impl<'a, 'b> Walker<'a, 'b> {
         }
         if let Some(d) = dom {
             text.push_str(&limits(&frame.dom[d], role));
+            if role == "radio" {
+                text.push_str(&self.which(f, d, name));
+            }
         }
         if role == "combobox" {
             text.push_str(&OPTIONS.of(&options(frame, node), 40));
@@ -2093,6 +2110,31 @@ impl<'a, 'b> Walker<'a, 'b> {
         let l = self.line(r, ctx, kind, label, text, None);
         self.push(ctx, l, in_view);
         true
+    }
+
+    /// ` 4 of 5`: which one a radio button is, where others have the same name (stars).
+    fn which(&mut self, f: usize, d: usize, name: &str) -> String {
+        let page = self.page;
+        let frame = &page.frames[f];
+        let count = |a| frame.dom[d].attr(a)?.trim().parse::<u32>().ok();
+        let (Some(at), Some(of)) = (count("aria-posinset"), count("aria-setsize")) else {
+            return String::new();
+        };
+        let alike = self.alike.entry(f).or_insert_with(|| {
+            let (mut seen, mut twice) = (HashSet::new(), HashSet::new());
+            for n in frame.ax.iter().filter(|n| role_of(n) == "radio") {
+                let name = name_of(n);
+                if !seen.insert(name.clone()) {
+                    twice.insert(name);
+                }
+            }
+            twice
+        });
+        if alike.contains(name) {
+            format!(" {at} of {of}")
+        } else {
+            String::new()
+        }
     }
 
     /// The page's word for the active one of several, when `d` is it.
@@ -2466,6 +2508,31 @@ struct Inside {
     region: bool,
 }
 
+/// Whether `d` is only transparent, in a box that a person sees: component libraries lay the
+/// field of a list that opens over the value they show.
+fn in_a_box(frame: &crate::page::FramePage, d: usize) -> bool {
+    let n = &frame.dom[d];
+    let clear = n
+        .layout
+        .as_ref()
+        .is_some_and(|l| l.opacity <= 0.01 && l.visibility == "visible" && l.bounds.area() >= 1.0);
+    if !clear || n.attr("role") != Some("combobox") {
+        return false;
+    }
+    // The nearest element around it that has a size.
+    let around = std::iter::successors(n.parent, |&p| frame.dom[p].parent)
+        .take(4)
+        .take_while(|&p| {
+            let l = frame.dom[p].layout.as_ref();
+            l.is_none_or(|l| l.opacity > 0.01)
+        })
+        .find(|&p| {
+            let l = frame.dom[p].layout.as_ref();
+            l.is_some_and(|l| l.bounds.area() >= 1.0)
+        });
+    around.is_some_and(|p| visibility(frame, p) == Visibility::Visible)
+}
+
 /// Lists and tables: a hand cursor on one is meant for its items.
 fn is_list(node: &crate::page::DomNode<'_>) -> bool {
     matches!(
@@ -2514,6 +2581,25 @@ fn dragged(n: &crate::page::DomNode) -> bool {
     n.attr("draggable")
         .is_some_and(|v| v.eq_ignore_ascii_case("true"))
         || n.layout.as_ref().is_some_and(|l| l.cursor == "grab")
+        || resizes(n)
+}
+
+/// The edge between two parts that a person moves: the cursor over it says so.
+fn resizes(n: &crate::page::DomNode) -> bool {
+    let cursor = n.layout.as_ref().map_or("", |l| l.cursor);
+    matches!(
+        cursor,
+        "col-resize" | "row-resize" | "ew-resize" | "ns-resize"
+    )
+}
+
+/// The word of the line for an element that takes clicks or a drag and has no role for it.
+fn word_of(frame: &crate::page::FramePage, dom: Option<usize>) -> &'static str {
+    if dom.is_some_and(|d| resizes(&frame.dom[d])) {
+        "splitter"
+    } else {
+        "clickable"
+    }
 }
 
 /// Whether `d` takes clicks, the focus or a drag itself, and whether a person sees that it
@@ -2563,7 +2649,7 @@ fn takes_clicks(
     let short = text.chars().count() <= MAX_NAME && name.chars().count() <= MAX_NAME;
     let one = !inside.controls && inside.items < 2 && short;
     // A hand on something without a name, beside what has one, tells an agent nothing.
-    if one && !listens && text.is_empty() && name.is_empty() {
+    if one && !listens && text.is_empty() && name.is_empty() && !resizes(&frame.dom[d]) {
         return Takes::Nothing;
     }
     if one {
@@ -2771,6 +2857,21 @@ pub(crate) fn hint_at(frame: &crate::page::FramePage, node: &AxNode, role: &str)
     let dom = *frame.by_backend.get(&backend)?;
     let single = !CONTAINER.contains(&role);
     single.then(|| crate::hints::hint(frame, dom)).flatten()
+}
+
+/// What opens a tree item by itself: an element without text that listens for clicks.
+fn arrow_of(frame: &crate::page::FramePage, children: &[usize]) -> Option<usize> {
+    children.iter().copied().find(|&c| {
+        let n = &frame.ax[c];
+        let dom = n
+            .backend_dom_node_id
+            .and_then(|b| frame.by_backend.get(&b).copied());
+        let drawn =
+            |d: usize| frame.dom[d].clickable && visibility(frame, d) == Visibility::Visible;
+        GENERIC.contains(&role_of(n).as_str())
+            && dom.is_some_and(drawn)
+            && descendant_text(frame, &[c]).is_empty()
+    })
 }
 
 /// The outermost controls and groups of controls below `children`, the content of a control

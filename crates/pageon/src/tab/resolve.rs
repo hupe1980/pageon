@@ -548,7 +548,20 @@ impl<'s, E: Env> Tab<'s, E> {
         let layout = doc.layout();
         // A hidden control with a visible label is a styled checkbox: a person uses the label.
         let seen = |n| layout.visibility(n) == Visibility::Visible && !layout.out_of_sight(n);
-        if !is_option && !seen(node) && !labels(&doc.dom, node).into_iter().any(seen) {
+        // The transparent field of a list that opens lies in the box that shows its value.
+        let sized = |n: &NodeId| {
+            let b = layout.client_rect(*n);
+            b.is_some_and(|b| b.width * b.height >= 1.0)
+        };
+        let boxed = || {
+            let lists = |n: &pageon_dom::Node| n.attr("role") == Some("combobox");
+            let around = std::iter::successors(doc.dom.parent(node), |&p| doc.dom.parent(p));
+            doc.dom.get(node).is_some_and(lists)
+                && sized(&node)
+                && around.take(4).find(sized).is_some_and(seen)
+        };
+        let labelled = || labels(&doc.dom, node).into_iter().any(seen);
+        if !is_option && !seen(node) && !labelled() && !boxed() {
             return Err(not(Reason::Hidden));
         }
         if !matches!(action, Action::Hover(_)) && disabled(doc, node) {

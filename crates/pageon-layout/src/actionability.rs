@@ -543,7 +543,7 @@ impl Layout {
             let Some(top) = self.element_at(x, y) else {
                 continue;
             };
-            if self.related(id, top) || self.in_label_of(id, top) {
+            if self.related(id, top) || self.in_label_of(id, top) || self.in_box_of(id, top) {
                 return Reach::At(x, y);
             }
             if !self.related(top, id) {
@@ -589,6 +589,30 @@ impl Layout {
             return false;
         };
         std::iter::successors(Some(b), |&c| self.tree[c].parent).any(|c| c == a)
+    }
+
+    /// Whether `top` lies in the box drawn around the combobox `id`, as the value shown over its
+    /// transparent field does: a click on it is one on the combobox.
+    fn in_box_of(&self, id: NodeId, top: NodeId) -> bool {
+        /// How much wider than the field its box is on each side: a margin and an arrow.
+        const ROOM: f32 = 40.0;
+        let (Some(b), Some(field)) = (self.bx(id), self.client_rect(id)) else {
+            return false;
+        };
+        if self.tree[b].attr(&html5ever::local_name!("role")) != Some("combobox") {
+            return false;
+        }
+        let close = |r: crate::Rect| {
+            r.x >= field.x - ROOM
+                && r.y >= field.y - ROOM
+                && r.x + r.width <= field.x + field.width + ROOM
+                && r.y + r.height <= field.y + field.height + ROOM
+        };
+        std::iter::successors(self.tree[b].parent, |&p| self.tree[p].parent)
+            .take(4)
+            .filter_map(|p| self.tree[p].dom)
+            .take_while(|&p| self.client_rect(p).is_some_and(close))
+            .any(|p| self.related(p, top))
     }
 
     /// Whether `top` lies inside the `<label>` associated with control `id`.

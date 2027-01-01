@@ -205,6 +205,7 @@ pub(crate) fn hint(frame: &FramePage<'_>, d: usize) -> Option<String> {
         if n.name == "img" {
             offer(3, n.attr("src").and_then(|s| say(stem(s))));
         }
+        offer(6, colour(n));
     }
     let n = &frame.dom[d];
     for a in OWN_ATTRS {
@@ -215,6 +216,26 @@ pub(crate) fn hint(frame: &FramePage<'_>, d: usize) -> Option<String> {
         offer(5, n.attr("href").and_then(|h| say(stem(h))));
     }
     best.map(|(_, s)| s)
+}
+
+/// The colour that the `style` attribute fills an element with, as in swatches.
+fn colour(n: &DomNode<'_>) -> Option<String> {
+    let style = n.attr("style")?;
+    let fill = style.split(';').find_map(|d| {
+        let (k, v) = d.split_once(':')?;
+        matches!(k.trim(), "background" | "background-color").then_some(v)
+    })?;
+    let fill: String = fill.split_ascii_whitespace().collect();
+    let hex = fill.strip_prefix('#');
+    let numbers = ["rgba(", "rgb(", "hsla(", "hsl("];
+    let numbers = numbers.iter().find_map(|f| fill.strip_prefix(f));
+    let numbers = numbers.and_then(|v| v.strip_suffix(')'));
+    let plain = hex.is_some_and(|h| h.len() <= 8 && h.bytes().all(|b| b.is_ascii_hexdigit()))
+        || numbers.is_some_and(|v| {
+            v.bytes()
+                .all(|b| b.is_ascii_digit() || b",.%/".contains(&b))
+        });
+    (plain && fill.len() <= LENGTH).then_some(fill)
 }
 
 /// The word with which an element says that it is the active one.

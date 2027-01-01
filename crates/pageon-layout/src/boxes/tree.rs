@@ -905,7 +905,7 @@ pub(crate) fn is_list(tag: &LocalName) -> bool {
 }
 
 /// Attributes layout reads.
-const ATTRS: [&str; 17] = [
+const ATTRS: [&str; 18] = [
     "contenteditable",
     "id",
     "for",
@@ -923,6 +923,7 @@ const ATTRS: [&str; 17] = [
     "span",
     "viewBox",
     "inert",
+    "role",
 ];
 
 pub(crate) fn redact<'a>(text: &'a str, secrets: &[String]) -> Cow<'a, str> {

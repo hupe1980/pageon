@@ -37,6 +37,8 @@ All notable changes to this project are documented here. The format follows
 
 - The page behind a consent dialog is one line of the view, `@behind e1: 844 lines until it closes; markdown shows them now`, also when the site only says that the dialog is modal (`aria-modal`) and covers the page with it. The front page of a news site went from 53,000 to 2,700 characters.
 - `button Refresh` needs no quotes where a ref is asked for.
+- Controls of component libraries that had no ref have one: lists whose field is transparent (Ant Design selects and cascaders), dividers and column edges that can only be dragged (`separator e7`), meters that take clicks, and the arrow that opens a tree item.
+- Radio buttons with the same name say which one they are (`radio e4 "star" 4 of 5`), and a control without a name hints at the colour it is filled with.
 - A drag and typing give the page time between their parts. Boards and lists that draw while an item is dragged (dnd-kit) get each move, and a code typed into the first of several boxes fills them all. Typing stops at a password field and says how many characters were typed.
 - A download is opened by its file name too (`goto download:prices.csv`), and the reply to the click that downloaded it says how to read it. A name that no download has is the error `no_download`.
 - `open URL` is a step, the same as `goto URL`.
@@ -90,6 +92,7 @@ All notable changes to this project are documented here. The format follows
 ### Fixed
 
 - `type "Name" text` types the text into the field called Name. It typed all of it, quotes too, into the element with the focus.
+- An element whose `title` repeats its text is `clickable e3 "Canada"`, not `title:"Canada"`, and `click "Canada"` finds it.
 - Signs are typed with the key codes of a US keyboard. `.`, `(` and `'` had those of Delete and the arrow keys, and editors such as Monaco and Tiptap lost them.
 - An HTML list that moves the dragged element under the pointer (SortableJS) no longer interrupts the drag, and a drag that is interrupted ends for the page too (`dragend`).
 - `getComputedStyle` of an element inside a hidden one gives its values, as in Chrome. Every value was an empty string, so scripts that open menus could go wrong.

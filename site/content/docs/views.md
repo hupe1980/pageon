@@ -64,7 +64,8 @@ inside them.
 - **Fields name what they take** by their role: `textbox`, `date`, `time`, `datetime`, `slider`, `file`. A
   file field shows the names of its files: `file e4 "CV" ="cv.pdf"`.
 - **Long lists** (more than 12 options) name the first three and how many follow: `{"Germany"|"France"|"Spain"|+190}`. `observe` with the `ref` of the list names up to 300.
-- **Limits** follow the value when the page states them: `slider e6 "Price" ="200" range:0..500 step:10`, `date e8 "Day" range:2027-01-01..`. A divider that takes the focus is `separator e9 "Panel width" ="30" range:10..90`.
+- **Limits** follow the value when the page states them: `slider e6 "Price" ="200" range:0..500 step:10`, `date e8 "Day" range:2027-01-01..`. A divider that takes the focus is `separator e9 "Panel width" ="30" range:10..90`. One that can only be dragged, like the edge of a column, is `separator e7`: `drag e7 by 40,0`.
+- **Radio buttons with the same name**, like stars, say which one they are: `radio e4 "star" 4 of 5`.
 - **Controls inside a control** (the items of a tree item, the close button of a tab) follow it one level deeper. One with the same name, like the button in a link, is not repeated.
 - **Text** an agent may need is quoted, also text a stylesheet adds (`::before`, `::after`); long runs keep their head and tail. A word made of several
   elements stays one word, boxes with a gap between them stay apart, and raised cents do not
@@ -129,7 +130,7 @@ Content an agent should treat with care is marked:
 | `drawn-text` | Transparent text over a drawing on a canvas, as PDF viewers lay it there to be selected. The drawing may show other words: compare with a screenshot before relying on it. Markdown and plain text hold it, and the first line of Markdown counts its words (`drawn-text:1835`). Over a blank canvas such text is `hidden-text` |
 | `{"Lamps"\|"Chairs"\|+9}` | After `collapsed`: what [a click would open](#collapsed-content) |
 | `~~$99~~` | A line goes through the text: a price or a task that no longer holds. Markdown has it too |
-| `hint:cart` | On a control or picture without a name: what its icon, file, `id` or address is called in the markup. A guess, never a name; `find` matches it |
+| `hint:cart` | On a control or picture without a name: what its icon, file, `id` or address is called in the markup, or the colour it is filled with (`hint:#1677ff`). A guess, never a name; `find` matches it |
 | `current` | The link to the page or step a person is on |
 | `class:active` | Of several alike, the one the markup calls `active`, `selected`, `current` or `checked` without telling screen readers |
 | `title:"…"` | After `disabled`: the tooltip, often the reason |
