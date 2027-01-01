@@ -191,6 +191,8 @@ pub(crate) enum EnvCall {
     Passkey(Box<pageon_env::PasskeyCall>),
     /// A hint that this `GET` follows soon ([`pageon_env::Env::preconnect`]).
     Preconnect(Box<Request>),
+    /// Begun reads the page can be read without ([`pageon_env::Env::hurry`]).
+    Hurry(Vec<u64>),
     /// A read to send without waiting ([`pageon_env::Env::begin`]).
     Begin {
         req: Box<Request>,

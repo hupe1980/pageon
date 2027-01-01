@@ -376,6 +376,14 @@ pub(super) fn answer<E: Env>(
             }
             EnvReply::Flag(true)
         }
+        EnvCall::Hurry(mut tickets) => {
+            // Only what this content process began and still waits for.
+            tickets.retain(|t| jar.begun.contains_key(t));
+            if !branch && !tickets.is_empty() {
+                env.hurry(&tickets);
+            }
+            EnvReply::Flag(true)
+        }
         EnvCall::Records => EnvReply::Flag(env.recorder().is_some()),
         EnvCall::Profile => EnvReply::Profile(env.profile()),
         EnvCall::Step(mut step) => {

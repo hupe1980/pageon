@@ -58,14 +58,37 @@ fn is_zero(n: &u32) -> bool {
     *n == 0
 }
 
-/// The error a recorded one stands for.
+/// The error a recorded text stands for: the inverse of its [`Display`](std::fmt::Display), so
+/// a replay says what the live run said. An unknown text is an error of the network.
 pub(crate) fn recorded_error(e: &str) -> NetError {
-    if let Some(what) = e.strip_prefix("blocked: ") {
-        NetError::Blocked(what.to_string())
-    } else if let Some(what) = e.strip_prefix("no recorded ") {
+    type Kind = fn(String) -> NetError;
+    let kinds: [(&str, Kind); 8] = [
+        ("could not reach the server: ", NetError::Network),
+        ("TLS failed: ", NetError::Tls),
+        ("blocked: ", NetError::Blocked),
         // A miss of the recording it was made from (robots.txt of an older recording) stays a
         // miss when served again.
-        NetError::ReplayMiss(what.to_string())
+        ("no recorded ", NetError::ReplayMiss),
+        ("no such file: ", NetError::NoSuchFile),
+        ("could not read the file: ", NetError::Io),
+        ("converter ", NetError::Converter),
+        ("no secret: ", NetError::NoSecret),
+    ];
+    for (prefix, kind) in kinds {
+        if let Some(what) = e.strip_prefix(prefix) {
+            return kind(what.to_string());
+        }
+    }
+    let number = |before: &str, after: &str| {
+        let n = e.strip_prefix(before)?.strip_suffix(after)?;
+        n.parse::<u64>().ok()
+    };
+    if let Some(ms) = number("timed out after ", "ms") {
+        NetError::Timeout(std::time::Duration::from_millis(ms))
+    } else if let Some(secs) = number("timed out after ", "s") {
+        NetError::Timeout(std::time::Duration::from_secs(secs))
+    } else if let Some(n) = number("response larger than ", " bytes") {
+        NetError::TooLarge(n)
     } else {
         NetError::Network(e.to_string())
     }
@@ -1377,6 +1400,28 @@ impl<E: Env> Recorder for Recording<E> {
 mod steps_tests {
     use super::*;
     use crate::Replay;
+
+    #[test]
+    fn a_recorded_error_is_the_error_it_was() {
+        use std::time::Duration;
+        for e in [
+            NetError::Network("refused".into()),
+            NetError::Tls("expired".into()),
+            NetError::Timeout(Duration::from_secs(5)),
+            NetError::Timeout(Duration::from_millis(1500)),
+            NetError::TooLarge(7),
+            NetError::Io("denied".into()),
+            NetError::NoSuchFile("/a".into()),
+            NetError::ReplayMiss("x".into()),
+            NetError::Blocked("private".into()),
+            NetError::Converter("failed".into()),
+            NetError::NoSecret("secret://x".into()),
+        ] {
+            assert_eq!(recorded_error(&e.to_string()), e);
+        }
+        let unknown = recorded_error("timed out after a while");
+        assert!(matches!(unknown, NetError::Network(_)));
+    }
 
     #[test]
     fn interrupted_save_preserves_the_previous_file() {

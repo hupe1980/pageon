@@ -656,7 +656,11 @@ fn no_request_reads_the_disk_unasked() {
 
 /// [`Sets`] that sends nothing until asked for what arrived.
 #[derive(Default)]
-struct Later(Sets, RefCell<Vec<(u64, pageon_env::Request)>>);
+struct Later(
+    Sets,
+    RefCell<Vec<(u64, pageon_env::Request)>>,
+    RefCell<Vec<u64>>,
+);
 
 impl Env for Later {
     fn fetch(
@@ -669,6 +673,9 @@ impl Env for Later {
         let t = pageon_env::next_ticket();
         self.1.borrow_mut().push((t, req.clone()));
         Some(pageon_env::Begun::Ticket(t))
+    }
+    fn hurry(&self, tickets: &[u64]) {
+        self.2.borrow_mut().extend(tickets);
     }
     fn arrivals(&self, _: u64, _: u64) -> pageon_env::Arrivals {
         let answers = self
@@ -726,6 +733,17 @@ fn begun_reads_are_prepared_by_the_broker_and_keep_cookies_in_it() {
         matches!(reply, EnvReply::Begun(Some(pageon_env::Begun::Ticket(_)))),
         "{reply:?}"
     );
+    // Only what this content process began can be hurried, and not by a lookahead.
+    let own = env.1.borrow()[0].0;
+    for (branch, asked, told) in [
+        (false, vec![own + 1, u64::MAX], vec![]),
+        (true, vec![own], vec![]),
+        (false, vec![own + 1, own], vec![own]),
+    ] {
+        let call = EnvCall::Hurry(asked);
+        let _ = answer(&env, &mut serving, &mut jar, branch, call);
+        assert_eq!(env.2.take(), told);
+    }
     let sent = env.1.borrow()[0].1.clone();
     assert!(
         !sent.allow_private,
@@ -794,6 +812,10 @@ fn begun_reads_are_prepared_by_the_broker_and_keep_cookies_in_it() {
         matches!(&reply, EnvReply::Arrivals(a) if a.answers.is_empty()),
         "{reply:?}"
     );
+    // One that came is not open any more.
+    let call = EnvCall::Hurry(vec![own]);
+    let _ = answer(&env, &mut serving, &mut jar, false, call);
+    assert!(env.2.borrow().is_empty());
 }
 
 /// A staged file only for the upload action naming it, once.

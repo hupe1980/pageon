@@ -72,8 +72,10 @@ Four things depend on the world rather than the page:
 - **Network answers.** Requests go out side by side, each write exactly once, and answers arrive in
   their own order. While the page only waits for the network, its clock moves in real time. After
   5 s the page is read without a request that is still open: it is listed under `errors` and
-  arrives later if it comes. A frame whose server sends nothing for 5 s, and any other request
-  without progress for 15 s, fails. The page's own navigation may wait for the whole `--timeout`.
+  arrives later if it comes. A frame whose server sends nothing for 5 s fails, and so does a
+  `defer` or `async` script when the page already shows a heading, a link, a button or a field. Any
+  other request without progress for 15 s fails. The page's own navigation may wait for the whole
+  `--timeout`.
   A replay delivers each answer as late as it was recorded.
 - **Realtime connections.** With a `WebSocket` or `EventSource` open, an action that sent a frame
   waits up to one real second for the first reply, and `wait` lets real time pass until a message

@@ -11,10 +11,10 @@ use pageon_transport::{Config, Grant, Route, Transport};
 use crate::cache::{Cache, Key, Lookup};
 use crate::{CacheUse, Env, Identity, Limits, NetError, Platform, Profile, Request, Response};
 
-/// How long a frame's document may take to start answering. A frame holds the view of the
-/// page around it while it loads, so one that sends nothing is given up as soon as any other
-/// request the page is read without (5 s), not after [`Limits::idle`].
-const FRAME_HEAD: Duration = Duration::from_secs(5);
+/// How long a request the page is read without may take to start answering: a frame's
+/// document, which holds the view of the page around it while it loads, and a request a
+/// readable page waits for ([`Env::hurry`]). Others have [`Limits::idle`].
+const SILENT: Duration = Duration::from_secs(5);
 
 /// Real network, real clock, real randomness.
 ///
@@ -41,12 +41,19 @@ pub struct Live {
     /// The HTTP cache kept in the state directory, if there is one.
     disk: Option<std::cell::RefCell<Disk>>,
     /// Begun exchanges not yet collected, by ticket.
-    inflight: std::cell::RefCell<std::collections::HashMap<u64, (Request, Outgoing)>>,
+    inflight: std::cell::RefCell<std::collections::HashMap<u64, Sent>>,
     /// Where begun exchanges report: `(ticket, answer and the bytes it charged)`.
     arrived: (Sender<Arrived>, Receiver<Arrived>),
 }
 
 type Arrived = (u64, Result<(Response, usize), NetError>);
+
+/// A begun exchange: what was asked, and how to hurry it.
+struct Sent {
+    req: Request,
+    send: Outgoing,
+    hurry: Arc<tokio::sync::Notify>,
+}
 
 /// The HTTP cache of a state directory.
 struct Disk {
@@ -442,6 +449,7 @@ async fn exchange(transport: Arc<Transport>, send: &Outgoing) -> Result<Response
         send.limits,
         send.head,
         None,
+        None,
     )
     .await
     .map(|(r, _)| r)
@@ -455,18 +463,29 @@ async fn exchange_with(
     route: &Route,
     limits: Limits,
     head: Duration,
+    hurry: Option<&tokio::sync::Notify>,
     budget: Option<&crate::PayloadBudget>,
 ) -> Result<(Response, usize), NetError> {
+    use futures_util::future::{Either, select};
     // No progress for `limits.idle` (connecting, the server thinking, a stalled body) fails the
     // exchange; one that keeps sending may take the whole `limits.timeout`. A navigation
     // waits for its response head as long as the exchange may take (`head`): a server that
     // renders a page for 16 s is slow, not stalled, as in Chromium.
     let idle = limits.timeout.min(limits.idle);
     let stalled = || NetError::Timeout(idle);
-    let mut resp = tokio::time::timeout(head, transport.send(wire, route))
-        .await
-        .map_err(|_| NetError::Timeout(head))?
-        .map_err(net_error)?;
+    let silent = async {
+        let until = tokio::time::Instant::now() + head.min(SILENT);
+        match hurry {
+            Some(h) => h.notified().await,
+            None => std::future::pending().await,
+        }
+        tokio::time::sleep_until(until).await;
+    };
+    let answer = std::pin::pin!(tokio::time::timeout(head, transport.send(wire, route)));
+    let mut resp = match select(answer, std::pin::pin!(silent)).await {
+        Either::Left((r, _)) => r.map_err(|_| NetError::Timeout(head))?.map_err(net_error)?,
+        Either::Right(_) => return Err(NetError::Timeout(head.min(SILENT))),
+    };
     let mut body = Vec::new();
     while let Some(chunk) = tokio::time::timeout(idle, resp.body.chunk())
         .await
@@ -575,7 +594,7 @@ impl Live {
             limits,
             head: match req.source.destination.as_str() {
                 "document" => limits.timeout,
-                "frame" => limits.timeout.min(limits.idle).min(FRAME_HEAD),
+                "frame" => limits.timeout.min(limits.idle).min(SILENT),
                 _ => limits.timeout.min(limits.idle),
             },
         }))
@@ -704,11 +723,21 @@ impl Env for Live {
             send.head,
         );
         let tx = self.arrived.0.clone();
+        let hurry = Arc::new(tokio::sync::Notify::new());
+        let hurried = hurry.clone();
         self.runtime.spawn(async move {
             let work = async {
                 tokio::time::timeout(
                     limits.timeout,
-                    exchange_with(transport, wire, &route, limits, head, budget.as_ref()),
+                    exchange_with(
+                        transport,
+                        wire,
+                        &route,
+                        limits,
+                        head,
+                        Some(&hurried),
+                        budget.as_ref(),
+                    ),
                 )
                 .await
                 .unwrap_or(Err(NetError::Timeout(limits.timeout)))
@@ -724,10 +753,18 @@ impl Env for Live {
             };
             let _ = tx.send((ticket, r));
         });
+        let req = req.clone();
         self.inflight
             .borrow_mut()
-            .insert(ticket, (req.clone(), send));
+            .insert(ticket, Sent { req, send, hurry });
         Some(crate::Begun::Ticket(ticket))
+    }
+
+    fn hurry(&self, tickets: &[u64]) {
+        let inflight = self.inflight.borrow();
+        for sent in tickets.iter().filter_map(|t| inflight.get(t)) {
+            sent.hurry.notify_one();
+        }
     }
 
     /// Collects the begun exchanges that are done, waiting up to `wait_ms` (and no longer
@@ -755,7 +792,7 @@ impl Env for Live {
         let budget = crate::PayloadBudget::current();
         let mut answers = Vec::with_capacity(got.len());
         for (ticket, r) in got {
-            let Some((req, send)) = self.inflight.borrow_mut().remove(&ticket) else {
+            let Some(Sent { req, send, .. }) = self.inflight.borrow_mut().remove(&ticket) else {
                 continue;
             };
             let r = r.and_then(|(resp, paid)| {

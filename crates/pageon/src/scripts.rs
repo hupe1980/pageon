@@ -408,6 +408,41 @@ fn has_inline_handlers(dom: &Dom) -> bool {
     })
 }
 
+/// Whether the document has something to read or to use before its deferred scripts ran: a
+/// heading with text, a link, a button or a field. A word like "Loading" is not enough.
+fn readable(dom: &Dom) -> bool {
+    let (mut left_out, mut headings) = (0usize, 0usize);
+    for e in dom.traverse(dom.root()) {
+        let (enters, id) = match e {
+            pageon_dom::Edge::Enter(id) => (true, id),
+            pageon_dom::Edge::Leave(id) => (false, id),
+        };
+        let Some(n) = dom.get(id) else { continue };
+        let is = |tags: &[&str]| tags.iter().any(|t| n.is_html(t));
+        let count = |c: &mut usize| if enters { *c += 1 } else { *c -= 1 };
+        if is(&["script", "style", "template", "noscript"]) || n.attr("hidden").is_some() {
+            count(&mut left_out);
+        } else if is(&["h1", "h2", "h3", "h4", "h5", "h6"]) {
+            count(&mut headings);
+        }
+        if !enters || left_out > 0 {
+            continue;
+        }
+        let hidden = || {
+            n.attr("type")
+                .is_some_and(|t| t.eq_ignore_ascii_case("hidden"))
+        };
+        if is(&["button", "select", "textarea"])
+            || (is(&["a"]) && n.attr("href").is_some())
+            || (is(&["input"]) && !hidden())
+            || matches!(&n.data, NodeData::Text(t) if headings > 0 && !t.trim().is_empty())
+        {
+            return true;
+        }
+    }
+    false
+}
+
 /// The URL and origin of a document: its client's, or what it inherits (`about:srcdoc`).
 fn identity(client: &Client, start: &crate::load::Start<'_>) -> (String, String) {
     // A sandbox without `allow-same-origin`: an opaque origin.
@@ -553,6 +588,9 @@ pub(crate) fn run(
     r.sync_stylesheets();
     let engine = r.engine.clone();
     engine.borrow_mut().set_ready_state(realm, "interactive");
+    if !r.deferred.is_empty() && readable(&dom.borrow()) {
+        net.borrow().hurry_scripts(env, client.frame_id);
+    }
     for d in std::mem::take(&mut r.deferred) {
         match d {
             Deferred::Classic(node, url) => r.external(&url, node),
@@ -717,5 +755,35 @@ pub(crate) fn startup_snapshot() {
     static BLOB: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/v8.snap"));
     if !BLOB.is_empty() {
         pageon_js::snapshot::install(BLOB);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn a_page_with_something_to_use_is_readable() {
+        let readable = |html: &str| {
+            let scripting = pageon_dom::ParseOptions { scripting: true };
+            super::readable(&pageon_dom::parse_document(html, scripting))
+        };
+        for yes in [
+            "<h1><span>Title</span></h1>",
+            "<a href=/x>x</a>",
+            "<button>Go</button>",
+            "<input name=q>",
+        ] {
+            assert!(readable(yes), "{yes}");
+        }
+        for no in [
+            "<div id=root>Loading</div>",
+            "<h1> </h1>",
+            "<a>x</a>",
+            "<input type=Hidden>",
+            "<noscript><h1>Turn on scripts</h1></noscript>",
+            "<template><button>Go</button></template>",
+            "<div hidden><button>Go</button></div>",
+        ] {
+            assert!(!readable(no), "{no}");
+        }
     }
 }

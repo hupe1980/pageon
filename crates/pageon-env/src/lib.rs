@@ -496,6 +496,14 @@ pub trait Env {
         let _ = (now_ms, wait_ms);
         Arrivals::default()
     }
+    /// The page can be read without these begun exchanges: one that has sent nothing for 5 s
+    /// fails with [`NetError::Timeout`] then, not after [`Limits::idle`]. One that answers is
+    /// not touched. Unknown tickets are ignored.
+    fn hurry(&self, tickets: &[u64]) {
+        if let Some(e) = self.wraps() {
+            e.hurry(tickets);
+        }
+    }
     /// Milliseconds since the Unix epoch.
     fn now_ms(&self) -> Result<u64, NetError>;
     /// A random number.
@@ -655,6 +663,10 @@ impl<E: Env + ?Sized> Env for Box<E> {
         (**self).preconnect(req);
     }
 
+    fn hurry(&self, tickets: &[u64]) {
+        (**self).hurry(tickets);
+    }
+
     fn recorder(&self) -> Option<&dyn Recorder> {
         (**self).recorder()
     }
@@ -727,6 +739,10 @@ impl<E: Env + ?Sized> Env for &E {
 
     fn preconnect(&self, req: &Request) {
         (**self).preconnect(req);
+    }
+
+    fn hurry(&self, tickets: &[u64]) {
+        (**self).hurry(tickets);
     }
 
     fn recorder(&self) -> Option<&dyn Recorder> {

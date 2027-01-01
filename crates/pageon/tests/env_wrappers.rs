@@ -15,6 +15,7 @@ use pageon_env::{
 struct Inside {
     rec: Recording<Replay>,
     notes: RefCell<Vec<Note>>,
+    hurried: RefCell<Vec<u64>>,
 }
 
 impl Inside {
@@ -22,6 +23,7 @@ impl Inside {
         Self {
             rec: Recording::new(Replay::new(site(vec![]))),
             notes: RefCell::default(),
+            hurried: RefCell::default(),
         }
     }
 }
@@ -29,6 +31,9 @@ impl Inside {
 impl Env for Inside {
     fn note(&self, note: Note) {
         self.notes.borrow_mut().push(note);
+    }
+    fn hurry(&self, tickets: &[u64]) {
+        self.hurried.borrow_mut().extend(tickets);
     }
     fn fetch(&self, req: &Request) -> Result<Response, NetError> {
         self.rec.fetch(req)
@@ -59,6 +64,8 @@ impl Env for Inside {
 fn passes_through(name: &str, inside: &Inside, env: &dyn Env) {
     env.note(Note::Acted);
     assert_eq!(inside.notes.take(), [Note::Acted], "{name}: note");
+    env.hurry(&[7]);
+    assert_eq!(inside.hurried.take(), [7], "{name}: hurry");
     assert!(env.recorder().is_some(), "{name}: recorder");
     assert_eq!(env.profile(), Profile::Crawler, "{name}: profile");
     assert_eq!(

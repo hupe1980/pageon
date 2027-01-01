@@ -201,6 +201,10 @@ impl Env for BrokerEnv {
         let _ = self.ask(EnvCall::Preconnect(Box::new(req.clone())));
     }
 
+    fn hurry(&self, tickets: &[u64]) {
+        let _ = self.ask(EnvCall::Hurry(tickets.to_vec()));
+    }
+
     fn begin(&self, req: &Request, now_ms: u64) -> Option<pageon_env::Begun> {
         match self.ask(EnvCall::Begin {
             req: Box::new(req.clone()),

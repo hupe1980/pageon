@@ -35,6 +35,7 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- A page that can be read no longer waits 15 s for a `defer` or `async` script whose server is silent: after 5 s it goes on, and the view names the script.
 - `find` shows a text of a table with its row, below the names of the columns, and finds a row whose cells and column names hold all the words: `capital R-36811`.
 - Code editors that draw their own lines (Monaco, Ace, CodeMirror 5) can be written to: the view lists the field and each line, `line e7 "let a = 1;" nr:12`. Click a line, then `press End` and type.
 - A field without a label is named by the text beside or above it (with a placeholder: beside it): `textbox e1 by:"First name"`. Actions (`type "First name" Ann`), `find` and workflows take it like a name.
@@ -99,6 +100,7 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
+- A replay names a failed request as the live run did: `timed out after 5s` was `could not reach the server: timed out after 5s`.
 - The text and Markdown of a long table took time with the square of its rows: 10 s and more for 3,000.
 - A page goes on while nobody uses it: a look at a tab gives the page the time that passed since the last command, at most 60 s, so counters count, jobs finish and messages arrive. Actions still act on the page that was shown. Recordings have a step `meanwhile MS` for it. In Rust, `Env::uptime_ms` is the clock.
 - `<meta http-equiv="refresh">` is followed when its time is over, not only if that is while the page loads.

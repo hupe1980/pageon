@@ -832,6 +832,19 @@ impl Net {
         landed
     }
 
+    /// The document in `frame` can be read without the scripts it still waits for: one that
+    /// has sent nothing for 5 s is given up ([`pageon_env::Env::hurry`]).
+    pub fn hurry_scripts(&self, env: &dyn pageon_env::Env, frame: u32) {
+        let scripts: Vec<u64> = (self.inflight.iter())
+            .filter(|(r, ..)| r.source.frame == frame)
+            .filter(|(r, ..)| r.source.destination == Dest::Script.as_str())
+            .map(|(_, ticket, _)| *ticket)
+            .collect();
+        if !scripts.is_empty() {
+            env.hurry(&scripts);
+        }
+    }
+
     /// Stops waiting for these answers: nobody asks for them any more.
     pub fn abandon(&mut self, tickets: &[u64]) {
         self.inflight.retain(|(_, t, _)| !tickets.contains(t));
