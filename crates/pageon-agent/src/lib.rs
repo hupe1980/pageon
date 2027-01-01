@@ -106,7 +106,7 @@ pub fn ax(capture: &Capture, budget: Budget) -> String {
     let page = Page::build(capture);
     let mut table = RefTable::default();
     let lines = ax::reconciled(&page, &mut table, capture.meta.step);
-    let header = ax::header(capture, &page, 1, budget, false);
+    let header = ax::header(capture, &page, 1, budget, false, lines.is_empty());
     let fitted = ax::fit_lines(&lines, &header, budget);
     ax::render_lines(&header, &fitted)
 }
@@ -341,13 +341,14 @@ impl Episode {
         let page = Page::build(capture);
         let detail = self.detail;
         let (mut lines, behind) = ax::folded(&page, &mut self.table, self.step);
+        let blank = lines.is_empty();
         lines.retain(|l| detail.shows(l));
         if detail == Detail::Compact {
             ax::no_rows(&mut lines);
         }
         let prev_version = self.version;
         let head = |version: u64, budget: Budget, fallback: bool| {
-            let mut h = ax::header(capture, &page, version, budget, fallback);
+            let mut h = ax::header(capture, &page, version, budget, fallback, blank);
             if detail == Detail::Compact {
                 h.push_str(" detail:compact");
             }
@@ -489,7 +490,14 @@ impl Episode {
     pub fn full_view(&mut self, capture: &Capture) -> String {
         let page = Page::build(capture);
         let lines = ax::reconciled(&page, &mut self.table, self.step);
-        let header = ax::header(capture, &page, self.version, self.budget, false);
+        let header = ax::header(
+            capture,
+            &page,
+            self.version,
+            self.budget,
+            false,
+            lines.is_empty(),
+        );
         let fitted = ax::fit_lines(&lines, &header, self.budget);
         ax::render_lines(&header, &fitted)
     }
@@ -537,6 +545,7 @@ impl Episode {
         }
         let levels = ax_levels(&page, start);
         let regions = ax::regions(&lines);
+        let blank = lines.is_empty();
         let kept: Vec<Line> = lines
             .into_iter()
             .filter(|l| {
@@ -558,7 +567,7 @@ impl Episode {
                 shown && level < depth.max(1)
             })
             .collect();
-        let header = ax::header(capture, &page, self.version, budget, false);
+        let header = ax::header(capture, &page, self.version, budget, false, blank);
         let fitted = ax::fit_among(&kept, &regions, &header, budget);
         Ok(ax::render_lines(&header, &fitted))
     }

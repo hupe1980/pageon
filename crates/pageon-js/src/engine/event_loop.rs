@@ -225,7 +225,8 @@ impl Engine {
                 sh.error(
                     PageErrorKind::Load,
                     format!(
-                        "still loading after {} s; the page is read without it for now",
+                        "{} after {} s; the page is read without it for now",
+                        crate::LATE,
                         STRAGGLER_MS / 1000.0
                     ),
                     url,

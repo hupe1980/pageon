@@ -123,6 +123,8 @@ const MOST_NAMED: usize = 5;
 const LABEL: usize = 100;
 
 struct Md<'a> {
+    /// Hides secrets in a text before it is cut.
+    redact: &'a dyn Fn(String) -> String,
     nav: u32,
     dom: &'a Dom,
     layout: &'a Layout,
@@ -187,6 +189,7 @@ pub(crate) fn render(
             .collect()
     };
     let mut md = Md {
+        redact,
         nav: doc.nav,
         dom,
         layout: &layout,
@@ -254,6 +257,10 @@ pub(crate) fn render(
     if let Some(sites) = crate::policy::withheld(&doc.held) {
         let _ = write!(header, " held:{sites}");
     }
+    let missing = crate::missing::Missing::of(doc);
+    if let Some((s, more)) = missing.script {
+        header.push_str(&pageon_agent::ax::missing(&redact(s), more));
+    }
     if content.faded > 0 {
         let _ = write!(header, " faded:{}", content.faded);
     }
@@ -262,6 +269,12 @@ pub(crate) fn render(
         let _ = write!(header, " drawn-text:{drawn}");
     }
     let count = root.and_then(|root| md.left_out(root, hidden)).map(redact);
+    if let Some(s) = missing.empty
+        && md.out.trim().is_empty()
+        && count.is_none()
+    {
+        header.push_str(&pageon_agent::ax::empty(&redact(s)));
+    }
     let count = count.filter(|c| budget.count(c) * 4 <= budget.max_tokens);
     // A very long title or data URL must leave room for the text.
     if budget.count(&header) > budget.max_tokens / 2 {
@@ -603,7 +616,8 @@ impl Md<'_> {
         if name.is_empty() {
             let _ = write!(self.out, "{COLLAPSED}\n\n");
         } else {
-            let name = pageon_agent::quote::quote(&pageon_agent::quote::clip(&name, 60));
+            let name =
+                pageon_agent::quote::quote(&pageon_agent::quote::clip(&(self.redact)(name), 60));
             let _ = write!(self.out, "{COLLAPSED} {name}\n\n");
         }
         let start = self.out.len();
@@ -659,7 +673,9 @@ impl Md<'_> {
             /// Its part in `parts`.
             part: Option<usize>,
         }
-        const PARTS: [(&str, &str); 6] = [
+        const PARTS: [(&str, &str); 8] = [
+            ("dialog", "open dialog"),
+            ("alertdialog", "open dialog"),
             ("navigation", "navigation"),
             ("banner", "header"),
             ("complementary", "aside"),

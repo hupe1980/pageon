@@ -132,6 +132,8 @@ pub(crate) struct Key {
     frames: Vec<FrameKey>,
     /// A refused request changes nothing else.
     held: Vec<String>,
+    /// Nor does a script that did not load.
+    missing: crate::missing::Missing,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -188,9 +190,76 @@ impl Key {
             viewport: doc.window(),
             frames,
             held: doc.held.clone(),
+            missing: crate::missing::Missing::of(doc),
         }
     }
 }
+
+/// `c` with the handle in place of every secret in what the page says. A view cuts long texts,
+/// and half a secret is not found afterwards.
+pub(crate) fn without(c: &Capture, secrets: &[(String, String)]) -> Capture {
+    let spelled: Vec<(String, &str)> = secrets
+        .iter()
+        .flat_map(|(value, handle)| {
+            let all = pageon_env::spellings(value).into_iter();
+            all.map(move |s| (s, handle.as_str()))
+        })
+        .collect();
+    let clean = |s: &str| {
+        let mut out: Option<String> = None;
+        for (value, handle) in &spelled {
+            let now = out.as_deref().unwrap_or(s);
+            if now.contains(value.as_str()) {
+                out = Some(now.replace(value.as_str(), handle));
+            }
+        }
+        out
+    };
+    let fix = |s: &mut String| {
+        if let Some(t) = clean(s) {
+            *s = t;
+        }
+    };
+    let mut c = c.clone();
+    fix(&mut c.title);
+    c.extras.values_mut().for_each(fix);
+    let named = c.frames.iter_mut().flat_map(|f| &mut f.ax_nodes);
+    for v in named.flat_map(|n| [&mut n.name, &mut n.value]).flatten() {
+        if let Some(Value::String(s)) = &mut v.value {
+            fix(s);
+        }
+    }
+    for snapshot in &mut c.snapshots {
+        let strings = &mut snapshot.strings;
+        let fixed: Vec<Option<i64>> = (0..strings.len())
+            .map(|i| {
+                let t = clean(&strings[i])?;
+                strings.push(t);
+                i64::try_from(strings.len() - 1).ok()
+            })
+            .collect();
+        // A short string may also be the name of a tag or an attribute, or a type: only text
+        // and values change, and a short attribute, which no view cuts, does not.
+        let at = |i: &mut i64| {
+            let to = usize::try_from(*i).ok().and_then(|i| *fixed.get(i)?);
+            *i = to.unwrap_or(*i);
+        };
+        for d in &mut snapshot.documents {
+            d.nodes.node_value.iter_mut().for_each(&at);
+            d.nodes.input_value.value.iter_mut().for_each(&at);
+            d.nodes.holds.value.iter_mut().flatten().for_each(&at);
+            for a in &mut d.nodes.attributes {
+                let long =
+                    |i: &&mut i64| usize::try_from(**i).is_ok_and(|i| strings[i].len() > NEVER_CUT);
+                a.iter_mut().skip(1).step_by(2).filter(long).for_each(&at);
+            }
+        }
+    }
+    c
+}
+
+/// No view cuts a text this short.
+const NEVER_CUT: usize = 24;
 
 /// Whether two captures say the same.
 pub(crate) fn same(a: &Capture, b: &Capture) -> bool {
@@ -305,6 +374,14 @@ pub(crate) fn build(doc: &Document) -> Capture {
     }
     if let Some(sites) = crate::policy::withheld(&doc.held) {
         extras.insert("held".to_string(), sites);
+    }
+    let missing = crate::missing::Missing::of(doc);
+    if let Some((first, more)) = missing.script {
+        extras.insert("missing".to_string(), first);
+        extras.insert("missing-more".to_string(), more.to_string());
+    }
+    if let Some(why) = missing.empty {
+        extras.insert("empty".to_string(), why);
     }
     // Challenge widgets: `turnstile`, `turnstile(cleared)` once solved, or
     // `recaptcha(no-person-yet)` for one with nothing to do.

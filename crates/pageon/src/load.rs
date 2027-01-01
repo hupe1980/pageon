@@ -507,6 +507,7 @@ pub(crate) fn inline(
         ..Summary::default()
     };
     doc.js = crate::JsState {
+        off: false,
         errors: ran.errors,
         scripts: ran.scripts,
         pending_timers: ran.pending_timers,
@@ -919,6 +920,7 @@ fn fetch_now(
     let (dom, stylesheets, failed) = if html && options.scripts {
         let ran = crate::scripts::run(&text, &client, env, net, started, options, start)?;
         js = crate::JsState {
+            off: false,
             errors: ran.errors,
             scripts: ran.scripts,
             pending_timers: ran.pending_timers,
@@ -936,6 +938,7 @@ fn fetch_now(
         live = ran.live.map(Rc::new);
         (ran.dom, ran.stylesheets, ran.stylesheets_failed)
     } else {
+        js.off = html && !options.scripts;
         let mut dom = match &converted {
             Some((h, _, _)) => pageon_dom::parse_document(h, ParseOptions::default()),
             None => pageon_dom::parse_document(&text, ParseOptions::default()),

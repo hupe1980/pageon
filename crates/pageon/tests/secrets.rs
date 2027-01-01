@@ -390,3 +390,40 @@ fn no_part_of_a_long_page_holds_half_a_secret() {
         }
     }
 }
+
+/// A view cuts a long name, and half a secret would not be found in it.
+#[test]
+fn a_secret_is_hidden_before_a_text_is_cut() {
+    for value in [PASSWORD, "hunter of the far north"] {
+        for from in [95, 110, 118] {
+            let page = format!(
+                "<title>t</title><input id=pw type=password aria-label=Password>\
+                 <button onclick=\"const v = 'a'.repeat({from}) + ' ' + pw.value; for (const e of [document.querySelector('title'), b, i, p]) e.textContent = v; n.title = v; x.placeholder = v; s.textContent = 'a'.repeat({from}); s.append(Object.assign(document.createElement('b'), {{textContent: pw.value}})); document.querySelector('summary').textContent = 'a'.repeat({from} - 70) + pw.value\">Go</button>\
+                 <button id=b>x</button><h2 id=i>x</h2><p id=p>x</p><button id=n>y</button><input id=x><button id=s>z</button><details><summary>More</summary><p>Text</p></details>"
+            );
+            let env = Secrets::new(Replay::new(site(vec![html("https://shop.test/", &page)])))
+                .with("shop", Secret::value(value).origins(["https://shop.test"]));
+            let s = Session::new(env);
+            let mut tab = s
+                .open("https://shop.test/", LoadOptions::default())
+                .unwrap_or_else(|e| panic!("{e}"));
+            for a in ["type \"Password\" secret://shop", "click \"Go\""] {
+                tab.act(a.parse().unwrap_or_else(|e| panic!("{e}")))
+                    .unwrap_or_else(|e| panic!("{a}: {e}"));
+            }
+            let md = pageon::MarkdownOptions::default();
+            for view in [
+                tab.observe_full(),
+                tab.view(Dump::Markdown(md), Budget::o200k(4000)),
+                tab.view(Dump::Ax, Budget::o200k(4000)),
+                tab.view(Dump::Tree, Budget::o200k(4000)),
+                tab.view(Dump::Boxes, Budget::o200k(4000)),
+                tab.view(Dump::Text, Budget::o200k(4000)),
+                tab.view(Dump::Html, Budget::o200k(4000)),
+                tab.view(Dump::Data, Budget::o200k(4000)),
+            ] {
+                assert!(!view.contains("hunt"), "{view}");
+            }
+        }
+    }
+}

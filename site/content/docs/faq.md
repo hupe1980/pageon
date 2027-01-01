@@ -29,7 +29,7 @@ pageon runs forms, JavaScript apps, web components and WebSockets; sites that re
 
 ## Why does a page show no results or miss content?
 
-The policy may have refused a request the page needs: look for `held:SITE` in the header of the view. [Grant the origins the page needs](@/docs/security.md#held). Without `held:`, check `pageon fetch URL --dump errors` for a missing web API.
+The policy may have refused a request the page needs: look for `held:SITE` in the header of the view. [Grant the origins the page needs](@/docs/security.md#held). `missing:` names a script that did not load, and `empty:` says why a page shows nothing. Without these marks, check `pageon fetch URL --dump errors` for a missing web API.
 
 ## Can I stop an agent from submitting forms or buying things?
 

@@ -355,8 +355,6 @@ impl<E: Env> Secrets<E> {
 /// Bodies above this are checked raw only (no decoded forms).
 const DECODE_LIMIT: usize = 1 << 20;
 
-/// The request's text in the forms a page could send a value in: raw URL, body and headers,
-/// and the URL and body percent-decoded (with and without `+` as space) and JSON-unescaped.
 /// Replaces `value` in `text` by `handle`, however it is spelled ([`pageon_env::spellings`]).
 pub(crate) fn hide(text: &mut String, value: &str, handle: &str) {
     for spelling in pageon_env::spellings(value) {
@@ -366,6 +364,8 @@ pub(crate) fn hide(text: &mut String, value: &str, handle: &str) {
     }
 }
 
+/// The request's text in the forms a page could send a value in: raw URL, body and headers,
+/// and the URL and body percent-decoded (with and without `+` as space) and JSON-unescaped.
 fn haystacks(req: &Request) -> Vec<String> {
     let body = String::from_utf8_lossy(&req.body).into_owned();
     let mut out = vec![

@@ -36,6 +36,8 @@ All notable changes to this project are documented here. The format follows
 ### Added
 
 - The page behind a consent dialog is one line of the view, `@behind e1: 844 lines until it closes; markdown shows them now`, also when the site only says that the dialog is modal (`aria-modal`) and covers the page with it. The front page of a news site went from 53,000 to 2,700 characters.
+- The header of a view and of Markdown names scripts of the site that did not load (`missing:"/app.js HTTP 404"+2`) and says why a page that shows nothing is empty (`empty:"TypeError: x is null"`).
+- The last line of Markdown counts the words of an open dialog as `open dialog`.
 - `button Refresh` needs no quotes where a ref is asked for.
 - Controls of component libraries that had no ref have one: lists whose field is transparent (Ant Design selects and cascaders), dividers and column edges that can only be dragged (`separator e7`), meters that take clicks, and the arrow that opens a tree item.
 - Radio buttons with the same name say which one they are (`radio e4 "star" 4 of 5`), and a control without a name hints at the colour it is filled with.
@@ -91,6 +93,7 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
+- A secret that a page writes into a long name or its title is hidden before the view cuts the text. Its first part could be seen.
 - `type "Name" text` types the text into the field called Name. It typed all of it, quotes too, into the element with the focus.
 - An element whose `title` repeats its text is `clickable e3 "Canada"`, not `title:"Canada"`, and `click "Canada"` finds it.
 - Signs are typed with the key codes of a US keyboard. `.`, `(` and `'` had those of Delete and the arrow keys, and editors such as Monaco and Tiptap lost them.

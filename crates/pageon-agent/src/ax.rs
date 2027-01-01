@@ -591,14 +591,30 @@ pub fn drawn_share(page: &Page) -> f64 {
     (drawn / view.area()).min(1.0)
 }
 
+/// ` missing:"/app.js HTTP 404"+2` in a header: a script that did not load, and how many more.
+pub fn missing(script: &str, more: usize) -> String {
+    let more = if more > 0 {
+        format!("+{more}")
+    } else {
+        String::new()
+    };
+    format!(" missing:{}{more}", quote(&clip(script, MAX_NAME)))
+}
+
+/// ` empty:"TypeError: x is null"` in a header: why a page shows nothing.
+pub fn empty(why: &str) -> String {
+    format!(" empty:{}", quote(&clip(why, MAX_NAME)))
+}
+
 /// The header line. `pixels:N%` says that much of the viewport is drawn content the view
-/// cannot read (see [`drawn_share`]): a screenshot shows it.
+/// cannot read (see [`drawn_share`]): a screenshot shows it. `blank`: the page has no line.
 pub fn header(
     capture: &Capture,
     page: &Page,
     version: u64,
     budget: Budget,
     fallback: bool,
+    blank: bool,
 ) -> String {
     let url = capture.url.replace(' ', "%20").replace('"', "%22");
     let v = &capture.viewport;
@@ -665,6 +681,18 @@ pub fn header(
     if let Some(s) = capture.extras.get("held") {
         h.push_str(" held:");
         h.push_str(s);
+    }
+    // Scripts of the page's site that did not load: what they would do is missing.
+    if let Some(s) = capture.extras.get("missing") {
+        let more = capture
+            .extras
+            .get("missing-more")
+            .and_then(|n| n.parse().ok());
+        h.push_str(&missing(s, more.unwrap_or(0)));
+    }
+    // Why a page without a line has none.
+    if let Some(s) = capture.extras.get("empty").filter(|_| blank) {
+        h.push_str(&empty(s));
     }
     // A challenge widget (CAPTCHA) is on the page: a person clears it in takeover.
     if let Some(c) = capture.extras.get("challenge") {
@@ -3104,7 +3132,7 @@ fn mdn_content_budget() {
     let budget = Budget::o200k(4000);
     let lines = fit_lines(
         &build(&page, &mut table),
-        &header(&c, &page, 1, budget, false),
+        &header(&c, &page, 1, budget, false, false),
         budget,
     );
     let (mut main, mut chrome) = (0, 0);

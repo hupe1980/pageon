@@ -714,7 +714,7 @@ impl<E: Env> Tab<'_, E> {
         margin: f32,
         options: &ScreenshotOptions,
     ) -> Result<Image, PaintError> {
-        let capture = self.doc.capture();
+        let capture = self.capture();
         let elements = self.episode.elements(&capture);
         let el = elements
             .iter()
@@ -849,7 +849,7 @@ impl<E: Env> Tab<'_, E> {
 
     /// The marks of an area: controls that are visible, not covered, and inside.
     fn marks(&mut self, area: Rect) -> Vec<marks::Mark> {
-        let capture = self.doc.capture();
+        let capture = self.capture();
         let mut elements = self.episode.elements(&capture);
         elements.retain(|e| e.control);
         // A fresh capture can have thousands of refs. Index each participating

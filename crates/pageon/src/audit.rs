@@ -84,7 +84,7 @@ pub struct PageFacts {
 /// Reads the facts of a tab's page, with secrets redacted.
 pub(crate) fn facts<E: Env>(tab: &mut Tab<'_, E>) -> PageFacts {
     let all = Budget::o200k(1 << 24);
-    let capture = tab.doc.capture();
+    let capture = tab.capture();
     let mut found = tab.episode.elements(&capture);
     found.retain(|e| e.control);
     let layout = tab.doc.layout();

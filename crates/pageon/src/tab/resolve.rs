@@ -352,7 +352,7 @@ impl<'s, E: Env> Tab<'s, E> {
             return Ok(());
         }
         self.catch_up();
-        let capture = self.doc.capture();
+        let capture = self.capture();
         for (r, roles) in action.refs_with_roles() {
             let roles: Vec<_> = roles.iter().map(ToString::to_string).collect();
             *r = self.by_name(&capture, r, &roles)?;
@@ -420,7 +420,7 @@ impl<'s, E: Env> Tab<'s, E> {
             ..
         }) = &mut at
         {
-            let capture = self.doc.capture();
+            let capture = self.capture();
             *choices = self.episode.overlay(r, &capture);
         }
         let (frame, node, point) = at?;
@@ -431,7 +431,7 @@ impl<'s, E: Env> Tab<'s, E> {
     /// Resolves a ref against the page as it is now: the frame, the node, and the point where
     /// it is not covered (none: it is out of view).
     pub(super) fn resolve(&mut self, r: &str) -> Result<Resolved, ActionError> {
-        let capture = self.doc.capture();
+        let capture = self.capture();
         let known = match places(&capture, r).as_slice() {
             [(_, target)] => Ok(target.clone()),
             _ => self.episode.resolve(r, &capture),

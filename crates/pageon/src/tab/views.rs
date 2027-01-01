@@ -41,6 +41,9 @@ impl<'s, E: Env> Tab<'s, E> {
                 &|s| self.redact(s),
             ));
         }
+        if kind == crate::Dump::Ax {
+            return self.redact(pageon_agent::ax(&self.capture(), budget));
+        }
         if let crate::Dump::TextPart(from) = kind {
             let text = self.redact(self.doc.dump(crate::Dump::Text));
             return crate::markdown::text_part(&text, budget, from);
@@ -237,7 +240,7 @@ impl<'s, E: Env> Tab<'s, E> {
         self.catch_up();
         self.observed += 1;
         self.waited = None;
-        let capture = self.doc.capture();
+        let capture = self.capture();
         let mut text = self.episode.observe(&capture);
         // Declared tools rank above elements: all of them on a new page, then what changed.
         let nav = self.doc.nav;
@@ -260,7 +263,7 @@ impl<'s, E: Env> Tab<'s, E> {
     /// bid, and `pageon_ax` (the full view). Refs are the ones [`Tab::act`] accepts; the agent's
     /// next diff is unaffected; secrets are redacted. Nothing is written into the page.
     pub fn browsergym(&mut self) -> serde_json::Value {
-        let capture = self.doc.capture();
+        let capture = self.capture();
         let mut v = pageon_agent::browsergym(&mut self.episode, &capture);
         v["pageon_ax"] = serde_json::json!(self.episode.full_view(&capture));
         if self.session.secrets().is_empty() {
@@ -275,7 +278,7 @@ impl<'s, E: Env> Tab<'s, E> {
         if matches!(read, crate::Read::Named { .. }) {
             self.catch_up();
         }
-        let capture = self.doc.capture();
+        let capture = self.capture();
         let text = match read {
             crate::Read::Page {
                 filter,
@@ -332,7 +335,7 @@ impl<'s, E: Env> Tab<'s, E> {
             crate::Read::At(x, y) => self.describe_at(*x, *y),
             crate::Read::Markdown { budget, options } => {
                 // Reconcile inserted and removed links without advancing the observation.
-                self.episode.elements(&self.doc.capture());
+                self.episode.elements(&self.capture());
                 crate::markdown::render(&self.doc, *budget, Some(&self.episode), *options, &|s| {
                     self.redact(s)
                 })

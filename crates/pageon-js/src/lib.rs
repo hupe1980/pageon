@@ -135,6 +135,48 @@ pub struct PageError {
     pub column: u32,
 }
 
+/// How a message begins whose resource was on its way when the page was read.
+pub(crate) const LATE: &str = "still loading";
+
+impl PageError {
+    /// The resource was still on its way when the page was read.
+    pub fn late(&self) -> bool {
+        self.kind == PageErrorKind::Load && self.message.starts_with(LATE)
+    }
+
+    /// The message without the words that every one of its kind begins with: `HTTP 404`,
+    /// `TypeError: x is null`.
+    pub fn cause(&self) -> std::borrow::Cow<'_, str> {
+        let m = self.message.as_str();
+        if self.kind != PageErrorKind::Load {
+            let m = m.strip_prefix("Uncaught ").unwrap_or(m);
+            return m.strip_prefix("(in promise) ").unwrap_or(m).into();
+        }
+        if self.late() {
+            return LATE.into();
+        }
+        // A server that answers every address with its page: the script is not there.
+        if let Some((_, rest)) = m.split_once("MIME type of \"") {
+            let sent = rest.split('"').next().unwrap_or_default();
+            return format!("is {sent}, no script").into();
+        }
+        let m = ["script failed to load: ", "Failed to load module script: "]
+            .iter()
+            .find_map(|p| m.strip_prefix(p))
+            .unwrap_or(m);
+        let dynamic = m
+            .strip_prefix("Failed to fetch dynamically imported module: ")
+            .and_then(|m| m.strip_prefix(self.source.as_str()))
+            .and_then(|m| m.trim().strip_prefix('(')?.strip_suffix(')'));
+        // The address is told apart from the cause.
+        let m = dynamic.unwrap_or(m);
+        match m.split_once(&format!("{}: ", self.source)) {
+            Some((before, why)) => format!("{before}{why}").into(),
+            None => m.into(),
+        }
+    }
+}
+
 impl std::fmt::Display for PageError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         write!(f, "{} ", self.kind)?;

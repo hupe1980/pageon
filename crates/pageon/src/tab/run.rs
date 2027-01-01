@@ -912,7 +912,7 @@ impl<'s, E: Env> Tab<'s, E> {
 
     /// The line of `r` in the view of the page as it is now.
     fn line_of(&mut self, r: &str) -> String {
-        let capture = self.doc.capture();
+        let capture = self.capture();
         let all = self.episode.elements(&capture);
         let line = all.into_iter().find(|e| e.reference == r).map(|e| e.line);
         line.unwrap_or_default()
@@ -994,7 +994,7 @@ impl<'s, E: Env> Tab<'s, E> {
         let Ok((frame, node)) = self.locate(r) else {
             return Vec::new();
         };
-        let capture = self.doc.capture();
+        let capture = self.capture();
         let all = self.episode.elements(&capture);
         let options: Vec<_> = all
             .into_iter()

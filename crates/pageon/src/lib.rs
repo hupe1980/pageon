@@ -64,6 +64,7 @@ mod loopback;
 mod markdown;
 pub mod mcp;
 mod microdata;
+mod missing;
 mod moves;
 pub mod otlp;
 mod paint;
@@ -250,6 +251,8 @@ impl Scroll {
 /// What a document's scripts left behind.
 #[derive(Debug, Clone, Default)]
 pub(crate) struct JsState {
+    /// The page was loaded without scripts.
+    pub(crate) off: bool,
     pub(crate) errors: Vec<PageError>,
     pub(crate) scripts: usize,
     pub(crate) pending_timers: usize,

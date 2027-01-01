@@ -127,8 +127,18 @@ pub struct Tab<'s, E: Env> {
     /// The tokens solved challenge widgets left on the page, as of the last action: redacted
     /// wherever page content is shown (the agent learns only that a widget was cleared).
     challenge_tokens: Vec<String>,
+    /// The last capture without the secrets.
+    masked: std::cell::RefCell<Option<Masked>>,
     /// Where a frame sent the tab, with the frame's client, until the action ends.
     sent: Option<(pageon_net::Client, NavRequest)>,
+}
+
+/// A capture with handles in place of the secrets.
+struct Masked {
+    from: Rc<pageon_agent::Capture>,
+    /// How many secrets there were.
+    secrets: usize,
+    capture: Rc<pageon_agent::Capture>,
 }
 
 impl<E: Env> fmt::Debug for Tab<'_, E> {
@@ -438,6 +448,7 @@ impl<'s, E: Env> Tab<'s, E> {
             intercept_drags: false,
             refused_vendors: Vec::new(),
             challenge_tokens: Vec::new(),
+            masked: std::cell::RefCell::default(),
             sent: None,
         };
         // History changes the page made while loading (a router's `replaceState`).
@@ -790,8 +801,6 @@ impl<'s, E: Env> Tab<'s, E> {
         }
     }
 
-    /// Replaces every secret value typed in this session by its handle, and the value of
-    /// every credential URL parameter (`?token=…`) by `[redacted]`.
     /// `v` with every string redacted (secrets inside JSON strings are matched unescaped).
     pub(crate) fn redact_value(&self, v: serde_json::Value) -> serde_json::Value {
         use serde_json::Value;
@@ -807,6 +816,32 @@ impl<'s, E: Env> Tab<'s, E> {
         }
     }
 
+    /// The page state the views of this tab read: with handles in place of the secrets typed in
+    /// this session.
+    pub(crate) fn capture(&self) -> Rc<pageon_agent::Capture> {
+        let c = self.doc.capture();
+        let secrets = self.session.secrets();
+        if secrets.is_empty() {
+            return c;
+        }
+        let mut kept = self.masked.borrow_mut();
+        if let Some(m) = &*kept
+            && Rc::ptr_eq(&m.from, &c)
+            && m.secrets == secrets.len()
+        {
+            return m.capture.clone();
+        }
+        let capture = Rc::new(crate::capture::without(&c, &secrets));
+        *kept = Some(Masked {
+            from: c,
+            secrets: secrets.len(),
+            capture: capture.clone(),
+        });
+        capture
+    }
+
+    /// Replaces every secret value typed in this session by its handle, and the value of
+    /// every credential URL parameter (`?token=…`) by `[redacted]`.
     pub(crate) fn redact(&self, mut s: String) -> String {
         for (value, handle) in self.session.secrets().iter() {
             crate::secrets::hide(&mut s, value, handle);
@@ -1229,7 +1264,7 @@ impl<'s, E: Env> Tab<'s, E> {
         let Some(node) = hit else {
             return format!("nothing at {x},{y}");
         };
-        let capture = self.doc.capture();
+        let capture = self.capture();
         let elements = self.episode.elements(&capture);
         let owned: Vec<(usize, NodeId, String)> = elements
             .into_iter()

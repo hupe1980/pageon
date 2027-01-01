@@ -47,6 +47,10 @@ take a [screenshot](@/docs/screenshots.md) to see it (a game, a map, a chart, a 
 
 `held:algolia.net` says that the [policy](@/docs/security.md#held) refused requests to that site (up to three, then `+2`). Their content is missing, so "0 results" on the page may be false. Markdown and outcomes name these sites too.
 
+`missing:"/app.js HTTP 404"+2` names a script of the page's own site that did not load, and counts the others. The page may be empty or lack parts, and a button may do nothing. After a server error or a broken connection, `reload` can help; a 404 stays. Markdown says it too.
+
+`empty:"TypeError: x is null"` stands on a page that shows nothing and says why: a script of another site that did not load, an error the page threw, or `scripts are off`.
+
 ## Lines
 
 The view is the page as a person sees it. Web components appear as they render: the content of
@@ -257,7 +261,7 @@ The view starts from `<main>`, the page's one `<article>`, or the page without n
 A line at the end names what the view does not hold, with its size, and the options that add it. Without such a line, nothing was left out.
 
 ```text
-@left-out navigation 42 links, footer 30 links, "Related articles" 12 links, comments 840 words, 2 fields, 1 picture without a text, 120 hidden words (options --whole-page, --hidden; fields, pictures: the ax view)
+@left-out open dialog 12 words, navigation 42 links, footer 30 links, "Related articles" 12 links, comments 840 words, 2 fields, 1 picture without a text, 120 hidden words (options --whole-page, --hidden; fields, pictures: the ax view)
 ```
 
 With `--whole-page` the view holds navigation, header, footer and asides too. `fetch --dump markdown --whole-page` also scrolls through the page first, up to 50 screens within `--timeout`, and then reads it in a window 16,384 px high. So lazy sections, sections that hide off screen and long virtual lists are there.
