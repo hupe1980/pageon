@@ -324,6 +324,10 @@ arrows (with Shift to select), Home and End, Backspace and Delete (with Ctrl, by
 for a new paragraph, Shift+Enter for a line break, `ctrl+a`, and the editor's own shortcuts
 (`press ctrl+b`).
 
+The page gets time between the keys, and each key goes to the field that has the focus then, so a
+code typed into the first of six boxes fills all of them. Typing stops at a password field, or
+when no field has the focus, and the outcome says so: `2 of 6 characters typed: …`.
+
 `select e5 quick brown` selects that text inside `e5` (on a `<select>` it chooses options). Then
 `press ctrl+b` formats it, `type "…"` replaces it, `press ctrl+c` copies it.
 
@@ -360,7 +364,8 @@ that lead out of the folder or hide the file's true ending are taken out. Only y
 
 ## Drag and drop
 
-`drag e3 e7` presses on e3, moves in a few steps and releases on e7, as a person does: pages
+`drag e3 e7` presses on e3, moves in a few steps and releases where e7 was, as a person does,
+and the page can draw between the steps: pages
 that drag with pointer events (sortable lists, sliders) see trusted events, and draggable
 elements (`draggable`, links, images) run HTML drag and drop, with the data readable in
 `dragstart` and `drop` only. Elements that accept drops are listed as `droptarget eN "Done"`,
@@ -371,6 +376,7 @@ itself moved: `it moved by 80,0`. The outcome says what happened: `dragged (drop
 `upload e9 cv` on a drop zone drops the staged file there. Drags stay within one frame and are
 not part of [workflows](@/docs/workflows.md).
 
-If either endpoint disappears or the drop point becomes covered, pageon stops the drag.
+If the target disappears, or the press already covers it, pageon stops the drag without a
+release. HTML drag and drop also stops when something else covers the target later.
 A live receipt reports `interaction: partial` and `advice: inspect`. Check the board before
 continuing. A handler may have already moved the card.

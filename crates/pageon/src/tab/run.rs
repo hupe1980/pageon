@@ -1,10 +1,29 @@
 //! One action, from its ref to its outcome.
 
 use super::*;
+use crate::capture::is_password;
 use crate::frames::Ends;
 
 /// How often a wait stops for frames and messages before the clock goes on without them.
 const MAX_HELD: usize = 256;
+
+/// What there is to say when typing ended before the text did.
+pub(super) fn halted(typed: pageon_js::Typed, text: &str) -> Option<String> {
+    let pageon_js::Typed::Stopped(n, why) = typed else {
+        return None;
+    };
+    let why = match why {
+        pageon_js::Halt::Refused => {
+            "then the focus went to a password field, which takes a secret://NAME only"
+        }
+        pageon_js::Halt::NoField => "then no field had the focus",
+        pageon_js::Halt::Script => "then a script of the page did not end",
+    };
+    Some(format!(
+        "{n} of {} characters typed: {why}",
+        text.chars().count()
+    ))
+}
 
 impl<'s, E: Env> Tab<'s, E> {
     // Check both sides of focus. A page may replace a field or change its type on focus.
@@ -429,15 +448,19 @@ impl<'s, E: Env> Tab<'s, E> {
                     match (text.starts_with("secret://"), engine.focused(live.realm)) {
                         (true, Some(f)) => {
                             engine.fill_secret(live.realm, f, &value);
-                            true
+                            pageon_js::Typed::All
                         }
-                        _ => engine.type_focused(live.realm, &value),
+                        _ => {
+                            let env = self.session.env();
+                            engine.type_focused(live.realm, &value, env, is_password)
+                        }
                     }
                 };
-                if !typed {
+                if typed == pageon_js::Typed::Nowhere {
                     out.scrolled.clear();
                     out.unfocused = true;
                 }
+                out.became = halted(typed, &value);
                 self.after(frame, &live, errors, out)
             }
             Action::Eval(expr) => self.eval(expr, out),
@@ -511,10 +534,11 @@ impl<'s, E: Env> Tab<'s, E> {
                     Some((rect.x, rect.y))
                 };
                 let before = at(self);
+                let (to, env) = (pageon_js::DragTo::By(by.0, by.1), self.session.env());
                 out.drag = live
                     .engine
                     .borrow_mut()
-                    .drag_by(live.realm, node, start, by);
+                    .drag(live.realm, node, start, to, env);
                 let settled = self.after(frame, &live, errors, out);
                 let after = at(self);
                 let Some(drag) = &mut out.drag else {
@@ -541,10 +565,11 @@ impl<'s, E: Env> Tab<'s, E> {
                 self.check(tframe, target, to, action)?;
                 let live = self.live(frame)?;
                 let errors = self.frame_errors(frame);
+                let (to, env) = (pageon_js::DragTo::On(target, end), self.session.env());
                 out.drag = live
                     .engine
                     .borrow_mut()
-                    .drag(live.realm, node, target, start, end);
+                    .drag(live.realm, node, start, to, env);
                 let settled = self.after(frame, &live, errors, out);
                 if out.drag.is_none() {
                     if let Some(rec) = self.session.env().recorder() {
@@ -753,10 +778,14 @@ impl<'s, E: Env> Tab<'s, E> {
                                     engine.fill_secret(live.realm, node, &v);
                                 }
                                 None => {
-                                    engine.type_text(live.realm, node, text);
-                                    out.became = engine
-                                        .took_another(live.realm, node, text)
-                                        .map(|v| format!("it is at {v}, the nearest it takes"));
+                                    let env = self.session.env();
+                                    let typed =
+                                        engine.type_text(live.realm, node, text, env, is_password);
+                                    out.became = halted(typed, text).or_else(|| {
+                                        engine
+                                            .took_another(live.realm, node, text)
+                                            .map(|v| format!("it is at {v}, the nearest it takes"))
+                                    });
                                 }
                             }
                         }

@@ -1177,10 +1177,31 @@ pub(crate) fn reset_form(cx: &mut Cx<'_, '_, '_>, form: NodeId) -> R<()> {
 
 // ----- keyboard -----
 
-/// `code` and legacy `keyCode` of a key.
+/// The keys of the US keyboard that are no letters and no digits: what each gives alone and
+/// with Shift, its `code` and its legacy `keyCode`.
+const SIGNS: [(char, char, &str, u32); 11] = [
+    (';', ':', "Semicolon", 186),
+    ('=', '+', "Equal", 187),
+    (',', '<', "Comma", 188),
+    ('-', '_', "Minus", 189),
+    ('.', '>', "Period", 190),
+    ('/', '?', "Slash", 191),
+    ('`', '~', "Backquote", 192),
+    ('[', '{', "BracketLeft", 219),
+    ('\\', '|', "Backslash", 220),
+    (']', '}', "BracketRight", 221),
+    ('\'', '"', "Quote", 222),
+];
+
+/// `code` and legacy `keyCode` of a key, as on a US keyboard: editors tell the keys that move
+/// and delete by them. Of a character which that keyboard has not: none.
 fn key_info(key: &str) -> (String, u32) {
     let mut chars = key.chars();
     if let (Some(c), None) = (chars.next(), chars.next()) {
+        // The digit whose key gives the sign with Shift.
+        let c = ")!@#$%^&*("
+            .find(c)
+            .map_or(c, |i| char::from(b'0' + i as u8));
         return match c {
             'a'..='z' | 'A'..='Z' => (
                 format!("Key{}", c.to_ascii_uppercase()),
@@ -1188,7 +1209,10 @@ fn key_info(key: &str) -> (String, u32) {
             ),
             '0'..='9' => (format!("Digit{c}"), c as u32),
             ' ' => ("Space".into(), 32),
-            _ => (String::new(), c as u32),
+            _ => SIGNS
+                .iter()
+                .find(|(alone, shifted, ..)| [*alone, *shifted].contains(&c))
+                .map_or_else(Default::default, |(_, _, code, n)| ((*code).into(), *n)),
         };
     }
     let code = match key {
@@ -1272,7 +1296,7 @@ fn key_event_with(
 
 /// Whether the element is a slider, a colour, a date or a time: keys do not write their
 /// value, it is set, as dragging or picking ends in it.
-fn takes_value(cx: &Cx<'_, '_, '_>, el: NodeId) -> bool {
+pub(crate) fn takes_value(cx: &Cx<'_, '_, '_>, el: NodeId) -> bool {
     tag(cx, el) == "input"
         && matches!(
             input_type(cx, el).as_str(),
@@ -1436,45 +1460,38 @@ fn type_char(cx: &mut Cx<'_, '_, '_>, el: NodeId, ch: char) -> R<()> {
     }
 }
 
-/// Types `text` key by key into `el` at its selection.
-fn type_keys(cx: &mut Cx<'_, '_, '_>, el: NodeId, text: &str) -> R<()> {
-    for ch in text.chars() {
-        if cx.dom().get(el).is_none() {
-            break;
-        }
-        let key = if ch == '\n' {
-            "Enter".to_string()
-        } else {
-            ch.to_string()
-        };
-        if key_event(cx, el, "keydown", &key)? && key_event(cx, el, "keypress", &key)? {
-            type_char(cx, el, ch)?;
-        }
-        key_event(cx, el, "keyup", &key)?;
+/// Types one character into `el`, which has the focus, at its selection.
+pub(crate) fn type_key(cx: &mut Cx<'_, '_, '_>, el: NodeId, ch: char) -> R<()> {
+    let key = if ch == '\n' {
+        "Enter".to_string()
+    } else {
+        ch.to_string()
+    };
+    if key_event(cx, el, "keydown", &key)? && key_event(cx, el, "keypress", &key)? {
+        type_char(cx, el, ch)?;
     }
-    Ok(())
+    // Listeners may have moved the focus: the release goes where it is now.
+    let to = cx.dom().focused().unwrap_or(el);
+    key_event(cx, to, "keyup", &key).map(|_| ())
 }
 
-/// Replaces an editable element's content with `text`, typed key by key: everything in it
-/// is selected first, as a person selects all and types over it.
-pub fn type_text(cx: &mut Cx<'_, '_, '_>, el: NodeId, text: &str) -> R<()> {
+/// Begins to replace an editable element's content with `text`: everything in it is selected,
+/// as a person selects all and types over it. `true`: nothing is left to type, the value is
+/// set or the field is empty.
+pub(crate) fn type_over(cx: &mut Cx<'_, '_, '_>, el: NodeId, text: &str) -> R<bool> {
     if takes_value(cx, el) {
         let value = pageon_dom::forms::sanitize(&cx.dom(), el, text.trim());
-        return fill(cx, el, &value);
+        fill(cx, el, &value)?;
+        return Ok(true);
     }
     move_focus(cx, Some(el))?;
     crate::dom::editing::select_all(cx, Some(el))?;
     if text.is_empty() {
-        crate::dom::editing::edit(
-            cx,
-            el,
-            crate::dom::editing::Kind::DeleteBackward,
-            None,
-            false,
-        )?;
+        use crate::dom::editing::{Kind, edit};
+        edit(cx, el, Kind::DeleteBackward, None, false)?;
+        commit(cx, el)?;
     }
-    type_keys(cx, el, text)?;
-    commit(cx, el)
+    Ok(text.is_empty())
 }
 
 /// Fills an editable element as a password manager does: focus, the whole value at once,
@@ -1765,32 +1782,6 @@ pub fn key_hold(cx: &mut Cx<'_, '_, '_>, mods: Mods, key: &str, down: bool, repe
     })();
     cx.st().mods = saved;
     r
-}
-
-/// Types text into the focused element at its end, as keystrokes (no clearing first);
-/// `false` when nothing editable is focused (the keys then go to the body).
-pub fn type_focused(cx: &mut Cx<'_, '_, '_>, text: &str) -> R<bool> {
-    let focused = cx.dom().focused().filter(|&f| cx.dom().get(f).is_some());
-    if let Some(el) = focused.filter(|&f| takes_value(cx, f)) {
-        type_text(cx, el, text)?;
-        return Ok(true);
-    }
-    let Some(el) = focused.filter(|&f| editable(cx, f).is_some()) else {
-        for ch in text.chars() {
-            press(
-                cx,
-                &if ch == '\n' {
-                    "Enter".into()
-                } else {
-                    ch.to_string()
-                },
-            )?;
-        }
-        return Ok(false);
-    };
-    type_keys(cx, el, text)?;
-    commit(cx, el)?;
-    Ok(true)
 }
 
 /// One key on the focused element (or the body) with its default action, under the modifiers
@@ -2390,97 +2381,109 @@ pub fn drag_from_client(
     }
 }
 
-// A page handler may remove either endpoint during a gesture. Never release
-// the pointer on its replacement or leave a pressed button for the next action.
-fn drag_valid(cx: &mut Cx<'_, '_, '_>, from: NodeId, to: NodeId, end: (f64, f64)) -> bool {
-    // A drag may move its source. Its destination must still receive the drop
-    // at the selected point, even when a handler changes layout mid-gesture.
-    if cx.dom().is_connected(from)
-        && cx.dom().is_connected(to)
-        && cx
-            .realm
-            .layout()
-            .element_at(end.0 as f32, end.1 as f32)
-            .is_some_and(|hit| hit == to || cx.dom().flat_ancestors(hit).any(|a| a == to))
-    {
+/// Where a drag goes.
+#[derive(Debug, Clone, Copy)]
+pub enum DragTo {
+    /// Onto an element, at a point of the viewport (default its centre).
+    On(NodeId, Option<(f64, f64)>),
+    /// By (x, y) CSS pixels, over whatever is there.
+    By(f64, f64),
+}
+
+/// A drag under way: the button is down on an element.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Hold {
+    from: NodeId,
+    to: Option<NodeId>,
+    start: (f64, f64),
+    end: (f64, f64),
+    moved: bool,
+}
+
+/// Whether the page left the drag what it needs. The press must leave both ends, and the
+/// target where it was. Later a page that follows the pointer may move, redraw and cover
+/// things, and the release goes to the point where the target was; an HTML drop goes only to
+/// the target, or to the dragged element that took its place.
+fn holds(cx: &Cx<'_, '_, '_>, h: &Hold) -> bool {
+    let html = cx.st().drag.is_some();
+    let strict = html || !h.moved;
+    let dom = cx.dom();
+    if strict && !dom.is_connected(h.from) {
+        return false;
+    }
+    let Some(to) = h.to else { return true };
+    if !dom.is_connected(to) {
+        return false;
+    }
+    drop(dom);
+    if !strict {
         return true;
     }
+    under(cx, h.end).is_some_and(|hit| {
+        let within = |el| hit == el || cx.dom().flat_ancestors(hit).any(|a| a == el);
+        within(to) || (html && within(h.from))
+    })
+}
+
+/// Presses the button on `from` for a drag.
+pub(crate) fn drag_press(
+    cx: &mut Cx<'_, '_, '_>,
+    from: NodeId,
+    start: Option<(f64, f64)>,
+    to: DragTo,
+) -> R<Option<Hold>> {
+    let (pressed, start) = target_at(cx, from, start);
+    let (to, end) = match to {
+        DragTo::On(to, p) => (Some(to), p.unwrap_or_else(|| center(cx, to))),
+        DragTo::By(x, y) => (None, (start.0 + x, start.1 + y)),
+    };
+    pointer_down(cx, pressed, start)?;
+    let hold = Hold {
+        from,
+        to,
+        start,
+        end,
+        moved: false,
+    };
+    Ok(holds(cx, &hold).then_some(hold))
+}
+
+/// Moves a drag on to the part `t` of its way; `false`: the page took an end away.
+pub(crate) fn drag_move(cx: &mut Cx<'_, '_, '_>, h: &mut Hold, t: f64) -> R<bool> {
+    if !holds(cx, h) {
+        return Ok(false);
+    }
+    h.moved = true;
+    let p = (
+        h.start.0 + (h.end.0 - h.start.0) * t,
+        h.start.1 + (h.end.1 - h.start.1) * t,
+    );
+    let el = under(cx, p).unwrap_or(h.from);
+    pointer_move(cx, el, p, false)?;
+    Ok(true)
+}
+
+/// Lets the button go at the end of a drag; `None`: the page took an end away.
+pub(crate) fn drag_drop(cx: &mut Cx<'_, '_, '_>, h: &Hold) -> R<Option<Dragged>> {
+    if !holds(cx, h) {
+        return Ok(None);
+    }
+    let el = under(cx, h.end).unwrap_or(h.from);
+    pointer_up(cx, el, h.end).map(Some)
+}
+
+/// Ends a drag without a release: HTML drag and drop is cancelled, as Escape does, and no
+/// button is left pressed for the next action.
+pub(crate) fn drag_stop(cx: &mut Cx<'_, '_, '_>) -> R<()> {
+    let source = cx.st().drag.as_ref().and_then(|d| d.source);
+    let stopped = match source {
+        Some(el) => drag_finish(cx, el, (0.0, 0.0), false).map(|_| ()),
+        None => Ok(()),
+    };
     cx.st().pressed = None;
     cx.st().capture = pointer::Capture::default();
     cx.st().drag = None;
-    false
-}
-
-/// One ref-directed drag. Honor visible points chosen during hit testing.
-pub fn drag(
-    cx: &mut Cx<'_, '_, '_>,
-    from: NodeId,
-    to: NodeId,
-    start: Option<(f64, f64)>,
-    end: Option<(f64, f64)>,
-) -> R<Option<Dragged>> {
-    let (a, p0) = target_at(cx, from, start);
-    let p1 = end.unwrap_or_else(|| center(cx, to));
-    pointer_down(cx, a, p0)?;
-    if !drag_valid(cx, from, to, p1) {
-        return Ok(None);
-    }
-    for i in 1..=4 {
-        let t = f64::from(i) / 4.0;
-        let p = (p0.0 + (p1.0 - p0.0) * t, p0.1 + (p1.1 - p0.1) * t);
-        let el = if i == 4 {
-            target_at(cx, to, Some(p)).0
-        } else {
-            cx.realm
-                .layout()
-                .element_at(p.0 as f32, p.1 as f32)
-                .unwrap_or(to)
-        };
-        pointer_move(cx, el, p, false)?;
-        if !drag_valid(cx, from, to, p1) {
-            return Ok(None);
-        }
-    }
-    let (b, _) = target_at(cx, to, Some(p1));
-    if cx.st().drag.as_ref().is_some_and(|d| !d.intercepted) {
-        drag_over(cx, b, p1)?;
-        if !drag_valid(cx, from, to, p1) {
-            return Ok(None);
-        }
-        return drag_finish(cx, b, p1, true).map(Some);
-    }
-    pointer_up(cx, b, p1).map(Some)
-}
-
-/// Drags `from` by (`dx`, `dy`) CSS pixels, over whatever is there: the elements under the
-/// pointer get the events, and beyond the window `from` does.
-pub fn drag_by(
-    cx: &mut Cx<'_, '_, '_>,
-    from: NodeId,
-    start: Option<(f64, f64)>,
-    (dx, dy): (f64, f64),
-) -> R<Option<Dragged>> {
-    let (pressed, p0) = target_at(cx, from, start);
-    pointer_down(cx, pressed, p0)?;
-    let under = |cx: &Cx<'_, '_, '_>, p: (f64, f64)| {
-        let hit = cx.realm.layout().element_at(p.0 as f32, p.1 as f32);
-        hit.unwrap_or(from)
-    };
-    let mut p = p0;
-    for i in 1..=4 {
-        if !cx.dom().is_connected(from) {
-            cx.st().pressed = None;
-            cx.st().capture = pointer::Capture::default();
-            cx.st().drag = None;
-            return Ok(None);
-        }
-        let t = f64::from(i) / 4.0;
-        p = (p0.0 + dx * t, p0.1 + dy * t);
-        let el = under(cx, p);
-        pointer_move(cx, el, p, false)?;
-    }
-    let el = under(cx, p);
-    pointer_up(cx, el, p).map(Some)
+    stopped
 }
 
 /// Drops files on `el` (a drop zone): `dragenter`, `dragover`, then `drop` if it accepts.

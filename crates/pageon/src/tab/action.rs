@@ -570,8 +570,10 @@ impl FromStr for Action {
             }
             _ => rest.split_once(char::is_whitespace).unwrap_or((rest, "")),
         };
-        // `type "text"` is text for the focused element, `type "Name" "text"` for a field.
+        // `type "text"` is text for the focused element, `type "Name" "text"` and
+        // `type "Name" text` are for a field.
         let focused = rest.starts_with('"')
+            && (tail.trim().is_empty() || rest.ends_with('"'))
             && !matches!(tail.trim_start(), t if t.starts_with('"') || t.starts_with("secret://"));
         let unquote = |t: &str| {
             let t = t.trim();

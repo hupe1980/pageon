@@ -39,7 +39,7 @@ pub use watchdog::forked;
 pub use dom::autofocus::first as autofocus;
 pub use dom::editing::Clip;
 pub use dom::input::{
-    Button, ClickKind, DragKind, Dragged, Mods, NotSelected, agent_chord, chord, key_name,
+    Button, ClickKind, DragKind, DragTo, Dragged, Mods, NotSelected, agent_chord, chord, key_name,
 };
 pub use dom::navigation_timing::Milestones;
 pub use dom::scroll::{Amount, Scroller, Wheeled, fragment_target};
@@ -47,7 +47,8 @@ pub use dom::session::{Arrival, HistoryAt, HistoryOp, Place, State};
 pub use dom::validation::Blocked;
 pub use dom::webmcp::{Api as ToolApi, READY_TIMEOUT_MS, ToolInfo};
 pub use engine::{
-    CanvasPicture, Engine, Limits, Listening, RealmConfig, ScrollOffsets, Settled, StatedRange,
+    CanvasPicture, Engine, Halt, Limits, Listening, RealmConfig, Refuses, ScrollOffsets, Settled,
+    StatedRange, Typed,
 };
 pub use eval::{Arg, Handle, PromiseState, Thrown};
 pub use indexeddb::free as free_databases;

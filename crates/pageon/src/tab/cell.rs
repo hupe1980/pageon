@@ -4,7 +4,7 @@
 
 use pageon_dom::NodeId;
 use pageon_env::Env;
-use pageon_js::{Engine, Mods};
+use pageon_js::{Engine, Typed};
 
 /// Whether `node` is a cell that a person can enter (`role="gridcell"`).
 pub(super) fn is_cell(engine: &Engine, (realm, node): (usize, NodeId)) -> bool {
@@ -29,25 +29,26 @@ pub(super) fn write(
     }
     engine.click(realm, node, point);
     engine.wait(0, env);
+    let refuses = crate::capture::is_password;
     let before = engine.page_changes();
-    if engine.focused_editable(realm)
+    let typed = if engine.focused_editable(realm)
         && let Some(editor) = engine.focused(realm)
     {
-        let password = engine
+        if engine
             .realm(realm)
-            .is_none_or(|r| crate::capture::is_password(&r.dom.borrow(), editor));
-        if password {
+            .is_none_or(|r| refuses(&r.dom.borrow(), editor))
+        {
             return false;
         }
-        engine.type_text(realm, editor, text);
-        engine.press(realm, "Enter");
-        return true;
-    }
-    for c in text.chars() {
-        engine.press_chord(realm, Mods::default(), c.encode_utf8(&mut [0; 4]));
-        engine.wait(0, env);
-    }
-    let wrote = engine.focused_editable(realm) || engine.page_changes() != before;
+        engine.type_text(realm, editor, text, env, refuses)
+    } else {
+        engine.type_focused(realm, text, env, refuses)
+    };
+    let wrote = match typed {
+        Typed::All => true,
+        Typed::Nowhere => engine.focused_editable(realm) || engine.page_changes() != before,
+        Typed::Stopped(..) => false,
+    };
     if wrote {
         engine.press(realm, "Enter");
     }

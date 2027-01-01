@@ -1,6 +1,7 @@
 //! What a person does: pointer, keyboard, forms, clipboard and scrolling.
 
 use super::*;
+use crate::DragTo;
 
 /// What a widget the page made says about its value.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -14,6 +15,36 @@ pub struct StatedRange {
     /// It moves to the left and right, not up and down.
     pub sideways: bool,
 }
+
+/// How typing ended.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Typed {
+    /// All of it is typed.
+    All,
+    /// No field had the focus: the keys went to the page.
+    Nowhere,
+    /// It ended after this many characters.
+    Stopped(usize, Halt),
+}
+
+/// Why typing stopped.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Halt {
+    /// The focus went to a field that the caller refuses.
+    Refused,
+    /// No field had the focus any more.
+    NoField,
+    /// A script of the page did not end.
+    Script,
+}
+
+/// Whether typed text may not go to a field.
+pub type Refuses = fn(&pageon_dom::Dom, NodeId) -> bool;
+
+/// A frame of the page's clock.
+const FRAME_MS: u64 = 16;
+/// The moves of a drag.
+const DRAG_MOVES: u32 = 4;
 
 impl Engine {
     /// Runs one input task (`f` gets the realm's call context) under the time limit, with a
@@ -172,12 +203,81 @@ impl Engine {
         })
     }
 
-    /// Replaces an editable element's text, typing it key by key.
-    pub fn type_text(&mut self, realm: usize, node: NodeId, text: &str) {
+    /// Gives the page its turn between two inputs of one action: what is due runs, and the
+    /// next animation frame when the page asked for one.
+    fn turn(&mut self, env: &dyn pageon_env::Env) {
+        self.wait(1, env);
+        let frame = {
+            let sh = self.shared.borrow();
+            let next = sh.timers.iter().find(|(_, t)| t.frame);
+            next.map(|(due, _)| due.0 as f64 / 1000.0 - sh.now)
+        };
+        if let Some(ms) = frame.filter(|ms| *ms > 0.0) {
+            self.wait((ms.ceil() as u64).min(FRAME_MS), env);
+        }
+    }
+
+    /// Replaces an editable element's text, typing it key by key. As a person's keys do, each
+    /// goes to the field that has the focus then; typing stops at one that `refuses`.
+    pub fn type_text(
+        &mut self,
+        realm: usize,
+        node: NodeId,
+        text: &str,
+        env: &dyn pageon_env::Env,
+        refuses: Refuses,
+    ) -> Typed {
         self.activate(realm);
-        let _ = self.input(realm, "type", |cx| {
-            crate::dom::input::type_text(cx, node, text)
+        let set = self.input(realm, "type", |cx| {
+            crate::dom::input::type_over(cx, node, text)
         });
+        match set {
+            Some(false) => self.type_keys(realm, text, env, refuses),
+            Some(true) => Typed::All,
+            None => Typed::Stopped(0, Halt::Script),
+        }
+    }
+
+    /// Types into the fields that have the focus, then commits the last one.
+    fn type_keys(
+        &mut self,
+        realm: usize,
+        text: &str,
+        env: &dyn pageon_env::Env,
+        refuses: Refuses,
+    ) -> Typed {
+        for (i, ch) in text.chars().enumerate() {
+            if i > 0 {
+                self.turn(env);
+            }
+            let Some(el) = self.focused_field(realm) else {
+                return Typed::Stopped(i, Halt::NoField);
+            };
+            if self.refused(realm, refuses) {
+                return Typed::Stopped(i, Halt::Refused);
+            }
+            let key = self.input(realm, "type", |cx| crate::dom::input::type_key(cx, el, ch));
+            if key.is_none() {
+                return Typed::Stopped(i, Halt::Script);
+            }
+        }
+        if let Some(el) = self.focused_field(realm) {
+            let _ = self.input(realm, "type", |cx| crate::dom::input::commit(cx, el));
+        }
+        Typed::All
+    }
+
+    /// The field for text that has the focus.
+    fn focused_field(&mut self, realm: usize) -> Option<NodeId> {
+        self.focused(realm)
+            .filter(|&f| self.editable(realm, f).is_some())
+    }
+
+    fn refused(&self, realm: usize, refuses: Refuses) -> bool {
+        self.realm(realm).is_some_and(|r| {
+            let dom = r.dom.borrow();
+            dom.focused().is_some_and(|f| refuses(&dom, f))
+        })
     }
 
     /// Presses a key on the focused element.
@@ -307,13 +407,40 @@ impl Engine {
             .is_some_and(|f| self.editable(realm, f).is_some())
     }
 
-    /// Types text at the end of the focused element; `false` when nothing editable is focused.
-    pub fn type_focused(&mut self, realm: usize, text: &str) -> bool {
+    /// Types text at the caret of the focused element, as [`Engine::type_text`] does but
+    /// without replacing anything. With no field in focus the keys go to the page.
+    pub fn type_focused(
+        &mut self,
+        realm: usize,
+        text: &str,
+        env: &dyn pageon_env::Env,
+        refuses: Refuses,
+    ) -> Typed {
         self.activate(realm);
-        self.input(realm, "type", |cx| {
-            crate::dom::input::type_focused(cx, text)
-        })
-        .unwrap_or(false)
+        if let Some(f) = self.focused(realm)
+            && self.takes_text(realm, f)
+        {
+            let sets = self.with_cx(realm, |cx| crate::dom::input::takes_value(cx, f));
+            return if sets == Some(true) {
+                self.type_text(realm, f, text, env, refuses)
+            } else {
+                self.type_keys(realm, text, env, refuses)
+            };
+        }
+        for (i, ch) in text.chars().enumerate() {
+            if i > 0 {
+                self.turn(env);
+            }
+            // A key of the page may open a field.
+            if self.refused(realm, refuses) {
+                return Typed::Stopped(i, Halt::Refused);
+            }
+            match ch {
+                '\n' => self.press(realm, "Enter"),
+                _ => self.press(realm, ch.encode_utf8(&mut [0; 4])),
+            }
+        }
+        Typed::Nowhere
     }
 
     /// Selects the options of a `<select>` by label, text or value. On an error nothing changed.
@@ -483,35 +610,45 @@ impl Engine {
         })
     }
 
-    /// A trusted drag between two nodes. None means the gesture was interrupted.
+    /// A trusted drag of `from`, with a frame of the page's clock between its parts, in which
+    /// the page renders. `None`: the page took an end away, and the button is up again.
     pub fn drag(
         &mut self,
         realm: usize,
         from: NodeId,
-        to: NodeId,
         start: Option<(f64, f64)>,
-        end: Option<(f64, f64)>,
+        to: DragTo,
+        env: &dyn pageon_env::Env,
     ) -> Option<Dragged> {
         self.activate(realm);
-        self.input(realm, "drag", |cx| {
-            crate::dom::input::drag(cx, from, to, start, end)
-        })
-        .flatten()
+        let done = self.drag_through(realm, from, start, to, env);
+        if done.is_none() {
+            let _ = self.input(realm, "drag", crate::dom::input::drag_stop);
+        }
+        done
     }
 
-    /// Drags `from` by a distance in CSS pixels, to wherever that is.
-    pub fn drag_by(
+    fn drag_through(
         &mut self,
         realm: usize,
         from: NodeId,
         start: Option<(f64, f64)>,
-        by: (f64, f64),
+        to: DragTo,
+        env: &dyn pageon_env::Env,
     ) -> Option<Dragged> {
-        self.activate(realm);
-        self.input(realm, "drag", |cx| {
-            crate::dom::input::drag_by(cx, from, start, by)
-        })
-        .flatten()
+        use crate::dom::input;
+        let mut hold = self
+            .input(realm, "drag", |cx| input::drag_press(cx, from, start, to))
+            .flatten()?;
+        for i in 1..=DRAG_MOVES {
+            self.wait(FRAME_MS, env);
+            let t = f64::from(i) / f64::from(DRAG_MOVES);
+            self.input(realm, "drag", |cx| input::drag_move(cx, &mut hold, t))
+                .filter(|moved| *moved)?;
+        }
+        self.wait(FRAME_MS, env);
+        self.input(realm, "drag", |cx| input::drag_drop(cx, &hold))
+            .flatten()
     }
 
     /// A step of a drag a CDP client drives (`Input.dispatchDragEvent`).

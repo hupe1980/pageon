@@ -37,6 +37,7 @@ All notable changes to this project are documented here. The format follows
 
 - The page behind a consent dialog is one line of the view, `@behind e1: 844 lines until it closes; markdown shows them now`, also when the site only says that the dialog is modal (`aria-modal`) and covers the page with it. The front page of a news site went from 53,000 to 2,700 characters.
 - `button Refresh` needs no quotes where a ref is asked for.
+- A drag and typing give the page time between their parts. Boards and lists that draw while an item is dragged (dnd-kit) get each move, and a code typed into the first of several boxes fills them all. Typing stops at a password field and says how many characters were typed.
 - A download is opened by its file name too (`goto download:prices.csv`), and the reply to the click that downloaded it says how to read it. A name that no download has is the error `no_download`.
 - `open URL` is a step, the same as `goto URL`.
 - A refused password is answered with the logins that a plugin named for this site, too.
@@ -88,6 +89,9 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
+- `type "Name" text` types the text into the field called Name. It typed all of it, quotes too, into the element with the focus.
+- Signs are typed with the key codes of a US keyboard. `.`, `(` and `'` had those of Delete and the arrow keys, and editors such as Monaco and Tiptap lost them.
+- An HTML list that moves the dragged element under the pointer (SortableJS) no longer interrupts the drag, and a drag that is interrupted ends for the page too (`dragend`).
 - `getComputedStyle` of an element inside a hidden one gives its values, as in Chrome. Every value was an empty string, so scripts that open menus could go wrong.
 - A script that read a style (`overflow`, `clientTop`) after a change moved every scrolled element back to its start.
 - A name behind a dialog is answered with what covers it and how to close it, and a name with the wrong role says so (`no button on the page is named "Search"`). Both said that nothing has the name.

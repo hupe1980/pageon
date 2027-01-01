@@ -461,3 +461,104 @@ fn a_distance_keeps_the_gates_and_the_document() {
     let view = tab.observe_full();
     assert!(view.contains("nothing yet"), "{view}");
 }
+
+/// A board that follows the pointer in its own rendering, as React libraries do: the page
+/// learns of each move in the next frame and only then makes room.
+const DRAWN: &str = "<style>body{margin:0}li{display:block;height:40px;width:200px}</style>
+<ul id=list style='margin:0;padding:0'></ul><p id=log></p><script>
+let items = ['Ada', 'Bob', 'Cid', 'Dee'], held = null, over = null, due = false;
+const draw = () => { list.replaceChildren(...items.map(n => Object.assign(document.createElement('li'),
+  { role: 'button', tabIndex: 0, textContent: n, onpointerdown: () => { held = n; } }))); };
+const keep = new Map();
+const order = () => { for (const n of items) { const li = [...list.children].find(l => l.textContent == n); list.append(li); } };
+draw();
+addEventListener('pointermove', e => {
+  if (!held) return;
+  over = Math.max(0, Math.min(items.length - 1, Math.floor(e.clientY / 40)));
+  if (due) return;
+  due = true;
+  requestAnimationFrame(() => { due = false; if (!held) return;
+    items = items.filter(n => n != held); items.splice(over, 0, held); order(); });
+});
+addEventListener('pointerup', e => { log.textContent = items.join() + ' ' + e.buttons; held = null; });
+addEventListener('mousemove', e => { if (!held && log.dataset) log.dataset.buttons = e.buttons; });
+</script>";
+
+#[test]
+fn a_list_that_makes_room_gets_each_move() {
+    for (from, to, want) in [
+        ("Ada", "Cid", "Bob,Cid,Ada,Dee"),
+        ("Dee", "Ada", "Dee,Ada,Bob,Cid"),
+    ] {
+        let session = Session::new(Replay::new(site(vec![html("https://free.test/", DRAWN)])));
+        let mut tab = session
+            .open("https://free.test/", LoadOptions::default())
+            .unwrap_or_else(|e| panic!("{e}"));
+        drag(&mut tab, ("button", from), ("button", to));
+        assert_eq!(text_of(tab.document(), "log"), format!("{want} 0"));
+    }
+}
+
+/// HTML drag and drop in a list that moves the dragged element under the pointer, as
+/// SortableJS does.
+#[test]
+fn a_dragged_element_may_take_the_place_of_its_target() {
+    let page = "<ul id=list><li draggable=true>Ada</li><li draggable=true>Bob</li><li draggable=true>Cid</li></ul><p id=log></p><script>
+      let held;
+      list.ondragstart = e => { held = e.target; };
+      list.ondragover = e => { e.preventDefault(); const li = e.target.closest('li');
+        if (li && li != held) li.after(held); };
+      list.ondragend = () => { log.textContent = [...list.children].map(l => l.textContent).join(); };
+    </script>";
+    let session = Session::new(Replay::new(site(vec![html("https://free.test/", page)])));
+    let mut tab = session
+        .open("https://free.test/", LoadOptions::default())
+        .unwrap_or_else(|e| panic!("{e}"));
+    let obs = tab.observe_full();
+    let of = |name: &str| {
+        let line = obs
+            .lines()
+            .find(|l| l.contains(name))
+            .unwrap_or_else(|| panic!("{obs}"));
+        let word = line
+            .split_whitespace()
+            .find(|w| w.starts_with('e') && w[1..].parse::<u32>().is_ok());
+        word.unwrap_or_else(|| panic!("{line}")).to_string()
+    };
+    let out = tab
+        .act(Action::Drag(of("Ada"), of("Cid")))
+        .unwrap_or_else(|e| panic!("{e}"));
+    assert!(out.to_string().contains("dragged (dropped)"), "{out}");
+    assert_eq!(text_of(tab.document(), "log"), "Bob,Cid,Ada");
+}
+
+/// The page takes the target away while the button is down: nothing is released on what is
+/// there instead, and the next move has no button.
+#[test]
+fn a_target_that_goes_during_the_moves_ends_the_drag() {
+    let page = "<style>body{margin:0}button{position:absolute;left:0;width:100px;height:40px}</style>
+      <button id=a style='top:0'>Start</button><button id=b style='top:200px'>Finish</button>
+      <p id=log style='position:absolute;top:300px'>idle</p><script>
+      let moves = 0;
+      a.onpointerdown = () => { log.textContent = 'pressed'; };
+      addEventListener('pointermove', e => { if (log.textContent == 'pressed' && ++moves == 2) b.remove();
+        if (moves > 2) log.textContent += ' ' + e.buttons; });
+      addEventListener('pointerup', () => { log.textContent += ' released'; });
+    </script>";
+    let session = Session::new(Replay::new(site(vec![html("https://free.test/", page)])));
+    let mut tab = session
+        .open("https://free.test/", LoadOptions::default())
+        .unwrap_or_else(|e| panic!("{e}"));
+    let obs = tab.observe();
+    let (a, b) = (
+        find(&obs, "button", "Start"),
+        find(&obs, "button", "Finish"),
+    );
+    let e = tab.act(Action::Drag(a.clone(), b)).unwrap_err();
+    assert_eq!(e.kind(), "interrupted_drag");
+    assert_eq!(text_of(tab.document(), "log"), "pressed");
+    tab.act("hover 300,20".parse().unwrap_or_else(|e| panic!("{e}")))
+        .unwrap_or_else(|e| panic!("{e}"));
+    let log = text_of(tab.document(), "log");
+    assert!(!log.contains("released") && !log.contains('1'), "{log}");
+}

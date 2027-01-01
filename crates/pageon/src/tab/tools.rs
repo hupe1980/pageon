@@ -376,7 +376,7 @@ impl<'s, E: Env> Tab<'s, E> {
                     let r = radio.ok_or_else(|| fail(format!("{key}: no choice {want:?}")))?;
                     live.engine.borrow_mut().click(live.realm, r, None);
                 }
-                _ => self.enter_value(frame, &live, node, &text(value))?,
+                _ => self.enter_value(frame, &live, node, &text(value), out)?,
             }
         }
         live.engine.borrow_mut().tool_activated(live.realm, name);
@@ -420,6 +420,7 @@ impl<'s, E: Env> Tab<'s, E> {
         live: &Rc<LiveDoc>,
         node: NodeId,
         text: &str,
+        out: &mut Outcome,
     ) -> Result<(), ActionError> {
         Self::admit_entry(live, &mut live.engine.borrow_mut(), Some(node), text, false)?;
         match text.strip_prefix("secret://") {
@@ -433,7 +434,13 @@ impl<'s, E: Env> Tab<'s, E> {
                 self.session.keep_secret(v.clone(), text.to_string());
                 live.engine.borrow_mut().fill_secret(live.realm, node, &v);
             }
-            None => live.engine.borrow_mut().type_text(live.realm, node, text),
+            None => {
+                let env = self.session.env();
+                let refuses = crate::capture::is_password;
+                let mut engine = live.engine.borrow_mut();
+                let typed = engine.type_text(live.realm, node, text, env, refuses);
+                out.became = super::run::halted(typed, text).or(out.became.take());
+            }
         }
         Ok(())
     }
