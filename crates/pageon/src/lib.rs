@@ -265,6 +265,7 @@ pub(crate) struct JsState {
     /// Elements that scripts listen on for a press or for `drop`: they get refs.
     pub(crate) listening: pageon_js::Listening,
     pub(crate) focused: Option<NodeId>,
+    pub(crate) selection: Option<capture::Selection>,
     pub(crate) pending_requests: usize,
     /// The viewport's scroll offset, and scroll containers' offsets.
     pub(crate) scroll: Scroll,

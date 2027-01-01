@@ -139,6 +139,8 @@ Content an agent should treat with care is marked:
 | `current` | The link to the page or step a person is on |
 | `class:active` | Of several alike, the one the markup calls `active`, `selected`, `current`, `checked`, `on` or the like without telling screen readers |
 | `title:"…"` | After `disabled`: the tooltip, often the reason |
+| `line e5 "the key" item` | A paragraph of a rich text editor; `item` is one of a list, `heading` a heading. An editor with a single paragraph shows it as its value |
+| `selected:"Monday"` | On the field or editor with the focus: the text that is selected in it. Never of a password or a secret |
 | `line e7 "let a = 1;" nr:12` | A line of a code editor that draws its own text, and its number: [write to it](@/docs/actions.md#code-editors) |
 | `flagged hidden-field` | An invisible editable field with no visible label; pageon refuses to act on it |
 | `== frame e3 … third-party` | A cross-origin frame; the indented lines up to `== /frame` are its content |

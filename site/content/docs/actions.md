@@ -328,8 +328,13 @@ The page gets time between the keys, and each key goes to the field that has the
 code typed into the first of six boxes fills all of them. Typing stops at a password field, or
 when no field has the focus, and the outcome says so: `2 of 6 characters typed: …`.
 
-`select e5 quick brown` selects that text inside `e5` (on a `<select>` it chooses options). Then
-`press ctrl+b` formats it, `type "…"` replaces it, `press ctrl+c` copies it.
+Each paragraph of an editor has a ref: `type e7 text` replaces that paragraph alone, and a click
+on it puts the caret there.
+
+`select e5 quick brown` selects that text inside `e5` (on a `<select>` it chooses options). Write
+it as the view shows it; it may run over several paragraphs. When `e5` holds it more than once, the
+first is taken and the outcome says so: `the first of 2 places`. Name a paragraph to choose. The view then has
+`selected:"quick brown"`. `press ctrl+b` formats it, `type "…"` replaces it, `press ctrl+c` copies it.
 
 The clipboard is the session's, shared by its tabs and never the host's. `paste e9 text` puts the
 text on it and pastes; `press ctrl+v` pastes what is there. Pages receive pasted data in their

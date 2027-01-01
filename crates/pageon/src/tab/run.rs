@@ -144,6 +144,7 @@ impl<'s, E: Env> Tab<'s, E> {
         };
         let changed_before = changes(&engines);
         let focus = self.focus();
+        let selected = self.selection();
         self.push_clipboard();
         self.last_step = None;
         if !matches!(action, Action::Await(_)) {
@@ -200,7 +201,8 @@ impl<'s, E: Env> Tab<'s, E> {
             if out.due_ms.is_some() {
                 out.status = Status::Unknown;
             } else {
-                out.no_effect = !out.unfocused;
+                let now = self.selection();
+                out.no_effect = !out.unfocused && (now.is_none() || now == selected);
                 out.refocused = self.focus() != focus;
                 out.select_instead = matches!(&action, Action::Click(r) if self.is_a_select(r));
             }
@@ -820,7 +822,11 @@ impl<'s, E: Env> Tab<'s, E> {
                         }
                         Action::Select(_, values) if !engine.is_select(live.realm, node) => {
                             let text = values.join(" ");
-                            if !engine.select_text(live.realm, node, &text) {
+                            let places = engine.select_text(live.realm, node, &text);
+                            if places > 1 {
+                                out.became = Some(format!("the first of {places} places"));
+                            }
+                            if places == 0 {
                                 return Err(ActionError::NoSuchText {
                                     target: r.clone(),
                                     role: self

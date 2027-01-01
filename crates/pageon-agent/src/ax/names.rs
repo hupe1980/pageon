@@ -284,6 +284,82 @@ pub(super) fn content_name(frame: &crate::page::FramePage, children: &[usize]) -
     seen
 }
 
+/// The paragraphs of the editor `node`: the blocks that hold text a person sees, with that
+/// text, and whether some of it is in none of them.
+pub(super) fn paragraphs(
+    frame: &crate::page::FramePage,
+    node: &AxNode,
+    children: &[usize],
+) -> (Vec<(usize, String)>, bool) {
+    let mut out = Vec::new();
+    for &c in children {
+        paragraphs_in(frame, c, 0, &mut out);
+    }
+    // The value is what a person sees of it.
+    let value = node.value.as_ref().and_then(|v| v.as_text());
+    let value = normalize(&value.unwrap_or_default());
+    let (mut rest, mut loose) = (value.as_str(), false);
+    out.retain(|(_, text)| {
+        let Some(i) = rest.find(text.as_str()) else {
+            return false;
+        };
+        loose |= !rest[..i].trim().is_empty();
+        rest = &rest[i + text.len()..];
+        true
+    });
+    (out, loose || !rest.trim().is_empty())
+}
+
+/// Adds the paragraphs at `ax` to `out` and gives the text that is in none.
+fn paragraphs_in(
+    frame: &crate::page::FramePage,
+    ax: usize,
+    depth: u32,
+    out: &mut Vec<(usize, String)>,
+) -> String {
+    let node = &frame.ax[ax];
+    let dom = node
+        .backend_dom_node_id
+        .and_then(|b| frame.by_backend.get(&b).copied());
+    if role_of(node) == "StaticText" {
+        let gap = if prop_true(node, RUNS_ON) { "" } else { " " };
+        return if dom.is_some_and(|d| visibility(frame, d) == Visibility::Visible) {
+            format!("{gap}{}", name_of(node))
+        } else {
+            String::new()
+        };
+    }
+    if depth > MOST_NESTED {
+        return String::new();
+    }
+    let at = out.len();
+    let kids = node.child_ids.iter();
+    let text = kids
+        .filter_map(|k| frame.ax_by_id.get(k.as_str()))
+        .fold(String::new(), |t, &k| {
+            t + &paragraphs_in(frame, k, depth + 1, out)
+        });
+    let block = dom.is_some_and(|d| {
+        let layout = frame.dom[d].layout.as_ref();
+        layout.is_some_and(|l| !l.display.starts_with("inline"))
+    });
+    if block && !text.trim().is_empty() {
+        out.insert(at, (ax, normalize(&text)));
+        return String::new();
+    }
+    text
+}
+
+/// What a line of an editor is besides a paragraph.
+pub(super) fn kind_of_line(frame: &crate::page::FramePage, d: usize) -> &'static str {
+    let tag = |d: usize| frame.dom[d].name.as_str();
+    match (tag(d), frame.dom[d].parent.map(tag)) {
+        ("li", _) | (_, Some("li")) => " item",
+        ("h1" | "h2" | "h3" | "h4" | "h5" | "h6", _) => " heading",
+        _ => "",
+    }
+}
+
 /// What [`text_below`] reads.
 #[derive(Clone, Copy, PartialEq)]
 pub(super) enum Read {

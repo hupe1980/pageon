@@ -933,6 +933,8 @@ pub struct State {
     pub iterators: Vec<u32>,
     /// The `Range` object of the selection's range, once a script asked for it.
     pub sel_obj: Option<(pageon_dom::RangeId, u32)>,
+    /// Where the last step up or down left the caret, and the column that the next one keeps.
+    pub column: Option<(pageon_dom::Boundary, f32)>,
     /// Text controls whose selection changed (`selectionchange` at them).
     pub control_sel: Vec<NodeId>,
     /// Values the vault filled into this page: never put on the clipboard.

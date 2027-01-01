@@ -10,6 +10,7 @@ use pageon_net::csp::{Code, Pass};
 
 use crate::cv::{Cx, Obj, R};
 use crate::dom::event_target::{Click, click_with, dispatch, fire, move_focus};
+use crate::dom::html_or_svg_or_math_ml_element::{focusable, takes_focus};
 use crate::dom::navigation::{Ask, By};
 use crate::dom::pointer;
 use crate::generated::Iface;
@@ -413,14 +414,18 @@ fn pointer_over(cx: &mut Cx<'_, '_, '_>, el: NodeId, p: (f64, f64)) -> R<()> {
     Ok(())
 }
 
-/// Whether an element takes focus when it is clicked: also one inside an editing host.
-pub(crate) fn focusable(cx: &Cx<'_, '_, '_>, id: NodeId) -> bool {
-    use super::html_or_svg_or_math_ml_element::{reachable, takes_focus};
-    let takes = {
+/// Gives `el` the focus; a part of an editor cannot have it, so the editor gets it. Returns
+/// whether it is there now.
+pub(crate) fn focus_on(cx: &mut Cx<'_, '_, '_>, el: NodeId) -> R<bool> {
+    let to = {
         let dom = cx.dom();
-        takes_focus(&dom, id) || super::editing::editing_host(&dom, id).is_some()
+        match super::editing::editing_host(&dom, el) {
+            Some(host) if !takes_focus(&dom, el) => host,
+            _ => el,
+        }
     };
-    takes && reachable(cx, id)
+    move_focus(cx, Some(to))?;
+    Ok(cx.dom().focused() == Some(to))
 }
 
 /// The button goes down on `el`: `pointerdown`, then what follows unless the page cancels it:
@@ -534,8 +539,8 @@ fn release_only(cx: &mut Cx<'_, '_, '_>, el: NodeId, point: (f64, f64)) -> R<Nod
 }
 
 /// Selects `text` inside `el` (the first occurrence): in a text control's value or in the
-/// element's text, focusing the control or editing host. `false` when it is not there.
-pub fn select_text(cx: &mut Cx<'_, '_, '_>, el: NodeId, text: &str) -> R<bool> {
+/// element's text, focusing the control or editing host. In how many places it is.
+pub fn select_text(cx: &mut Cx<'_, '_, '_>, el: NodeId, text: &str) -> R<usize> {
     crate::dom::editing::select_text(cx, el, text)
 }
 
@@ -610,7 +615,7 @@ fn click_ex_inner(
         // The middle button's default on a link: open it in a new tab.
         let mut cur = Some(el);
         while let Some(c) = cur {
-            let href = cx.dom().get(c).and_then(|n| n.link().map(str::to_owned));
+            let href = live_link(cx, c);
             if let Some(href) = href {
                 follow_link(cx, c, &href, Some("_blank"));
                 break;
@@ -619,6 +624,15 @@ fn click_ex_inner(
         }
     }
     Ok(())
+}
+
+/// Where a click on the link `el` goes. In an editor it goes nowhere: the link is text there.
+fn live_link(cx: &Cx<'_, '_, '_>, el: NodeId) -> Option<String> {
+    let dom = cx.dom();
+    let href = dom.get(el)?.link()?;
+    super::editing::editing_host(&dom, el)
+        .is_none()
+        .then(|| href.to_owned())
 }
 
 /// Whether an element has an activation behaviour: what a click does unless it is cancelled.
@@ -709,7 +723,7 @@ pub(crate) fn activate(
         }
         return Ok(());
     }
-    let href = cx.dom().get(c).and_then(|n| n.link().map(str::to_owned));
+    let href = live_link(cx, c);
     if let Some(href) = href {
         follow_link(cx, c, &href, attr(cx, c, "target").as_deref());
         return Ok(());

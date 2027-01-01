@@ -265,6 +265,7 @@ pub(crate) fn refresh(doc: &mut Document) {
         if dom.changes() != doc.dom.changes() {
             doc.dom = dom.clone();
         }
+        doc.js.selection = crate::capture::Selection::of(&dom);
         drop(dom);
         let engine = live.engine.borrow();
         if let Some(r) = engine.realm(live.realm) {
@@ -1217,6 +1218,20 @@ impl<'s, E: Env> Tab<'s, E> {
         let frame = self.focused_frame();
         let live = self.frame_document(frame).and_then(|d| d.live.as_ref());
         (frame, live.and_then(|l| l.engine.borrow().focused(l.realm)))
+    }
+
+    /// What is selected in the frame that had the focus last; in a field or an editor also
+    /// where the caret is.
+    fn selection(&self) -> Option<crate::capture::Selection> {
+        use crate::capture::Selection;
+        let live = self.frame_document(self.focused_frame())?.live.as_ref()?;
+        let editable = live.engine.borrow_mut().focused_editable(live.realm);
+        let dom = live.dom.borrow();
+        if editable {
+            return Selection::or_caret(&dom);
+        }
+        let (start, end) = dom.range(dom.selection()?.0)?;
+        (start != end).then_some(Selection::Between(start, end))
     }
 
     /// The live state of frame `frame`, if its engine runs.

@@ -68,8 +68,10 @@ fn an_editor_shows_what_is_written_in_it() {
     assert_eq!(
         got,
         [
-            r#"textbox e1 "Letter" ="Dear Ann, hello""#,
-            r#"textbox e2 "Empty""#
+            r#"textbox e1 "Letter""#,
+            r#"  line e2 "Dear Ann,""#,
+            r#"  line e3 "hello""#,
+            r#"textbox e4 "Empty""#
         ]
     );
 }

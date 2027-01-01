@@ -359,7 +359,7 @@ pub(crate) fn step(cx: &Cx<'_, '_, '_>, p: Boundary, s: Step) -> Boundary {
                     .first()
                     .copied()
             } else {
-                None
+                layout.empty_line(p.node)
             };
             let Some(r) = here else {
                 return step(
@@ -371,14 +371,13 @@ pub(crate) fn step(cx: &Cx<'_, '_, '_>, p: Boundary, s: Step) -> Boundary {
                     },
                 );
             };
-            let y = if s.forward {
-                r.y + r.height + 1.0
-            } else {
-                r.y - 1.0
-            };
-            match layout.caret_at(r.x, y) {
+            let kept = cx.st().column.filter(|&(at, _)| at == p);
+            let x = kept.map_or(r.x, |(_, x)| x);
+            match layout.caret_beyond(scope, r, x, s.forward) {
                 Some((n, o)) if editing_host(&cx.dom(), n) == editing_host(&cx.dom(), p.node) => {
-                    Boundary::new(n, o)
+                    let to = Boundary::new(n, o);
+                    cx.st().column = Some((to, x));
+                    to
                 }
                 _ => step(
                     cx,
@@ -1194,19 +1193,19 @@ pub(crate) fn move_caret(
     Ok(el.is_some_and(|e| editing_host(&cx.dom(), e).is_some()))
 }
 
-/// Selects everything in the focused editable element, else the document's body.
+/// Selects everything in an editable element, an editor or a part of one, else the document's
+/// body.
 pub(crate) fn select_all(cx: &mut Cx<'_, '_, '_>, el: Option<NodeId>) -> R<()> {
     if let Some(el) = el {
         if text_control(&cx.dom(), el) {
             let len = control_len(cx, el)?;
             return set_control_sel(cx, el, 0, len, Direction::None);
         }
-        let host = editing_host(&cx.dom(), el);
-        if let Some(h) = host {
-            let (a, b) = {
-                let dom = cx.dom();
-                (first_position(&dom, h), last_position(&dom, h))
-            };
+        let all = {
+            let dom = cx.dom();
+            editing_host(&dom, el).map(|_| (first_position(&dom, el), last_position(&dom, el)))
+        };
+        if let Some((a, b)) = all {
             select(cx, a, b);
             return Ok(());
         }
@@ -1251,56 +1250,53 @@ pub(crate) fn focused(cx: &mut Cx<'_, '_, '_>, el: NodeId) {
 
 /// Selects `text` (its first occurrence) inside `el`: within a text control's value, or in
 /// the element's text. Returns whether it was found.
-pub(crate) fn select_text(cx: &mut Cx<'_, '_, '_>, el: NodeId, text: &str) -> R<bool> {
-    let needle = utf16(text);
+pub(crate) fn select_text(cx: &mut Cx<'_, '_, '_>, el: NodeId, text: &str) -> R<usize> {
+    let needle = utf16(&text.split_whitespace().collect::<Vec<_>>().join(" "));
     if needle.is_empty() {
-        return Ok(false);
+        return Ok(0);
     }
     if text_control(&cx.dom(), el) {
-        let v = utf16(&control_value(cx, el)?);
-        let Some(i) = v.windows(needle.len()).position(|w| w == needle.as_slice()) else {
-            return Ok(false);
+        let mut read = Read::default();
+        for (i, u) in utf16(&control_value(cx, el)?).into_iter().enumerate() {
+            read.unit(u, i as u32);
+        }
+        let (Some((a, b)), places) = read.find(&needle) else {
+            return Ok(0);
         };
         crate::dom::event_target::move_focus(cx, Some(el))?;
-        return set_control_sel(
-            cx,
-            el,
-            i as u32,
-            (i + needle.len()) as u32,
-            Direction::Forward,
-        )
-        .map(|()| true);
+        return set_control_sel(cx, el, a, b + 1, Direction::Forward).map(|()| places);
     }
-    // The element's text nodes concatenated, searched, mapped back to nodes.
-    let nodes: Vec<(NodeId, Vec<u16>)> = {
+    let layout = cx.realm.layout();
+    let mut read = Read::default();
+    {
         let dom = cx.dom();
-        dom.traverse(el)
-            .filter_map(|e| match e {
-                pageon_dom::Edge::Enter(n) if is_text(&dom, n) => Some((n, text_units(&dom, n))),
-                _ => None,
-            })
-            .collect()
-    };
-    let all: Vec<u16> = nodes.iter().flat_map(|(_, u)| u.iter().copied()).collect();
-    let Some(i) = all
-        .windows(needle.len())
-        .position(|w| w == needle.as_slice())
-    else {
-        return Ok(false);
-    };
-    let at = |pos: usize, end: bool| {
-        let mut base = 0;
-        for (n, u) in &nodes {
-            let len = u.len();
-            if pos < base + len || (end && pos == base + len) {
-                return Boundary::new(*n, (pos - base) as u32);
+        for edge in dom.traverse(el) {
+            let (n, side) = match edge {
+                pageon_dom::Edge::Enter(n) => (n, 0),
+                pageon_dom::Edge::Leave(n) => (n, 1),
+            };
+            if is_text(&dom, n) {
+                let units = if side == 0 {
+                    text_units(&dom, n)
+                } else {
+                    Vec::new()
+                };
+                for (i, u) in units.into_iter().enumerate() {
+                    read.unit(u, Boundary::new(n, i as u32));
+                }
+            } else if tag(&dom, n).as_deref() == Some("br")
+                || layout
+                    .joints(n)
+                    .is_some_and(|j| j[side] == pageon_layout::Joint::Apart)
+            {
+                read.apart();
             }
-            base += len;
         }
-        let (n, u) = nodes.last().expect("found text has nodes");
-        Boundary::new(*n, u.len() as u32)
+    }
+    let (Some((a, last)), places) = read.find(&needle) else {
+        return Ok(0);
     };
-    let (a, b) = (at(i, false), at(i + needle.len(), true));
+    let b = Boundary::new(last.node, last.offset + 1);
     let host = editing_host(&cx.dom(), el);
     if let Some(h) = host
         && cx.dom().focused() != Some(h)
@@ -1308,7 +1304,45 @@ pub(crate) fn select_text(cx: &mut Cx<'_, '_, '_>, el: NodeId, text: &str) -> R<
         crate::dom::event_target::move_focus(cx, Some(h))?;
     }
     select(cx, a, b);
-    Ok(true)
+    Ok(places)
+}
+
+/// A text as a person reads it: a run of blanks is one space, and so is the gap between blocks.
+struct Read<P> {
+    /// Each unit, and where it stands.
+    units: Vec<(u16, Option<P>)>,
+}
+
+impl<P> Default for Read<P> {
+    fn default() -> Self {
+        Self { units: Vec::new() }
+    }
+}
+
+impl<P: Copy> Read<P> {
+    fn unit(&mut self, unit: u16, at: P) {
+        if char::from_u32(unit.into()).is_some_and(char::is_whitespace) {
+            self.apart();
+        } else {
+            self.units.push((unit, Some(at)));
+        }
+    }
+
+    fn apart(&mut self) {
+        const SPACE: u16 = b' ' as u16;
+        if self.units.last().is_some_and(|(u, _)| *u != SPACE) {
+            self.units.push((SPACE, None));
+        }
+    }
+
+    /// Where the first and the last unit of `text` stand in the first place that has it, and how
+    /// many places there are. `text` neither begins nor ends with a blank.
+    fn find(&self, text: &[u16]) -> (Option<(P, P)>, usize) {
+        let here = |w: &&[(u16, Option<P>)]| w.iter().map(|(u, _)| u).eq(text);
+        let mut places = self.units.windows(text.len()).filter(here);
+        let first = places.next().and_then(|w| w.first()?.1.zip(w.last()?.1));
+        (first, places.count() + usize::from(first.is_some()))
+    }
 }
 
 // ----- pointer selection -----
@@ -2039,9 +2073,8 @@ pub(crate) fn caret_to_end(cx: &mut Cx<'_, '_, '_>, el: NodeId) -> R<()> {
         let len = control_len(cx, el)?;
         return set_control_sel(cx, el, len, len, Direction::None);
     }
-    let host = editing_host(&cx.dom(), el);
-    if let Some(h) = host {
-        let p = last_position(&cx.dom(), h);
+    if editing_host(&cx.dom(), el).is_some() {
+        let p = last_position(&cx.dom(), el);
         collapse_at(cx, p);
     }
     Ok(())

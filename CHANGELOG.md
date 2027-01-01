@@ -35,6 +35,8 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- A rich text editor shows its paragraphs, each with a ref: `line e5 "the key" item`. `click`, `type` and `select` take one.
+- The view shows what is selected in a field or an editor: `selected:"Monday"`. `select` finds a passage across paragraphs as the view writes it, and says when the text is in several places.
 - A control that the page has turned off (`inert`) has no ref, and a name finds the one that works: `click button "Confirm"` was refused when a step that is off had such a button too.
 - A page that can be read no longer waits 15 s for a `defer` or `async` script whose server is silent: after 5 s it goes on, and the view names the script.
 - `find` shows a text of a table with its row, below the names of the columns, and finds a row whose cells and column names hold all the words: `capital R-36811`.
@@ -102,6 +104,11 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
+- In an editor the focus stays with the editor, as in Chrome: a click gave it to the paragraph, and buttons such as Bold, which ask who has the focus, did nothing.
+- `type` and `paste` into a part of an editor change that part. They replaced, or went to the end of, the whole text.
+- Up and Down in an editor go to the next line over the gap between paragraphs, and keep their column. They stopped at the gap.
+- A link in an editor is text: a click on it does not leave the page.
+- A step that only selects text or moves the caret no longer says "no effect".
 - A replay names a failed request as the live run did: `timed out after 5s` was `could not reach the server: timed out after 5s`.
 - The text and Markdown of a long table took time with the square of its rows: 10 s and more for 3,000.
 - A page goes on while nobody uses it: a look at a tab gives the page the time that passed since the last command, at most 60 s, so counters count, jobs finish and messages arrive. Actions still act on the page that was shown. Recordings have a step `meanwhile MS` for it. In Rust, `Env::uptime_ms` is the clock.

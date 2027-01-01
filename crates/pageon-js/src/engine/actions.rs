@@ -126,8 +126,7 @@ impl Engine {
     pub fn focus_for_entry(&mut self, realm: usize, node: NodeId) -> bool {
         self.activate(realm);
         self.input(realm, "focus", |cx| {
-            crate::dom::event_target::move_focus(cx, Some(node))?;
-            Ok(cx.dom().focused() == Some(node) && crate::dom::input::takes_text(cx, node))
+            Ok(crate::dom::input::focus_on(cx, node)? && crate::dom::input::takes_text(cx, node))
         })
         .unwrap_or(false)
     }
@@ -163,11 +162,8 @@ impl Engine {
     /// Gives `node` the focus; `false`: it does not take it.
     pub fn focus(&mut self, realm: usize, node: NodeId) -> bool {
         self.activate(realm);
-        self.input(realm, "focus", |cx| {
-            crate::dom::event_target::move_focus(cx, Some(node))?;
-            Ok(cx.dom().focused() == Some(node))
-        })
-        .unwrap_or(false)
+        self.input(realm, "focus", |cx| crate::dom::input::focus_on(cx, node))
+            .unwrap_or(false)
     }
 
     /// The number in a slider or number field after `text` was typed into it, when it is
@@ -359,13 +355,13 @@ impl Engine {
         std::mem::take(&mut self.shared.borrow_mut().clipboard_kept)
     }
 
-    /// Selects the first occurrence of `text` and returns false if absent.
-    pub fn select_text(&mut self, realm: usize, node: NodeId, text: &str) -> bool {
+    /// Selects the first occurrence of `text` and returns in how many places it is.
+    pub fn select_text(&mut self, realm: usize, node: NodeId, text: &str) -> usize {
         self.activate(realm);
         self.input(realm, "select", |cx| {
             crate::dom::input::select_text(cx, node, text)
         })
-        .unwrap_or(false)
+        .unwrap_or(0)
     }
 
     /// Pastes `text` (put on the clipboard first) into `node` at the end of its content, or
@@ -374,7 +370,7 @@ impl Engine {
         self.activate(realm);
         self.input(realm, "paste", |cx| {
             if let Some(n) = node {
-                crate::dom::event_target::move_focus(cx, Some(n))?;
+                crate::dom::input::focus_on(cx, n)?;
                 crate::dom::editing::caret_to_end(cx, n)?;
             }
             let focused = cx.dom().focused();

@@ -1170,7 +1170,8 @@ pub mod html_or_svg_or_math_ml_element {
             .and_then(pageon_dom::parse_integer)
             .is_some()
             || crate::dom::editing::editing_host(dom, id) == Some(id)
-            || n.link().is_some()
+            // A link in an editor is text to edit.
+            || n.link().is_some() && crate::dom::editing::editing_host(dom, id).is_none()
             || ["button", "input", "select", "textarea", "iframe"]
                 .iter()
                 .any(|t| n.is_html(t))
@@ -1241,7 +1242,7 @@ pub mod html_or_svg_or_math_ml_element {
         let Some(f) = cx.dom().focused() else {
             return Ok(false);
         };
-        if crate::dom::input::focusable(cx, f) {
+        if focusable(cx, f) {
             return Ok(false);
         }
         crate::dom::event_target::move_focus(cx, None)?;

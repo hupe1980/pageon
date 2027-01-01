@@ -187,7 +187,7 @@ const NEVER_RENDERED: &[&str] = &[
 const FALLBACK: &[&str] = &["progress", "meter", "canvas", "video", "audio", "iframe"];
 
 /// Where the text of an editor stops being collected (bytes).
-const MAX_WRITTEN: usize = 8 * 1024;
+const MAX_WRITTEN: usize = 64 * 1024;
 
 /// Boxes without text of their own that stand between the texts around them.
 const BETWEEN: &[&str] = &[

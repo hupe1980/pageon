@@ -314,7 +314,7 @@ pub(crate) fn type_over(cx: &mut Cx<'_, '_, '_>, el: NodeId, text: &str) -> R<bo
         fill(cx, el, &value)?;
         return Ok(true);
     }
-    move_focus(cx, Some(el))?;
+    focus_on(cx, el)?;
     crate::dom::editing::select_all(cx, Some(el))?;
     if text.is_empty() {
         use crate::dom::editing::{Kind, edit};
@@ -327,7 +327,7 @@ pub(crate) fn type_over(cx: &mut Cx<'_, '_, '_>, el: NodeId, text: &str) -> R<bo
 /// Fills an editable element as a password manager does: focus, the whole value at once,
 /// `input` and `change`, and no key events, so no partial value ever exists in the page.
 pub fn fill(cx: &mut Cx<'_, '_, '_>, el: NodeId, value: &str) -> R<()> {
-    move_focus(cx, Some(el))?;
+    focus_on(cx, el)?;
     if cx.dom().get(el).is_none() || value_of(cx, el)? == value {
         return Ok(());
     }

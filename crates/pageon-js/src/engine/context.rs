@@ -554,6 +554,7 @@ pub(crate) fn new_realm(
             perf_observers: Vec::new(),
             iterators: Vec::new(),
             sel_obj: None,
+            column: None,
             control_sel: Vec::new(),
             vault_values: Vec::new(),
             button: Default::default(),

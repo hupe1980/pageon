@@ -201,6 +201,11 @@ impl Layout {
         let root = self
             .context_root(b)
             .or_else(|| self.nearest_context(b, y))?;
+        self.caret_in(root, x, y)
+    }
+
+    /// The text position nearest to a client point in the context `root`.
+    fn caret_in(&self, root: BId, x: f32, y: f32) -> Option<(NodeId, u32)> {
         let ctx = self.context(root)?;
         let text = self.inline_layout(root)?;
         let (ox, oy) = self.origin(root)?;
@@ -225,8 +230,81 @@ impl Layout {
             }
         }
         best.or_else(|| {
-            let root_id = self.tree[root].dom.or(Some(hit))?;
+            let root_id = self.tree[root].dom?;
             Some((root_id, 0))
+        })
+    }
+
+    /// The text position at `x` in the next line below `from` (or above it) in `within`: the
+    /// gap between two blocks is no line.
+    pub fn caret_beyond(
+        &self,
+        within: NodeId,
+        from: Rect,
+        x: f32,
+        down: bool,
+    ) -> Option<(NodeId, u32)> {
+        struct Line {
+            root: BId,
+            top: f32,
+            bottom: f32,
+            /// How far it is from `from`, and from `x`.
+            away: f32,
+            beside: f32,
+        }
+        let middle = from.y + from.height / 2.0;
+        let mut lines: Vec<Line> = Vec::new();
+        let mut stack = vec![self.bx(within)?];
+        while let Some(b) = stack.pop() {
+            let node = &self.tree[b];
+            let (Some(text), Some((ox, oy))) = (self.inline_layout(b), self.origin(b)) else {
+                stack.extend(node.layout_children.borrow().iter().flatten().copied());
+                continue;
+            };
+            let beside = (ox - x).max(x - ox - node.final_layout().size.width);
+            for (i, line) in text.layout.lines().enumerate() {
+                // What follows the break at the end of a block is no line of it.
+                if i > 0 && line.text_range().is_empty() && line.items().next().is_none() {
+                    continue;
+                }
+                let m = line.metrics();
+                let (top, bottom) = (oy + m.block_min_coord, oy + m.block_max_coord);
+                let at = f32::midpoint(top, bottom);
+                let beyond = if down {
+                    at > from.y + from.height
+                } else {
+                    at < from.y
+                };
+                if beyond {
+                    lines.push(Line {
+                        root: b,
+                        top,
+                        bottom,
+                        away: (at - middle).abs(),
+                        beside: beside.max(0.0),
+                    });
+                }
+            }
+        }
+        let near = lines.iter().min_by(|a, b| a.away.total_cmp(&b.away))?;
+        let line = lines
+            .iter()
+            .filter(|l| l.top < near.bottom && l.bottom > near.top)
+            .min_by(|a, b| a.beside.total_cmp(&b.beside))?;
+        self.caret_in(line.root, x, f32::midpoint(line.top, line.bottom))
+    }
+
+    /// Where the caret is in an element without text that has a line, as an empty paragraph has.
+    pub fn empty_line(&self, element: NodeId) -> Option<Rect> {
+        let b = self.bx(element)?;
+        let line = self.inline_layout(b)?.layout.lines().next()?;
+        let (x, y) = self.origin(b)?;
+        let m = line.metrics();
+        Some(Rect {
+            x,
+            y: y + m.block_min_coord,
+            width: 0.0,
+            height: m.block_max_coord - m.block_min_coord,
         })
     }
 

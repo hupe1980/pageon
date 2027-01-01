@@ -743,6 +743,8 @@ struct Walker<'a, 'b> {
     grid: Option<Grid>,
     /// The next line is one of many empty cells.
     spare: bool,
+    /// What the next line's field holds follows in lines of its own.
+    in_lines: bool,
     /// The places of the cells of the table being walked, by accessibility node.
     table_cells: HashMap<usize, Cell>,
     /// The cell being walked.
@@ -847,6 +849,7 @@ impl<'a, 'b> Walker<'a, 'b> {
             cut: false,
             grid: None,
             spare: false,
+            in_lines: false,
             table_cells: HashMap::new(),
             cell: None,
         }
@@ -1336,6 +1339,11 @@ impl<'a, 'b> Walker<'a, 'b> {
                 );
             }
             r if LEAF.contains(&r) => {
+                let (lines, loose) = match r {
+                    "textbox" => paragraphs(frame, node, &children),
+                    _ => (Vec::new(), false),
+                };
+                self.in_lines = lines.len() > 1 && !loose;
                 let shown = self.element(
                     f,
                     node,
@@ -1347,6 +1355,29 @@ impl<'a, 'b> Walker<'a, 'b> {
                     in_view,
                     false,
                 );
+                self.in_lines = false;
+                if shown && lines.len() > 1 {
+                    let inner = sub(ctx.depth + 1, false, false, ctx.in_modal);
+                    for (ax, text) in lines {
+                        let node = &frame.ax[ax];
+                        let Some(b) = node.backend_dom_node_id else {
+                            continue;
+                        };
+                        let (key, d) = (page.key(f, b), frame.by_backend.get(&b).copied());
+                        let in_view = d.is_some_and(|d| in_viewport(page, frame, d));
+                        self.element(
+                            f,
+                            node,
+                            "line",
+                            &text,
+                            Some(&key),
+                            d,
+                            &inner,
+                            in_view,
+                            false,
+                        );
+                    }
+                }
                 if HOLDS.contains(&r) {
                     let mut inner = sub(
                         ctx.depth + u16::from(shown),
@@ -1644,7 +1675,12 @@ impl<'a, 'b> Walker<'a, 'b> {
                 .filter(|p| !p.is_empty() && normalize(&descendant_text(frame, &kids)) != name);
             text.push(' ');
             text.push_str(prefix.unwrap_or(""));
-            text.push_str(&quote(&strike_in(frame, &kids, clip(name, MAX_NAME))));
+            let most = if role == "line" {
+                MAX_WRITTEN
+            } else {
+                MAX_NAME
+            };
+            text.push_str(&quote(&strike_in(frame, &kids, clip(name, most))));
         } else if let Some(hint) = hint_at(frame, node, role) {
             text.push_str(&format!(" hint:{hint}"));
         }
@@ -1664,6 +1700,7 @@ impl<'a, 'b> Walker<'a, 'b> {
                 let v = normalize(&descendant_text(frame, &kids.collect::<Vec<_>>()));
                 (!v.is_empty() && v != name).then(|| clip(&v, MAX_NAME))
             }
+            _ if self.in_lines => None,
             _ => displayed_value(node, role, name),
         };
         if let Some(v) = written {
@@ -1678,6 +1715,9 @@ impl<'a, 'b> Walker<'a, 'b> {
             if role == "radio" {
                 text.push_str(&self.which(f, d, name));
             }
+            if role == "line" {
+                text.push_str(kind_of_line(frame, d));
+            }
         }
         if role == "combobox" {
             text.push_str(&OPTIONS.of(&options(frame, node), 40));
@@ -1686,6 +1726,11 @@ impl<'a, 'b> Walker<'a, 'b> {
             .into_iter()
             .filter(|s| !(role == "combobox" && *s == "collapsed"))
         {
+            if state == "focused"
+                && let Some(t) = prop(node, "selectedText").and_then(serde_json::Value::as_str)
+            {
+                text.push_str(&format!(" selected:{}", quote(t)));
+            }
             text.push(' ');
             text.push_str(state);
         }

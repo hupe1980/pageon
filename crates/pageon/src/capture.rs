@@ -156,6 +156,7 @@ struct DocumentKey {
     scroll: (f32, f32),
     modals: Vec<NodeId>,
     focused: Option<NodeId>,
+    selection: Option<Selection>,
     listening: pageon_js::Listening,
 }
 
@@ -173,6 +174,7 @@ impl Key {
                     scroll: l.viewport_scroll(),
                     modals: d.modals().to_vec(),
                     focused: d.focused(),
+                    selection: d.js.selection,
                     listening: d.listening().clone(),
                 });
                 layouts.push(layout);
@@ -223,10 +225,18 @@ pub(crate) fn without(c: &Capture, secrets: &[(String, String)]) -> Capture {
     let mut c = c.clone();
     fix(&mut c.title);
     c.extras.values_mut().for_each(fix);
-    let named = c.frames.iter_mut().flat_map(|f| &mut f.ax_nodes);
-    for v in named.flat_map(|n| [&mut n.name, &mut n.value]).flatten() {
-        if let Some(Value::String(s)) = &mut v.value {
-            fix(s);
+    for n in c.frames.iter_mut().flat_map(|f| &mut f.ax_nodes) {
+        let mut hides = false;
+        for v in [&mut n.name, &mut n.value].into_iter().flatten() {
+            if let Some(Value::String(s)) = &mut v.value
+                && let Some(t) = clean(s)
+            {
+                (*s, hides) = (t, true);
+            }
+        }
+        // What is selected may be half of it.
+        if hides {
+            n.properties.retain(|p| p.name != "selectedText");
         }
     }
     for snapshot in &mut c.snapshots {
@@ -260,6 +270,112 @@ pub(crate) fn without(c: &Capture, secrets: &[(String, String)]) -> Capture {
 
 /// No view cuts a text this short.
 const NEVER_CUT: usize = 24;
+
+/// The most of a selected text that is kept, in characters.
+const MOST_SELECTED: usize = 120;
+
+/// The text that is selected in the field or editor with the focus, and its node. None for a
+/// password and for what came from the vault.
+fn selected(dom: &pageon_dom::Dom, tree: &Tree, at: &Selection) -> Option<(NodeId, String)> {
+    use pageon_dom::NodeData;
+    use pageon_dom::Position::{After, Before};
+    let clip = |units: &[u16]| {
+        let text = String::from_utf16_lossy(units);
+        let text = pageon_agent::quote::normalize(&text);
+        let cut: String = text.chars().take(MOST_SELECTED).collect();
+        (!cut.is_empty()).then(|| {
+            if cut.len() < text.len() {
+                cut + "…"
+            } else {
+                cut
+            }
+        })
+    };
+    let field = dom.focused()?;
+    if dom.control(field).is_some_and(|c| c.from_vault) {
+        return None;
+    }
+    let (start, end) = match *at {
+        Selection::In(start, end) => {
+            if pageon_dom::forms::input_type(dom, field).as_str() == "password" {
+                return None;
+            }
+            let value: Vec<u16> = pageon_dom::forms::value(dom, field)
+                .encode_utf16()
+                .collect();
+            return Some((field, clip(value.get(start as usize..end as usize)?)?));
+        }
+        Selection::Between(start, end) => (start, end),
+    };
+    let mut units: Vec<u16> = Vec::new();
+    for n in tree.nodes().iter().filter(|n| n.role == "text") {
+        let Some(NodeData::Text(t)) = dom.get(n.dom).map(|x| &x.data) else {
+            continue;
+        };
+        if !dom.is_inclusive_ancestor(field, n.dom) {
+            continue;
+        }
+        let text: Vec<u16> = t.encode_utf16().collect();
+        let all = text.len() as u32;
+        let from = if n.dom == start.node {
+            start.offset.min(all)
+        } else {
+            0
+        };
+        let to = if n.dom == end.node {
+            end.offset.min(all)
+        } else {
+            all
+        };
+        let point = |offset| pageon_dom::Boundary::new(n.dom, offset);
+        if from >= to
+            || dom.compare_points(point(from), start) == Some(Before)
+            || dom.compare_points(point(to), end) == Some(After)
+        {
+            continue;
+        }
+        if !n.runs_on {
+            units.push(u16::from(b' '));
+        }
+        units.extend(&text[from as usize..to as usize]);
+        if units.len() > MOST_SELECTED * 4 {
+            break;
+        }
+    }
+    Some((field, clip(&units)?))
+}
+
+/// What is selected in the element with the focus.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) enum Selection {
+    /// Of the value of a field, in UTF-16 units.
+    In(u32, u32),
+    /// In an editor.
+    Between(pageon_dom::Boundary, pageon_dom::Boundary),
+}
+
+impl Selection {
+    /// `None`: nothing, or only a caret.
+    pub(crate) fn of(dom: &pageon_dom::Dom) -> Option<Self> {
+        Self::or_caret(dom).filter(|s| match s {
+            Self::In(start, end) => start < end,
+            Self::Between(start, end) => start != end,
+        })
+    }
+
+    /// What is selected, or where the caret is.
+    pub(crate) fn or_caret(dom: &pageon_dom::Dom) -> Option<Self> {
+        let at = dom.focused()?;
+        let n = dom.get(at)?;
+        if n.is_html("input") || n.is_html("textarea") {
+            let (start, end, _) = dom.control(at)?.selection?;
+            return Some(Self::In(start, end));
+        }
+        let (start, end) = dom.range(dom.selection()?.0)?;
+        let inside = |p: pageon_dom::Boundary| dom.is_inclusive_ancestor(at, p.node);
+        (inside(start) && inside(end)).then_some(Self::Between(start, end))
+    }
+}
 
 /// Whether two captures say the same.
 pub(crate) fn same(a: &Capture, b: &Capture) -> bool {
@@ -338,7 +454,7 @@ pub(crate) fn build(doc: &Document) -> Capture {
         }
         let controls = controls(dom, &tree);
         let snapshot = document(fi, fdoc, dom, &layout, &controls, &mut strings, &frame_id);
-        let ax_nodes = ax_nodes(fi, dom, &layout, tree);
+        let ax_nodes = ax_nodes(fi, dom, &layout, tree, fdoc.js.selection);
         out_frames.push(CFrame {
             frame_id,
             document_generation: entry.parent.map(|_| fdoc.nav),
@@ -805,7 +921,9 @@ fn ax_nodes(
     dom: &pageon_dom::Dom,
     layout: &pageon_layout::Layout,
     tree: Tree,
+    selection: Option<Selection>,
 ) -> Vec<CAxNode> {
+    let selected = selection.and_then(|at| selected(dom, &tree, &at));
     tree.into_nodes()
         .into_iter()
         .enumerate()
@@ -862,6 +980,9 @@ fn ax_nodes(
             }
             if s.focused {
                 properties.push(prop("focused", "boolean", Value::Bool(true)));
+            }
+            if let Some((_, text)) = selected.as_ref().filter(|(at, _)| *at == node.dom) {
+                properties.push(prop("selectedText", "string", Value::String(text.clone())));
             }
             let reason = |name| prop(name, "boolean", Value::Bool(true));
             // Chromium's names. Why it cannot be used comes first, then what would hide it
