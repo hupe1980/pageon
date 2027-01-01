@@ -62,10 +62,21 @@ pub(crate) struct Slot {
     pub(crate) end: std::cell::RefCell<Option<crate::ends::End>>,
 }
 
+fn key(id: NodeId) -> u64 {
+    (u64::from(id.generation()) << 32) | u64::from(id.index())
+}
+
+/// An element as Stylo's caches name it.
+pub(crate) fn opaque(id: NodeId) -> OpaqueElement {
+    let p = NonNull::new((key(id) as usize).wrapping_add(1) as *mut ());
+    OpaqueElement::from_ptr(p.unwrap_or(NonNull::dangling()))
+}
+
 impl Slot {
-    /// Drops the element's styles.
+    /// Drops the element's styles, and with them its animations.
     pub(crate) fn unstyle(&self) {
         self.has_data.set(false);
+        self.end.take();
         *self.data.borrow_mut() = ElementData::default();
     }
 }
@@ -205,7 +216,7 @@ impl<'a> N<'a> {
     }
 
     fn key(&self) -> u64 {
-        (u64::from(self.id.generation()) << 32) | u64::from(self.id.index())
+        key(self.id)
     }
 
     pub(crate) fn slot(&self) -> &'a Slot {
@@ -434,9 +445,7 @@ impl Element for N<'_> {
     type Impl = SelectorImpl;
 
     fn opaque(&self) -> OpaqueElement {
-        let p = NonNull::new((self.key() as usize).wrapping_add(1) as *mut ())
-            .unwrap_or(NonNull::dangling());
-        OpaqueElement::from_ptr(p)
+        opaque(self.id)
     }
 
     fn parent_element(&self) -> Option<Self> {

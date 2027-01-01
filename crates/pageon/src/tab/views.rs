@@ -102,12 +102,11 @@ impl<'s, E: Env> Tab<'s, E> {
         }
         all.push(("total", total));
         let mut out = format!(
-            "{:<30} {:>8} {:>8} {:>6} {:>6} {:>7} {:>8} {:>5} {:>6} {:>5} {:>5} {:>9}\n",
+            "{:<30} {:>8} {:>8} {:>6} {:>7} {:>8} {:>5} {:>6} {:>5} {:>5} {:>9}\n",
             "cause",
             "asks",
             "hits",
             "kept",
-            "styles",
             "layouts",
             "restyles",
             "f:new",
@@ -118,12 +117,11 @@ impl<'s, E: Env> Tab<'s, E> {
         );
         for (name, c) in all {
             out.push_str(&format!(
-                "{:<30} {:>8} {:>8} {:>6} {:>6} {:>7} {:>8} {:>5} {:>6} {:>5} {:>5} {:>9}\n",
+                "{:<30} {:>8} {:>8} {:>6} {:>7} {:>8} {:>5} {:>6} {:>5} {:>5} {:>9}\n",
                 name,
                 c.asks,
                 c.hits,
                 c.kept,
-                c.styles,
                 c.layouts,
                 c.restyles,
                 c.full[0],

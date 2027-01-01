@@ -3,7 +3,6 @@
 
 use crate::cv::Cx;
 use pageon_dom::{Dom, Edge, NodeId, Pointed};
-use pageon_layout::{Layout, Visibility};
 use std::rc::Rc;
 
 /// What asks for the focus in a document.
@@ -37,7 +36,7 @@ fn asking(dom: &Dom) -> impl Iterator<Item = NodeId> + '_ {
 
 /// The first of the elements with `autofocus` that can take the focus; `late`: those that
 /// come after the others.
-pub fn first(dom: &Dom, late: &[NodeId], layout: impl FnOnce() -> Rc<Layout>) -> Option<NodeId> {
+pub fn first(dom: &Dom, late: &[NodeId], rendered: impl Fn(NodeId) -> bool) -> Option<NodeId> {
     let mut found: Vec<NodeId> = asking(dom).filter(|id| !late.contains(id)).collect();
     found.extend(
         late.iter()
@@ -45,17 +44,10 @@ pub fn first(dom: &Dom, late: &[NodeId], layout: impl FnOnce() -> Rc<Layout>) ->
             .filter(|&id| dom.is_connected(id) && asks(dom, id)),
     );
     found.retain(|&id| super::html_or_svg_or_math_ml_element::takes_focus(dom, id));
-    if found.is_empty() {
-        return None;
-    }
-    let layout = layout();
     found
         .into_iter()
         // The areas of an image map have no box.
-        .find(|&id| {
-            layout.visibility(id) != Visibility::NotRendered
-                || dom.get(id).is_some_and(|n| n.is_html("area"))
-        })
+        .find(|&id| dom.get(id).is_some_and(|n| n.is_html("area")) || rendered(id))
 }
 
 /// The document is parsed: if elements ask for the focus, one gets it when the document is
@@ -114,11 +106,10 @@ pub(crate) fn deliver(cx: &mut Cx<'_, '_, '_>) {
     {
         return;
     }
-    let found = {
-        let dom = cx.dom();
-        first(&dom, &late, || cx.realm.styles())
-    };
-    if let Some(id) = found {
+    let found = cx
+        .realm
+        .with_styles(|dom, styler| first(dom, &late, |id| styler.rendered(dom, id)));
+    if let Some(id) = found.flatten() {
         top.st.borrow_mut().autofocus.done = true;
         let _ = super::html_or_svg_or_math_ml_element::take_focus(cx, id);
     }

@@ -22,8 +22,8 @@ tree from them (elements, text, pseudo-elements, anonymous blocks) and lays it o
 [Taffy](https://github.com/DioxusLabs/taffy) (block, flex, grid, tables, floats) and
 [Parley](https://github.com/linebender/parley) (text); results are keyed by `pageon-dom` node
 ids. Pass the styles a page keeps up to date (`LayoutOptions::styles`), or the layout styles the
-document itself and keeps its styler for `Layout::again`. `LayoutOptions::styles_only` computes
-styles without boxes. Layout and canvas use bundled fonts without consulting the host.
+document itself and keeps its styler for `Layout::again`. Layout and canvas use bundled fonts
+without consulting the host.
 
 `Layout::again` lays a changed document out from the previous layout. Boxes keep stable ids.
 With `LayoutOptions::damage` (what the document's style log and the styler's restyle report

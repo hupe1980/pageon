@@ -754,14 +754,18 @@ pub mod element {
     /// inline one, as in browsers.
     fn border_inset(cx: &Cx<'_, '_, '_>, id: NodeId, prop: &str) -> i32 {
         let _c = crate::realm::cause("clientTop");
-        let styles = cx.realm.styles();
-        match styles.style(id, "display").as_deref() {
-            None | Some("none" | "contents" | "inline") => 0,
-            Some(_) => styles
-                .style(id, prop)
-                .and_then(|v| v.trim_end_matches("px").parse::<f64>().ok())
-                .map_or(0, |v| v as i32),
-        }
+        let width = cx.realm.with_styles(|dom, styler| {
+            if !styler.rendered(dom, id) {
+                return None;
+            }
+            let display = styler.value(dom, id, "display")?;
+            if matches!(&*display, "contents" | "inline") {
+                return None;
+            }
+            let width = styler.value(dom, id, prop)?;
+            width.trim_end_matches("px").parse::<f64>().ok()
+        });
+        width.flatten().map_or(0, |v| v as i32)
     }
 
     /// The content size: the client size plus how far it scrolls (the document's size for the

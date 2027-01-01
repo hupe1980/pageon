@@ -4,17 +4,15 @@
 //! Apache-2.0).
 
 use html5ever::local_name;
+use pageon_style::shorthand_value;
 use style::computed_values::box_sizing::T as BoxSizing;
 use style::computed_values::position::T as Position;
-use style::properties::{
-    ComputedValues, PropertyDeclaration, PropertyDeclarationId, PropertyId, ShorthandId,
-};
+use style::properties::{ComputedValues, PropertyDeclarationId, PropertyId, ShorthandId};
 use style::values::computed::length::CSSPixelLength;
 use style::values::computed::{GridTemplateAreas, GridTemplateComponent, LengthPercentage};
 use style::values::generics::position::{Inset as GenericInset, PreferredRatio};
-use style::values::resolved;
 use style::values::specified::box_::{DisplayInside, DisplayOutside};
-use style_traits::{CssStringWriter, ToCss};
+use style_traits::ToCss;
 
 use super::replaced::is_replaced_element;
 use super::tree::{BoxId, Tree};
@@ -103,7 +101,7 @@ pub(crate) fn snapshot_styles(styles: &ComputedValues) -> [String; 8] {
         css(Cursor),
         css(Position),
         css(ZIndex),
-        serialize_resolved_shorthand(styles, ShorthandId::Overflow),
+        shorthand_value(styles, ShorthandId::Overflow),
     ]
 }
 
@@ -376,11 +374,10 @@ pub(crate) fn value(tree: &Tree, id: BoxId, property: &str) -> Option<String> {
         _ => {}
     }
 
-    let css = match property_id.as_shorthand() {
-        Ok(shorthand) => serialize_resolved_shorthand(styles, shorthand),
+    Some(match property_id.as_shorthand() {
+        Ok(shorthand) => shorthand_value(styles, shorthand),
         Err(declaration) => styles.computed_value_to_string(declaration),
-    };
-    Some(canonicalize_alignment(property, css))
+    })
 }
 
 /// A two-sided or four-sided shorthand's values, omitting sides that repeat.
@@ -399,48 +396,4 @@ fn serialize_sides(sides: &[String]) -> String {
         _ => sides.len(),
     };
     sides[..len].join(" ")
-}
-
-/// A shorthand from its longhands' resolved values (empty when they cannot form it).
-fn serialize_resolved_shorthand(styles: &ComputedValues, shorthand: ShorthandId) -> String {
-    if shorthand == ShorthandId::All {
-        return String::new();
-    }
-    let declarations: Vec<PropertyDeclaration> = shorthand
-        .longhands()
-        .map(|longhand| {
-            let mut context = resolved::Context {
-                style: styles,
-                for_property: PropertyId::NonCustom(longhand.into()),
-                current_longhand: Some(longhand),
-            };
-            styles.computed_or_resolved_declaration(longhand, Some(&mut context))
-        })
-        .collect();
-    let refs: Vec<&PropertyDeclaration> = declarations.iter().collect();
-    let mut css = CssStringWriter::new();
-    let _ = shorthand.longhands_to_css(&refs, &mut css);
-    css
-}
-
-/// `flex-start`/`flex-end` compute to `flow-start`/`flow-end` in alignment properties
-/// (css-align-3), which Stylo does not do yet.
-fn canonicalize_alignment(property: &str, value: String) -> String {
-    const ALIGNMENT: [&str; 9] = [
-        "align-content",
-        "align-items",
-        "align-self",
-        "justify-content",
-        "justify-items",
-        "justify-self",
-        "place-content",
-        "place-items",
-        "place-self",
-    ];
-    if !ALIGNMENT.contains(&property) || !value.contains("flex-") {
-        return value;
-    }
-    value
-        .replace("flex-start", "flow-start")
-        .replace("flex-end", "flow-end")
 }

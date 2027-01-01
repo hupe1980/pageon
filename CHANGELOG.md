@@ -69,6 +69,8 @@ All notable changes to this project are documented here. The format follows
 
 ### Changed
 
+- Pages whose scripts ask for styles load faster: 16 recorded heavy pages need 13 % less CPU time, reddit.com 40 %. A computed `overflow`, `gap` or `border` needs no layout.
+- `view layouts` has no column `styles`. In Rust, `LayoutOptions::styles_only`, `Layout::has_boxes` and `LayoutCause::styles` are gone.
 - `browser_reset`, approvals and replays work with several tabs. Each step of a recording says in which tab it ran, and a reset gives tabs their handles back.
 - Rust: `replay::Driver` has `begin` and `close`.
 - A frame whose site forbids framing (`frame-ancestors`, `X-Frame-Options`) is not loaded, and the view says which address to open.
@@ -86,6 +88,8 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
+- `getComputedStyle` of an element inside a hidden one gives its values, as in Chrome. Every value was an empty string, so scripts that open menus could go wrong.
+- A script that read a style (`overflow`, `clientTop`) after a change moved every scrolled element back to its start.
 - A name behind a dialog is answered with what covers it and how to close it, and a name with the wrong role says so (`no button on the page is named "Search"`). Both said that nothing has the name.
 - Security: the page process of a crawl started with `browser_crawl` was allowed to fork.
 - Security: a web page that a site sends as a file (`Content-Disposition: attachment`) ran as a page of that site when the agent opened it with `download:N`. It runs no scripts now and has no origin.

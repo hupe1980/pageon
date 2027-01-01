@@ -367,9 +367,10 @@ fn styles_from_the_change_log_equal_a_fresh_styling() {
         let mut rng = Rng(page.len() as u64 + seed);
         let mut extra: Vec<String> = Vec::new();
         for step in 0..40 {
-            let mut what = mutate(&mut dom, &mut rng, &classes);
+            // Now and then only the sheets change, or nothing.
+            let mut what = String::new();
             // Changes come in batches: one selector can lose two of its parts at once.
-            for _ in 0..rng.below(4) {
+            for _ in 0..rng.below(5) {
                 what = format!("{what}, {}", mutate(&mut dom, &mut rng, &classes));
             }
             // Half the steps also change sheets: some before the document's, some after.
@@ -396,7 +397,15 @@ fn styles_from_the_change_log_equal_a_fresh_styling() {
                 (!n.is_multiple_of(5)).then_some(((n % 11) as f32 * 100.0, (n % 3) as f32 * 50.0))
             };
             for styler in [&mut kept, &mut fresh] {
-                while styler.resize_containers(&dom, size).is_some() {}
+                // Hidden elements ask for containers too, when their styles are read.
+                loop {
+                    for id in elements(&dom) {
+                        let _ = styler.computed(&dom, id);
+                    }
+                    if styler.resize_containers(&dom, size).is_none() {
+                        break;
+                    }
+                }
             }
             for id in elements(&dom) {
                 for p in PROPERTIES {

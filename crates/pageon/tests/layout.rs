@@ -230,11 +230,11 @@ fn the_layouts_dump_names_each_cause() {
             .map(|n| n.parse().unwrap_or_else(|e| panic!("{e}: {v}")))
             .collect()
     };
-    // asks hits kept styles layouts …
+    // asks hits kept layouts …
     let w = row("offsetWidth");
-    assert_eq!((w[0], w[1], w[4]), (2, 1, 1), "{v}");
+    assert_eq!((w[0], w[1], w[3]), (2, 1, 1), "{v}");
     let r = row("getBoundingClientRect");
-    assert_eq!((r[0], r[1], r[4]), (1, 0, 1), "{v}");
+    assert_eq!((r[0], r[1], r[3]), (1, 0, 1), "{v}");
     assert!(
         v.lines().last().is_some_and(|l| l.starts_with("total")),
         "{v}"

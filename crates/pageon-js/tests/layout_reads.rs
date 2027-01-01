@@ -108,3 +108,122 @@ fn computed_styles_that_do_not_depend_on_layout_need_none() {
     assert_ne!(height, json!("auto"));
     assert_eq!(e.layouts(realm), 1);
 }
+
+/// The value of `p` on `#id`, as a script reads it.
+const STYLE: &str = "const at = (id, p, pseudo) => getComputedStyle(document.getElementById(id), pseudo)[p];
+     const into = (id, html) => { const d = document.createElement('div'); d.innerHTML = html; document.getElementById(id).append(d); };";
+
+#[test]
+fn shorthands_come_from_styles_without_a_layout() {
+    let (mut e, realm) = engine();
+    let got = eval(
+        &mut e,
+        realm,
+        &format!(
+            "{STYLE} const a = document.getElementById('a');
+             a.style.cssText = 'overflow:hidden auto;gap:8px 4px;border:2px solid red;place-items:flex-start;flex:1 2 0%';
+             [at('a', 'overflow'), at('a', 'gap'), at('a', 'border'), at('a', 'placeItems'), at('a', 'flex'), at('a', 'nonsense') ?? null]"
+        ),
+    );
+    assert_eq!(
+        got,
+        json!([
+            "hidden auto",
+            "8px 4px",
+            "2px solid rgb(255, 0, 0)",
+            "flex-start",
+            "1 2 0%",
+            null
+        ])
+    );
+    assert_eq!(e.layouts(realm), 0, "no layout for shorthands");
+}
+
+#[test]
+fn elements_in_a_hidden_subtree_have_the_style_they_would_have() {
+    let (mut e, realm) = engine();
+    let got = eval(
+        &mut e,
+        realm,
+        &format!(
+            "{STYLE} into('n', '<style>.k{{color:red;width:50%;margin:3px;overflow:hidden}} .k::before{{content:\"!\"}} b{{--x:7}}</style><p class=k id=k><b id=b>x</b></p>');
+             const read = () => [at('k', 'display'), at('k', 'color'), at('k', 'overflow'), at('b', 'display'), at('b', 'color'),
+                 getComputedStyle(document.getElementById('b')).getPropertyValue('--x'), at('k', 'content', '::before')];
+             const first = read();
+             document.getElementById('k').className = '';
+             const second = read();
+             document.getElementById('n').style.color = 'blue';
+             [first, second, read(), document.getElementById('k').clientTop]"
+        ),
+    );
+    let plain = |color: &str| json!(["block", color, "visible", "inline", color, "7", "none"]);
+    assert_eq!(
+        got,
+        json!([
+            [
+                "block",
+                "rgb(255, 0, 0)",
+                "hidden",
+                "inline",
+                "rgb(255, 0, 0)",
+                "7",
+                "\"!\""
+            ],
+            plain("rgb(0, 0, 0)"),
+            plain("rgb(0, 0, 255)"),
+            0
+        ])
+    );
+    assert_eq!(e.layouts(realm), 0, "no layout for hidden elements");
+    // Sizes have no used value without a box: the computed one answers.
+    let sizes = eval(
+        &mut e,
+        realm,
+        "document.getElementById('k').className = 'k'; [at('k', 'width'), at('k', 'margin'), at('k', 'marginTop')]",
+    );
+    assert_eq!(sizes, json!(["50%", "3px", "3px"]));
+}
+
+#[test]
+fn an_element_moved_in_and_out_of_a_hidden_subtree_has_the_style_of_its_place() {
+    let (mut e, realm) = engine();
+    let got = eval(
+        &mut e,
+        realm,
+        &format!(
+            "{STYLE} into('a', '<style>#a i{{color:red}} #n i{{color:lime}}</style><u id=u><i id=i>x</i></u>');
+             const u = document.getElementById('u'), r = [at('i', 'color')];
+             document.getElementById('n').append(u); r.push(at('i', 'color'));
+             document.getElementById('a').append(u); r.push(at('i', 'color'));
+             document.getElementById('n').append(u); document.getElementById('n').style.display = 'block'; r.push(at('i', 'color'));
+             u.remove(); r.push(getComputedStyle(u).color); r"
+        ),
+    );
+    assert_eq!(
+        got,
+        json!([
+            "rgb(255, 0, 0)",
+            "rgb(0, 255, 0)",
+            "rgb(255, 0, 0)",
+            "rgb(0, 255, 0)",
+            ""
+        ])
+    );
+}
+
+#[test]
+fn reading_a_style_leaves_scrolled_elements_where_they_are() {
+    let (mut e, realm) = engine();
+    let got = eval(
+        &mut e,
+        realm,
+        "const a = document.getElementById('a');
+         a.style.cssText = 'height:50px;overflow:auto';
+         a.innerHTML = '<p style=\"height:500px\">long</p>';
+         a.scrollTop = 120;
+         const r = [a.scrollTop];
+         a.style.color = 'red'; r.push(getComputedStyle(a).overflow, a.scrollTop);
+         a.style.color = 'blue'; r.push(a.clientTop, a.scrollTop); r",
+    );
+    assert_eq!(got, json!([120, "auto", 120, 0, 120]));
+}

@@ -8,7 +8,7 @@ use pageon_env::Env;
 use pageon_net::{Client, Dest, FetchRequest, Net};
 use url::Url;
 
-use crate::{Document, Encoding, LoadError, Summary};
+use crate::{Document, Encoding, LoadError, Summary, Visibility};
 
 /// Options of a load.
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
@@ -337,7 +337,11 @@ fn autofocus(doc: &mut Document) {
         u.fragment()
             .is_some_and(|f| pageon_js::fragment_target(&doc.dom, f).is_some())
     });
-    if !named && let Some(id) = pageon_js::autofocus(&doc.dom, &[], || doc.layout()) {
+    if !named
+        && let Some(id) = pageon_js::autofocus(&doc.dom, &[], |id| {
+            doc.layout().visibility(id) != Visibility::NotRendered
+        })
+    {
         doc.dom.point(pageon_dom::Pointed::Focus, Some(id));
         doc.js.focused = Some(id);
     }

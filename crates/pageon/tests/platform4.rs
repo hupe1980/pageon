@@ -396,7 +396,7 @@ document.body.appendChild(evil);
 }
 
 /// Computed styles: values that do not depend on layout come from styles alone, sizes from a
-/// layout, both after the page changed (styles-only and full layouts of the same tree).
+/// layout, both after the page changed.
 #[test]
 fn computed_styles_follow_changes() {
     let page_html = r#"<!doctype html><div id=d style="width:100px">x</div><p id=out></p><script>

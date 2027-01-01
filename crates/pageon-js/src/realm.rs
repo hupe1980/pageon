@@ -45,8 +45,6 @@ pub struct LayoutCause {
     pub hits: u32,
     /// Asks answered with the last layout after a restyle found nothing a layout reads.
     pub kept: u32,
-    /// Styles computed without boxes.
-    pub styles: u32,
     /// Layouts computed (boxes).
     pub layouts: u32,
     /// Restyles of what the changes reach.
@@ -60,9 +58,9 @@ pub struct LayoutCause {
 }
 
 impl LayoutCause {
-    /// Styles and layouts computed: what the cause cost.
+    /// Restyles and layouts computed: what the cause cost.
     pub fn computed(&self) -> u32 {
-        self.styles + self.layouts + self.restyles + self.full.iter().sum::<u32>()
+        self.layouts + self.restyles + self.full.iter().sum::<u32>()
     }
 
     /// Adds another count of the same cause.
@@ -70,7 +68,6 @@ impl LayoutCause {
         self.asks += o.asks;
         self.hits += o.hits;
         self.kept += o.kept;
-        self.styles += o.styles;
         self.layouts += o.layouts;
         self.restyles += o.restyles;
         for (a, b) in self.full.iter_mut().zip(o.full) {
@@ -1506,8 +1503,7 @@ impl std::fmt::Debug for Styles {
 
 impl Realm {
     /// The computed value of `property` (not a used value: see [`Layout::needs_boxes`])
-    /// from styles computed on the document itself, brought up to date from its change log;
-    /// `None` for shorthands.
+    /// from styles computed on the document itself, brought up to date from its change log.
     pub fn computed(&self, id: NodeId, property: &str) -> Option<String> {
         let worked = self.current_styles()?;
         self.note(|c| {
@@ -1671,7 +1667,7 @@ impl Realm {
         crate::dom::sheets::flush(self);
         let worked = self.sync_styles()?;
         if self.containers_unsettled() {
-            self.laid_out(false);
+            self.laid_out();
         }
         Some(worked)
     }
@@ -1708,7 +1704,7 @@ impl Realm {
     /// The current layout of the document (rebuilt after mutations).
     pub fn layout(&self) -> Rc<Layout> {
         self.first_fit();
-        self.laid_out(false)
+        self.laid_out()
     }
 
     /// The current layout for `snapshot`, a copy of the document, at `viewport`; `None` when the
@@ -1720,14 +1716,7 @@ impl Realm {
             return None;
         }
         let _cause = cause("view");
-        Some(self.laid_out(false))
-    }
-
-    /// The document's current styles, without boxes unless a layout is at hand: for computed
-    /// style values that do not depend on layout ([`Layout::needs_boxes`]).
-    pub fn styles(&self) -> Rc<Layout> {
-        self.first_fit();
-        self.laid_out(true)
+        Some(self.laid_out())
     }
 
     /// Nothing is laid out before a frame's window has its size.
@@ -1741,14 +1730,13 @@ impl Realm {
         }
     }
 
-    fn laid_out(&self, styles_only: bool) -> Rc<Layout> {
+    fn laid_out(&self) -> Rc<Layout> {
         crate::dom::sheets::flush(self);
         let st = self.st.borrow();
         let key = (st.mutations, st.scroll.generation);
         let (vx, vy) = st.scroll.viewport;
         if let Some((k, l)) = &st.layout
             && *k == key
-            && (styles_only || l.has_boxes())
         {
             let l = l.clone();
             l.set_viewport_scroll(vx as f32, vy as f32);
@@ -1761,33 +1749,30 @@ impl Realm {
         // Styles first (they take the document's change log), then the layout with them.
         drop(st);
         let native = self.sync_styles().is_some();
-        let styles_only = styles_only && !self.containers_unsettled();
-        let mut l = self.lay_out(styles_only, native, key);
-        if !styles_only && native {
+        let mut l = self.lay_out(native, key);
+        if native {
             for _ in 0..pageon_layout::CONTAINER_ROUNDS {
                 if !self.resize_containers(&l) {
                     break;
                 }
                 drop(l);
-                l = self.lay_out(false, true, key);
+                l = self.lay_out(true, key);
             }
         }
         l
     }
 
     /// The layout of the styles as they are.
-    fn lay_out(&self, styles_only: bool, native: bool, key: (u64, u64)) -> Rc<Layout> {
+    fn lay_out(&self, native: bool, key: (u64, u64)) -> Rc<Layout> {
         let mut st = self.st.borrow_mut();
         let (vx, vy) = st.scroll.viewport;
         // Nothing a layout reads changed (an attribute no selector or layout reads, a node
         // outside the rendered tree): the last layout stands.
         let unchanged = st.styler.as_ref().is_some_and(|s| s.damage.is_empty());
         if native
-            && !styles_only
             && unchanged
             && let Some((k, l)) = &mut st.layout
             && k.1 == key.1
-            && l.has_boxes()
         {
             k.0 = key.0;
             let l = l.clone();
@@ -1801,11 +1786,7 @@ impl Realm {
         }
         self.note(|c| {
             c.asks += 1;
-            if styles_only {
-                c.styles += 1;
-            } else {
-                c.layouts += 1;
-            }
+            c.layouts += 1;
         });
         let dom = self.dom.borrow();
         st.scroll.elements.retain(|&id, _| dom.get(id).is_some());
@@ -1815,9 +1796,7 @@ impl Realm {
             .iter()
             .map(|(&id, &(x, y))| (id, x, y))
             .collect();
-        if !styles_only {
-            st.layouts = st.layouts.saturating_add(1);
-        }
+        st.layouts = st.layouts.saturating_add(1);
         // The last layout, when nothing else holds it, is laid out again: its stylesheets stay
         // parsed (pages that change and measure themselves lay out many times).
         let prev = st.layout.take().and_then(|(_, l)| Rc::try_unwrap(l).ok());
@@ -1827,13 +1806,12 @@ impl Realm {
             modals: &st.modals,
             defined: &defined,
             scroll: &offsets,
-            styles_only,
             styles: if native {
                 st.styler.as_ref().map(|s| &s.styler)
             } else {
                 None
             },
-            damage: if native && !styles_only {
+            damage: if native {
                 st.styler.as_ref().map(|s| &s.damage)
             } else {
                 None
@@ -1855,10 +1833,7 @@ impl Realm {
             let (x, y) = l.scroll_of(*id);
             st.scroll.elements.insert(*id, (f64::from(x), f64::from(y)));
         }
-        if native
-            && !styles_only
-            && let Some(s) = st.styler.as_mut()
-        {
+        if native && let Some(s) = st.styler.as_mut() {
             s.damage.reset();
         }
         st.layout = Some((key, l.clone()));

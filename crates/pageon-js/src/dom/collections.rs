@@ -524,14 +524,14 @@ fn known_property(cx: &mut Cx<'_, '_, '_>, d: Decl, name: &str) -> String {
         }
         Decl::Computed(n, None) if pageon_layout::Layout::needs_boxes(name) => {
             let _c = crate::realm::cause("getComputedStyle (used value)");
-            cx.realm.layout().style(n, name).unwrap_or_default()
+            // Without a box there is no used value: the computed one answers.
+            (cx.realm.layout().style(n, name))
+                .or_else(|| cx.realm.computed(n, name))
+                .unwrap_or_default()
         }
         Decl::Computed(n, None) => {
             let _c = crate::realm::cause("getComputedStyle");
-            cx.realm
-                .computed(n, name)
-                .or_else(|| cx.realm.styles().style(n, name))
-                .unwrap_or_default()
+            cx.realm.computed(n, name).unwrap_or_default()
         }
     }
 }

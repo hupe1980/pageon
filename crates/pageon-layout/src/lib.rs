@@ -234,9 +234,6 @@ pub struct LayoutOptions<'a> {
     /// Styles computed on the document and kept up to date from its changes. Without them
     /// the layout styles the document itself (and keeps its styler for the next layout).
     pub styles: Option<&'a pageon_style::Styler>,
-    /// Compute styles only, no boxes: enough for computed style values that do not depend on
-    /// layout ([`Layout::style`]); boxes need a full layout ([`Layout::has_boxes`]).
-    pub styles_only: bool,
     /// Lay out from scratch, without taking over the previous layout's state for unchanged
     /// boxes ([`Layout::again`]). The result is the same; tests compare the two.
     pub fresh: bool,
@@ -439,11 +436,8 @@ pub struct Layout {
     error: Option<String>,
     /// SVGs the last paint did not draw in full.
     lost_svgs: usize,
-    /// Laid out (not only styled).
+    /// Laid out; `false` after a failure, which leaves the styles.
     boxes: bool,
-    /// A styles-only layout keeps the last laid-out tree (and its viewport) for the next
-    /// layout to take over: reading a style between two layouts costs nothing then.
-    held: Option<(Tree, Viewport)>,
     /// What the canvases show, for text that lies over one.
     drawings: std::cell::RefCell<Option<std::rc::Rc<drawings::Looks>>>,
     /// How far its texts stand out, as far as it was asked.
@@ -565,24 +559,13 @@ impl Layout {
             .unwrap_or("about:blank")
             .to_string();
         let mut own = None;
-        // The last laid-out tree (a styles-only layout holds it), and the last styles-only
-        // tree. A failed layout is not held: it leaves nothing to take over.
-        let (laid, styled, prev_own) = match prev {
-            Some(p) if p.boxes => (
-                p.error.is_none().then_some((p.tree, p.viewport)),
-                None,
-                p.own,
-            ),
-            Some(p) => (p.held, Some(p.tree), p.own),
-            None => (None, None, None),
-        };
-        // Another viewport leaves nothing to take over either (ids still kept).
-        let reuse =
-            !opts.fresh && !opts.styles_only && laid.as_ref().is_some_and(|(_, v)| *v == viewport);
-        let (recycle, held) = if opts.styles_only {
-            (styled, laid)
-        } else {
-            (laid.map(|(t, _)| t).or(styled), None)
+        // Nothing is taken over from a failed layout or another viewport (ids are still kept).
+        let (recycle, reuse, prev_own) = match prev {
+            Some(p) => {
+                let reuse = !opts.fresh && p.error.is_none() && p.viewport == viewport;
+                (Some(p.tree), reuse, p.own)
+            }
+            None => (None, false, None),
         };
         if opts.styles.is_none() {
             let mut kept = prev_own
@@ -619,17 +602,12 @@ impl Layout {
             damage: opts.damage,
         };
         let built = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            if opts.styles_only {
-                let mut tree = Tree::build(dom, &build);
-                tree.finish();
-                return tree;
-            }
             let mut tree = boxes::lay_out(dom, &build);
             // Decoded images now: the URLs a page wants are known right after layout.
             boxes::paint::resolve_images(&mut tree);
             tree
         }));
-        let mut boxes = !opts.styles_only;
+        let mut boxes = true;
         let (mut tree, error) = match built {
             Ok(t) => (t, None),
             Err(e) => {
@@ -686,7 +664,6 @@ impl Layout {
             error,
             lost_svgs: 0,
             boxes,
-            held,
             drawings: Default::default(),
             contrasts: Default::default(),
             framed: Default::default(),
@@ -791,14 +768,8 @@ impl Layout {
         self.tree.ids.held()
     }
 
-    /// Whether this layout has boxes (it was not made with [`LayoutOptions::styles_only`]),
-    /// or could not have them ([`Self::error`]): laying out again would give no more.
-    pub fn has_boxes(&self) -> bool {
-        self.boxes || self.error.is_some()
-    }
-
     /// Whether a computed style value of `property` depends on layout (a used value: sizes,
-    /// margins, padding, insets, grid tracks, origins), so a styles-only layout cannot give it.
+    /// margins, padding, insets, grid tracks, origins), so styles alone cannot give it.
     pub fn needs_boxes(property: &str) -> bool {
         const USED: [&str; 13] = [
             "width",
@@ -1343,34 +1314,34 @@ mod tests {
         assert!(next.reuse_stats().fresh > 0);
     }
 
-    /// A style read between two layouts (a styles-only layout) does not cost the next
-    /// layout its take-over.
+    /// Without boxes (layout failed), styles alone decide: text that only a layout could place
+    /// is not passed off as seen.
     #[test]
-    fn a_styles_only_layout_keeps_the_take_over() {
-        let dom =
-            pageon_dom::parse_document("<p>one</p><p>two</p>", pageon_dom::ParseOptions::default());
-        let vp = Viewport::default();
-        let mut styler = pageon_style::Styler::with_metrics(
-            vp.width as f32,
-            vp.height as f32,
-            "about:blank",
-            font_metrics(),
+    fn without_boxes_hidden_text_stays_hidden() {
+        let dom = pageon_dom::parse_document(
+            r#"<div style="position:absolute;left:-9999px"><p id=off>off</p></div>
+        <div style="width:1px;height:1px;overflow:hidden"><p id=tiny>tiny</p></div>
+        <div style="clip-path:inset(50%)"><p id=cut>cut</p></div>
+        <div style="opacity:0"><p id=clear>clear</p></div>
+        <p id=none style="display:none">none</p>
+        <p id=plain>plain</p>
+        <div style="overflow:hidden"><p id=card>card</p></div>"#,
+            pageon_dom::ParseOptions::default(),
         );
-        styler.restyle_all_with(&dom, pageon_style::Page::default());
-        let opts = LayoutOptions {
-            styles: Some(&styler),
-            ..LayoutOptions::default()
+        let mut l = Layout::new(&dom, Viewport::default(), &[], None);
+        l.boxes = false;
+        let seen = |name: &str| {
+            let n = dom
+                .find_by_id(dom.root(), name)
+                .unwrap_or_else(|| unreachable!("#{name} is there"));
+            l.visibility(n) == Visibility::Visible && !l.out_of_sight(n)
         };
-        let styles_only = LayoutOptions {
-            styles_only: true,
-            ..opts
-        };
-        let first = Layout::again(&dom, vp, &[], None, &opts, None);
-        let styled = Layout::again(&dom, vp, &[], None, &styles_only, Some(first));
-        let styled = Layout::again(&dom, vp, &[], None, &styles_only, Some(styled));
-        let next = Layout::again(&dom, vp, &[], None, &opts, Some(styled));
-        assert!(next.reuse_stats().reused > 0);
-        assert_eq!(next.reuse_stats().fresh, 0);
+        for name in ["off", "tiny", "cut", "clear", "none"] {
+            assert!(!seen(name), "#{name}");
+        }
+        for name in ["plain", "card"] {
+            assert!(seen(name), "#{name}");
+        }
     }
 
     /// A restyle of every element that leaves layout's values alone (a color on the root)

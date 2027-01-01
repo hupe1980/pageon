@@ -935,7 +935,6 @@ impl Document {
             images: self.images.as_deref(),
             redact: &[],
             scroll: &self.js.scroll.elements,
-            styles_only: false,
             styles: None,
             fresh: false,
             damage: None,

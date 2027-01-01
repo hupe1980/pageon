@@ -208,6 +208,9 @@ pub struct Styler {
     hints_filled: Vec<u32>,
     /// The containers rules asked the size of, with their content box in the last layout.
     containers: Containers,
+    /// Styles of elements inside a hidden subtree, which a restyle does not reach: computed
+    /// when asked for, until the next restyle.
+    hidden: std::cell::RefCell<style::traversal::UndisplayedStyleCache>,
 }
 
 /// A query container some rule asked, or an element that became one.
@@ -489,6 +492,7 @@ impl Styler {
             hint_cells: Vec::new(),
             ids: Vec::new(),
             hints_filled: Vec::new(),
+            hidden: Default::default(),
             containers: Default::default(),
         };
         for css in [HTML_CSS, UA_CSS] {
@@ -622,6 +626,7 @@ impl Styler {
         created: Option<&[NodeId]>,
         changes: Option<(&[StyleChange], &States)>,
     ) -> Restyled {
+        self.hidden.get_mut().clear();
         // Every node has a slot of its own: a new node (one the log did not name, inside a
         // nested shadow tree, say) gets a fresh one and is styled.
         let mut elements = elements.to_vec();
@@ -665,21 +670,7 @@ impl Styler {
         // A host's child in no slot is not rendered: it has no style.
         for (host, _) in dom.shadow_hosts() {
             for child in dom.children(host).filter(|c| !assigned.contains_key(c)) {
-                let styled = |id: NodeId| {
-                    self.slots
-                        .get(id.index() as usize)
-                        .filter(|s| s.generation.get() == Some(id.generation()) && s.has_data.get())
-                };
-                if styled(child).is_none() {
-                    continue;
-                }
-                for e in dom.traverse(child) {
-                    if let Edge::Enter(id) = e
-                        && let Some(s) = styled(id)
-                    {
-                        s.unstyle();
-                    }
-                }
+                self.unstyle(dom, child);
             }
         }
         style::thread_state::enter(ThreadState::LAYOUT);
@@ -921,6 +912,14 @@ impl Styler {
             .filter(|(id, old)| self.slots[id.index() as usize].state != **old)
             .map(|(&id, _)| id)
             .collect();
+        // Pages ask for one style after another: nothing changed in between.
+        if changes.is_empty()
+            && snapped.is_empty()
+            && shadow_hosts.is_empty()
+            && self.resheeted.is_empty()
+        {
+            return Restyled::default();
+        }
         let mut snapped_seen: foldhash::HashSet<NodeId> = snapped.iter().copied().collect();
         let mut fresh: Vec<NodeId> = Vec::new();
         let mut hinted = Hinted::default();
@@ -1456,10 +1455,69 @@ impl Styler {
         slot.data.borrow().styles.get_primary().cloned()
     }
 
-    /// The computed value of a longhand or custom property (`display`, `--accent`), serialized;
-    /// `None` for shorthands (their value is built from layout's resolved values).
+    /// The computed value of a property (`display`, `overflow`, `--accent`), serialized.
     pub fn value(&self, dom: &Dom, id: NodeId, property: &str) -> Option<String> {
-        Self::serialize(&*self.style(dom, id)?, property)
+        Self::serialize(&*self.computed(dom, id)?, property)
+    }
+
+    /// [`Self::style`], and of an element inside a hidden subtree the style it would have:
+    /// `None` only outside the flat tree. A container that only hidden elements ask about has no
+    /// size until the next [`Self::resize_containers`].
+    pub fn computed(&self, dom: &Dom, id: NodeId) -> Option<Arc<ComputedValues>> {
+        if let Some(style) = self.style(dom, id) {
+            return Some(style);
+        }
+        dom.get(id)?.local_name()?;
+        let mut path = vec![id];
+        while let Some(&at) = path.last()
+            && at != dom.root()
+        {
+            path.push(dom.flat_parent(at)?);
+        }
+        // An element moved into the hidden subtree kept its style from before.
+        let hidden = |e: &NodeId| {
+            self.styled_slot(*e).is_some_and(|s| {
+                (s.data.borrow().styles.get_primary())
+                    .is_some_and(|p| p.slow_clone_display().is_none())
+            })
+        };
+        let shown = path.iter().rposition(hidden)?;
+        for &e in path[..shown].iter().rev() {
+            self.unstyle(dom, e);
+        }
+        let mut cache = self.hidden.borrow_mut();
+        if let Some(style) = cache.get(&node::opaque(id)) {
+            return Some(style.clone());
+        }
+        let styles = self.resolve(dom, id, None, Some(&mut cache))?;
+        styles.primary.clone()
+    }
+
+    /// Whether an element is rendered: neither it nor one around it has `display: none`.
+    pub fn rendered(&self, dom: &Dom, id: NodeId) -> bool {
+        self.style(dom, id)
+            .is_some_and(|s| !s.slow_clone_display().is_none())
+    }
+
+    /// The slot of an element with a style.
+    fn styled_slot(&self, id: NodeId) -> Option<&Slot> {
+        self.slots
+            .get(id.index() as usize)
+            .filter(|s| s.generation.get() == Some(id.generation()) && s.has_data.get())
+    }
+
+    /// Drops the styles of an element that is not rendered, and of what is inside it.
+    fn unstyle(&self, dom: &Dom, id: NodeId) {
+        if self.styled_slot(id).is_none() {
+            return;
+        }
+        for e in dom.traverse(id) {
+            if let Edge::Enter(id) = e
+                && let Some(s) = self.styled_slot(id)
+            {
+                s.unstyle();
+            }
+        }
     }
 
     /// [`Self::value`] of an element's `::before` or `::after`, generated or not.
@@ -1470,7 +1528,7 @@ impl Styler {
         pseudo: Pseudo,
         property: &str,
     ) -> Option<String> {
-        let element = self.style(dom, id)?;
+        let element = self.computed(dom, id)?;
         let slot = self.slots.get(id.index() as usize)?;
         if let Some(style) = slot.data.borrow().styles.pseudos.get(&pseudo.selector()) {
             return Self::serialize(style, property);
@@ -1489,6 +1547,22 @@ impl Styler {
     /// The style of a pseudo-element that generates nothing, if any rule matches it. Styles
     /// drop those, so it is matched on demand.
     fn undisplayed(&self, dom: &Dom, id: NodeId, pseudo: Pseudo) -> Option<Arc<ComputedValues>> {
+        let pseudo = pseudo.selector();
+        let styles = self.resolve(dom, id, Some(&pseudo), None)?;
+        styles.pseudos.get(&pseudo).cloned()
+    }
+
+    /// Matches and cascades one element without keeping its style.
+    fn resolve(
+        &self,
+        dom: &Dom,
+        id: NodeId,
+        pseudo: Option<&PseudoElement>,
+        cache: Option<&mut style::traversal::UndisplayedStyleCache>,
+    ) -> Option<style::data::ElementStyles> {
+        if id.index() as usize >= self.ids.len() {
+            return None;
+        }
         let assigned = assigned(dom);
         let guards = StylesheetGuards {
             author: &self.guard.read(),
@@ -1508,13 +1582,13 @@ impl Styler {
                 shared: &shared,
                 thread_local: &mut thread_local,
             },
-            N(handles.get(id.index() as usize)?),
+            N(&handles[id.index() as usize]),
             RuleInclusion::All,
-            Some(&pseudo.selector()),
-            None,
+            pseudo,
+            cache,
         );
         style::thread_state::exit(ThreadState::LAYOUT);
-        styles.pseudos.get(&pseudo.selector()).cloned()
+        Some(styles)
     }
 
     fn tree<'a>(
@@ -1554,7 +1628,7 @@ impl Styler {
     fn serialize(style: &ComputedValues, property: &str) -> Option<String> {
         let p = style::properties::PropertyId::parse_enabled_for_all_content(property).ok()?;
         match p.as_shorthand() {
-            Ok(_) => None,
+            Ok(shorthand) => Some(shorthand_value(style, shorthand)),
             Err(declaration) => Some(style.computed_value_to_string(declaration)),
         }
     }
@@ -1810,6 +1884,32 @@ fn parent_style(el: N<'_>) -> usize {
             })
         })
         .unwrap_or(0)
+}
+
+/// A shorthand from its longhands' resolved values (empty when they cannot form it).
+pub fn shorthand_value(
+    styles: &ComputedValues,
+    shorthand: style::properties::ShorthandId,
+) -> String {
+    use style::properties::{PropertyDeclaration, PropertyId, ShorthandId};
+    if shorthand == ShorthandId::All {
+        return String::new();
+    }
+    let declarations: Vec<PropertyDeclaration> = shorthand
+        .longhands()
+        .map(|longhand| {
+            let mut context = style::values::resolved::Context {
+                style: styles,
+                for_property: PropertyId::NonCustom(longhand.into()),
+                current_longhand: Some(longhand),
+            };
+            styles.computed_or_resolved_declaration(longhand, Some(&mut context))
+        })
+        .collect();
+    let refs: Vec<&PropertyDeclaration> = declarations.iter().collect();
+    let mut css = style_traits::CssStringWriter::new();
+    let _ = shorthand.longhands_to_css(&refs, &mut css);
+    css
 }
 
 /// Each slotted node's slot.
