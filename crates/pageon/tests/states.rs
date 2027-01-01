@@ -33,7 +33,7 @@ fn a_menu_opens_while_it_is_hovered() {
     let session = Session::new(Replay::new(site(vec![html("https://m.test/", page)])));
     let (mut tab, obs) = open(&session, "https://m.test/");
     assert!(
-        !obs.contains("Pageon Pro") && !obs.contains("Six digits"),
+        obs.contains("\"Pageon Pro\" on-hover") && !obs.contains("Six digits"),
         "{obs}"
     );
     let idle = act(
@@ -47,14 +47,15 @@ fn a_menu_opens_while_it_is_hovered() {
     );
     assert!(!opened.no_effect, "{opened}");
     let obs = tab.observe();
-    assert!(obs.contains("Pageon Pro"), "{obs}");
+    assert!(obs.contains("\"Pageon Pro\"\n"), "{obs}");
     act(
         &mut tab,
         &format!("click {}", find(&obs, "textbox", "Code")),
     );
     let obs = tab.observe();
     assert!(obs.contains("Six digits"), "{obs}");
-    assert!(!obs.contains("Pageon Pro"), "the menu stayed open:\n{obs}");
+    let closed = obs.contains("\"Pageon Pro\" on-hover");
+    assert!(closed, "the menu stayed open:\n{obs}");
     act(
         &mut tab,
         &format!("click {}", find(&obs, "button", "Elsewhere")),

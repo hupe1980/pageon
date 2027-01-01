@@ -297,7 +297,7 @@ impl Tree {
         let mut inert: Vec<bool> = Vec::new();
         // The element around what is read now that the pointer shows, and whether its
         // `visibility` hides it.
-        let mut shown: Option<(NodeId, bool)> = None;
+        let mut shown: Option<(NodeId, Option<Ignored>)> = None;
         let mut joints = Joints::new(dom, layout);
         for edge in dom.traverse(dom.root()) {
             match edge {
@@ -338,11 +338,19 @@ impl Tree {
                                 now_inert.then_some(Away::Inert)
                             };
                             let own = element_ignored(dom, layout, id, role, parent_ignored);
-                            let ghost = own == Some(Ignored::NotVisible);
                             if shown.is_none() && interaction.revealed.contains(&id) {
-                                shown = Some((id, ghost));
+                                let why = [Ignored::NotVisible, Ignored::NotRendered];
+                                shown = Some((id, own.filter(|o| why.contains(o))));
                             }
-                            let own = own.filter(|_| !(ghost && shown.is_some_and(|s| s.1)));
+                            let own = match shown.and_then(|s| s.1) {
+                                // Without a box only the markup tells what stays hidden in it.
+                                Some(Ignored::NotRendered) => {
+                                    let up =
+                                        parent_ignored.filter(|_| shown.is_some_and(|s| s.0 != id));
+                                    element_ignored(dom, None, id, role, up)
+                                }
+                                why => own.filter(|_| why.is_none() || own != why),
+                            };
                             Some((role, own, away))
                         }
                         _ => None,
@@ -387,7 +395,8 @@ impl Tree {
                             // What these hold is for browsers that do not know them.
                             let fallback = FALLBACK.iter().any(|t| n.is_html(t));
                             let fallback = fallback.then_some(Ignored::NotRendered);
-                            inherited.push(fallback.or(passes).or(parent_ignored));
+                            let above = parent_ignored.filter(|_| shown.is_none_or(|s| s.0 != id));
+                            inherited.push(fallback.or(passes).or(above));
                             inert.push(now_inert);
                         }
                         None => {

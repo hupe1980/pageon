@@ -1601,9 +1601,9 @@ impl Styler {
         Some(styles)
     }
 
-    /// Those of `ids` that nobody sees now, for `opacity` or `visibility`, and that show once the
-    /// pointer is on them, or on what is around them where they take no pointer. The styles of
-    /// the page stay as they are.
+    /// Those of `ids` that nobody sees now, for `opacity`, `visibility` or `display`, and that
+    /// show once the pointer is on them, or on what is around them where they take no pointer.
+    /// The styles of the page stay as they are.
     pub fn revealed(&self, dom: &Dom, ids: &[NodeId]) -> Vec<Revealed> {
         if !self.reads.contains(ElementState::HOVER) {
             return Vec::new();
@@ -1627,6 +1627,9 @@ impl Styler {
         let slot = |id: NodeId| &self.slots[id.index() as usize];
         let mut out = Vec::new();
         style::thread_state::enter(ThreadState::LAYOUT);
+        // What the same element hides shares the styles on the way, if its ids come in a row.
+        let mut of = None;
+        let mut cache = style::traversal::UndisplayedStyleCache::default();
         for Unseen { path, pointer } in hidden {
             let over: Vec<(NodeId, ElementState)> =
                 std::iter::successors(Some(pointer), |&n| dom.flat_parent(n))
@@ -1637,10 +1640,15 @@ impl Styler {
                 slot(n).state.set(state | ElementState::HOVER);
             }
             // Without a style of their own they are resolved from outside in.
-            for &n in &path {
-                slot(n).has_data.set(false);
+            let had: Vec<bool> = path
+                .iter()
+                .map(|&n| slot(n).has_data.replace(false))
+                .collect();
+            let group = Some((path[path.len() - 1], pointer));
+            if of != group {
+                cache.clear();
+                of = group;
             }
-            let mut cache = style::traversal::UndisplayedStyleCache::default();
             let mut thread_local = ThreadLocalStyleContext::new();
             style::traversal::resolve_style(
                 &mut StyleContext {
@@ -1652,13 +1660,17 @@ impl Styler {
                 None,
                 Some(&mut cache),
             );
-            for &n in &path {
-                slot(n).has_data.set(true);
+            for (&n, had) in path.iter().zip(had) {
+                slot(n).has_data.set(had);
             }
             for (n, state) in over {
                 slot(n).state.set(state);
             }
-            let seen = |&n: &NodeId| cache.get(&node::opaque(n)).is_some_and(|s| !clear(s));
+            let seen = |&n: &NodeId| {
+                cache
+                    .get(&node::opaque(n))
+                    .is_some_and(|s| !clear(s) && displayed(s))
+            };
             let shown = cache
                 .get(&node::opaque(path[0]))
                 .is_some_and(|s| visible(s));
@@ -1678,21 +1690,28 @@ impl Styler {
     fn unseen(&self, dom: &Dom, id: NodeId) -> Option<Unseen> {
         let mut path = Vec::new();
         let (mut pointer, mut hides) = (None, 0);
-        let hidden = !visible(&*self.style(dom, id)?);
+        let hidden = self.style(dom, id).is_some_and(|s| !visible(&s));
         for n in std::iter::successors(Some(id), |&n| dom.flat_parent(n)) {
             let Some(slot) = self.styled_slot(n) else {
-                break;
+                // Nothing is styled in what is not displayed.
+                if pointer.is_some() || self.ids.get(n.index() as usize) != Some(&n) {
+                    break;
+                }
+                path.push(n);
+                continue;
             };
             let data = slot.data.borrow();
             let style = data.styles.get_primary()?;
             path.push(n);
             let under = visible(style);
-            if clear(style) || hidden && !under {
+            if clear(style) || hidden && !under || !displayed(style) {
                 hides = path.len();
             }
             let takes = style.get_inherited_ui().slow_clone_pointer_events()
                 != style::computed_values::pointer_events::T::None;
-            if pointer.is_none() && under && takes {
+            if !displayed(style) {
+                pointer = None;
+            } else if pointer.is_none() && under && takes && !boxless(style) {
                 pointer = Some(n);
             }
         }
@@ -2020,6 +2039,15 @@ struct Unseen {
 
 fn visible(style: &ComputedValues) -> bool {
     style.get_inherited_box().visibility == style::computed_values::visibility::T::Visible
+}
+
+fn displayed(style: &ComputedValues) -> bool {
+    !style.slow_clone_display().is_none()
+}
+
+/// Whether the element itself has no box that a pointer could be on.
+fn boxless(style: &ComputedValues) -> bool {
+    style.slow_clone_display().is_contents()
 }
 
 fn clear(style: &ComputedValues) -> bool {

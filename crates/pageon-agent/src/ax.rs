@@ -1744,7 +1744,14 @@ impl<'a, 'b> Walker<'a, 'b> {
                 text.push_str(" current");
             }
             // Like the options of a combobox: what a click would show.
-            text.push_str(&HELD.of(&n.holds, 30));
+            let items = HELD.of(&n.holds, 30);
+            // A click may do something else, such as follow the link.
+            if !items.is_empty() && prop(node, "expanded").is_none() {
+                text.push_str(" hover:");
+                text.push_str(items.trim_start());
+            } else {
+                text.push_str(&items);
+            }
             // Often the reason.
             if prop_true(node, "disabled")
                 && let Some(why) = n.attr("title").map(normalize)

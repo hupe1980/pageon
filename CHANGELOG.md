@@ -39,7 +39,8 @@ All notable changes to this project are documented here. The format follows
 - The names `TouchEvent`, `Touch`, `TouchList`, `MediaError`, `CSSAnimation` and `CSSTransition`, which scripts use without asking. There is still no touch input.
 - `select` on a radio button clicks the button of its group that has the name: `select e5 Express`.
 - A `confirm` or `prompt` that was dismissed because nobody answered says how the same action agrees.
-- Controls that a page shows only under the pointer (row actions, carousel arrows) are in the view, marked `on-hover`, and an action on one moves the pointer there first. They were left out. What no pointer shows stays hidden, and so do the entries of hover menus.
+- Controls that a page shows only under the pointer (row actions, carousel arrows) are in the view, marked `on-hover`, and an action on one moves the pointer there first. They were left out. What no pointer shows stays hidden.
+- A control with a menu that opens under the pointer names its entries: `link e4 "About" hover:{"Applications"|"Quotes"|+3}`.
 - A rich text editor shows its paragraphs, each with a ref: `line e5 "the key" item`. `click`, `type` and `select` take one.
 - The view shows what is selected in a field or an editor: `selected:"Monday"`. `select` finds a passage across paragraphs as the view writes it, and says when the text is in several places.
 - A control that the page has turned off (`inert`) has no ref, and a name finds the one that works: `click button "Confirm"` was refused when a step that is off had such a button too.

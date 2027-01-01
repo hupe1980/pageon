@@ -314,6 +314,12 @@ button e1 "Products" collapsed {"Lamps"|"Chairs"|"Tables"|+9}
 disclosure e7 "Shipping" collapsed {"Two days. Free over 50 EUR."}
 ```
 
+A menu that opens under the pointer is named the same way. `hover` the control for refs to its entries; a click on it does what it does without the menu, here it follows the link:
+
+```text
+link e4 "About" hover:{"Applications"|"Quotes"|"Getting Started"|+2}
+```
+
 `collapsed` alone means that the page builds the content when it is clicked. `pageon find chairs` finds the control as well: `button e1 "Products" collapsed {…} opens:"Chairs"`.
 
 Markdown reads the content in place, between marks that page text cannot write:

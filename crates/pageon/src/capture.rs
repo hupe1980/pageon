@@ -436,8 +436,8 @@ pub(crate) fn build(doc: &Document) -> Capture {
         // Shadow trees: the composed (flat) tree, as the page renders (same node ids).
         let composed = fdoc.dom().has_shadow().then(|| fdoc.dom().composed().dom);
         let dom = composed.as_ref().unwrap_or(fdoc.dom());
-        let closed = crate::disclosure::closed(dom, &layout);
-        let revealed = revealed(fdoc, dom, &layout, &closed);
+        let mut closed = crate::disclosure::closed(dom, &layout);
+        let revealed = revealed(fdoc, dom, &layout, &mut closed);
         let interaction = pageon_ax::Interaction {
             modals: fdoc.modals(),
             focused: fdoc.focused(),
@@ -759,16 +759,18 @@ fn text_box(l: &Layout, id: NodeId, text: &str) -> Option<[f64; 4]> {
 
 /// The nodes with a role that gets a ref.
 /// Most hidden controls of a page that are asked about, and most that one element may hide:
-/// more are a menu, which its opener stands for.
+/// more are a menu, as are some links alone, and its opener stands for it.
 const ASKED: usize = 500;
 const TOGETHER: usize = 12;
+const LINKS: usize = 3;
 
 /// The controls that nobody sees until the pointer is there, as with the actions of a row.
+/// Menus go to `closed`, under the control beside them.
 fn revealed(
     doc: &Document,
     dom: &pageon_dom::Dom,
     l: &Layout,
-    closed: &[crate::disclosure::Closed],
+    closed: &mut Vec<crate::disclosure::Closed>,
 ) -> Vec<NodeId> {
     if l.error().is_some() {
         return Vec::new();
@@ -779,32 +781,94 @@ fn revealed(
     let here = |n: &pageon_dom::Node| n.link().is_some_and(|h| h.trim_start().starts_with('#'));
     let mut menu = None;
     let mut ask = Vec::new();
+    // Controls that stand for too many to ask about.
+    let mut many = HashSet::default();
+    // What is not displayed: its outermost element, and where its controls begin in `ask`.
+    let mut gone: Option<(NodeId, usize)> = None;
     for e in dom.traverse(dom.root()) {
         match e {
             Edge::Enter(id) if menu.is_none() => {
                 let Some(n) = dom.get(id) else { continue };
-                if menus.contains(&id) {
+                if menus.contains(&id) || dom.mutes(id) {
                     menu = Some(id);
-                } else if (clickable(n) && !n.is_html("label") && !here(n) || presses.contains(&id))
-                    && l.visibility(id) == pageon_layout::Visibility::Hidden
-                    && !l.out_of_sight(id)
-                    && l.box_of(id).is_some_and(|b| b.width * b.height >= 1.0)
-                    && ask.len() < ASKED
+                    continue;
+                }
+                let element = matches!(n.data, pageon_dom::NodeData::Element { .. });
+                if gone.is_none()
+                    && element
+                    && l.visibility(id) == pageon_layout::Visibility::NotRendered
                 {
+                    gone = Some((id, ask.len()));
+                }
+                let control =
+                    clickable(n) && !n.is_html("label") && !here(n) || presses.contains(&id);
+                let asked = match gone {
+                    Some((_, from)) => ask.len() - from <= TOGETHER,
+                    None => {
+                        l.visibility(id) == pageon_layout::Visibility::Hidden
+                            && !l.out_of_sight(id)
+                            && l.box_of(id).is_some_and(|b| b.width * b.height >= 1.0)
+                    }
+                };
+                if control && asked && ask.len() < ASKED {
                     ask.push(id);
                 }
             }
-            Edge::Leave(id) if menu == Some(id) => menu = None,
-            _ => {}
+            Edge::Leave(id) => {
+                if menu == Some(id) {
+                    menu = None;
+                }
+                if let Some((_, from)) = gone.filter(|g| g.0 == id) {
+                    gone = None;
+                    if ask.len() - from > TOGETHER {
+                        ask.truncate(from + 1);
+                        many.insert(ask[from]);
+                    }
+                }
+            }
+            Edge::Enter(_) => {}
         }
     }
     let shown = doc.revealed(l, &ask);
-    let mut together: HashMap<NodeId, usize> = HashMap::default();
-    for r in &shown {
-        *together.entry(r.hides).or_default() += 1;
+    let link = |id: NodeId| dom.get(id).is_some_and(|n| n.link().is_some());
+    let mut out = Vec::new();
+    for group in shown.chunk_by(|a, b| a.hides == b.hides) {
+        let (first, ids) = (group[0], group.iter().map(|r| r.id));
+        let large = group.len() > TOGETHER || many.contains(&first.id);
+        let opener = (large || group.len() >= LINKS && ids.clone().all(link))
+            .then(|| opener(dom, l, &presses, first.pointer, first.hides))
+            .flatten();
+        match opener {
+            Some(control) if closed.iter().all(|c| c.control != control) => {
+                closed.push(crate::disclosure::Closed {
+                    control,
+                    content: vec![first.hides],
+                });
+            }
+            None if !large => out.extend(ids),
+            _ => {}
+        }
     }
-    let single = shown.iter().filter(|r| together[&r.hides] <= TOGETHER);
-    single.map(|r| r.id).collect()
+    out
+}
+
+/// The control right before `menu` in what the pointer has to be on for it.
+fn opener(
+    dom: &pageon_dom::Dom,
+    l: &Layout,
+    presses: &HashSet<NodeId>,
+    around: NodeId,
+    menu: NodeId,
+) -> Option<NodeId> {
+    dom.traverse(around)
+        .filter_map(|e| match e {
+            Edge::Enter(id) => Some(id),
+            Edge::Leave(_) => None,
+        })
+        .take_while(|&id| id != menu)
+        .filter(|id| dom.get(*id).is_some_and(clickable) || presses.contains(id))
+        .filter(|&id| l.visibility(id) == pageon_layout::Visibility::Visible)
+        .last()
 }
 
 fn controls(dom: &pageon_dom::Dom, tree: &Tree) -> HashSet<NodeId> {

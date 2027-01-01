@@ -1014,7 +1014,12 @@ impl Episode {
             }
             out.push_str(&l.text);
             if let Some(item) = holds.get(&i) {
-                out.push_str(&format!(" opens:{}", quote::quote(item)));
+                let how = if l.text.contains(" hover:{") {
+                    "hover"
+                } else {
+                    "opens"
+                };
+                out.push_str(&format!(" {how}:{}", quote::quote(item)));
             }
             let Some(group) = sig.get(&l.key).and_then(|k| groups.get(k)) else {
                 continue;

@@ -389,6 +389,10 @@ impl<'s, E: Env> Tab<'s, E> {
         out: &mut Outcome,
     ) -> Result<Resolved, ActionError> {
         let (frame, node) = self.locate(r)?;
+        // What has no box yet has one under the pointer, and can be scrolled to then.
+        if self.boxless(frame, node) {
+            self.point_at(frame, node, out)?;
+        }
         self.scroll_into_view(frame, node, out)?;
         self.point_at(frame, node, out)?;
         let mut at = self.resolve(r);
@@ -429,6 +433,11 @@ impl<'s, E: Env> Tab<'s, E> {
         Ok((frame, node, point))
     }
 
+    fn boxless(&self, frame: usize, node: NodeId) -> bool {
+        self.frame_document(frame)
+            .is_some_and(|d| d.layout().visibility(node) == Visibility::NotRendered)
+    }
+
     /// Moves the pointer to what shows only then, as a person does.
     fn point_at(
         &mut self,
@@ -440,11 +449,26 @@ impl<'s, E: Env> Tab<'s, E> {
             return Ok(());
         };
         let layout = doc.layout();
-        if layout.visibility(node) != Visibility::Hidden {
+        if layout.visibility(node) == Visibility::Visible {
             return Ok(());
         }
         let revealed = doc.revealed(&layout, &[node]);
-        let (Some(to), Some(b)) = (revealed.first(), layout.client_rect(node)) else {
+        let Some(to) = revealed.first() else {
+            return Ok(());
+        };
+        let boxless = layout.visibility(node) == Visibility::NotRendered;
+        let over = if boxless { to.pointer } else { node };
+        let layout = if boxless {
+            drop(layout);
+            self.scroll_into_view(frame, over, out)?;
+            let Some(doc) = self.frame_document(frame) else {
+                return Ok(());
+            };
+            doc.layout()
+        } else {
+            layout
+        };
+        let Some(b) = layout.client_rect(over) else {
             return Ok(());
         };
         let at = (

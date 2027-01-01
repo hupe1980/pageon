@@ -222,7 +222,8 @@ pub struct NodeTreeSnapshot {
     /// Controls under another element, and that element's node index (pageon's, not CDP's).
     #[serde(skip_serializing_if = "RareIntegerData::is_empty")]
     pub covered_by: RareIntegerData,
-    /// Collapsed controls, and the names of what each opens (pageon's, not CDP's).
+    /// Collapsed controls and those with a menu for the pointer, and the names of what each
+    /// opens (pageon's, not CDP's).
     #[serde(skip_serializing_if = "RareListData::is_empty")]
     pub holds: RareListData,
 }

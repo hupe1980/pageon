@@ -101,7 +101,7 @@ pub struct DomNode<'a> {
     pub struck: bool,
     /// The element painted over all of it that is in the viewport.
     pub covered_by: Option<usize>,
-    /// For a collapsed control: the names of what it opens.
+    /// For a collapsed control, or one with a menu for the pointer: the names of what it opens.
     pub holds: Vec<&'a str>,
 }
 

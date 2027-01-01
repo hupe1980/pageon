@@ -12,7 +12,7 @@ const LETTERS: usize = 80;
 /// Most nodes read for the items of a page.
 const NODES: usize = 50_000;
 
-/// A collapsed control that is shown.
+/// A collapsed control that is shown, or one with a menu that the pointer opens.
 pub(crate) struct Closed {
     pub(crate) control: NodeId,
     /// The hidden elements (or text of a `<details>`) it opens.
