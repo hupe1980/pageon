@@ -1807,35 +1807,85 @@ pub mod navigator {
 pub mod clipboard {
     use super::*;
 
-    pub fn read_text(cx: &mut Cx<'_, '_, '_>, _this: Obj) -> R<crate::cv::Value> {
+    /// What the page may read now.
+    fn readable(cx: &Cx<'_, '_, '_>) -> R<Clip> {
         let own = {
             let (st, sh) = (cx.st(), cx.realm.shared.borrow());
             let clip = sh.clipboard.as_ref();
             clip.filter(|c| !matches!(c.from.as_str(), "" | "null") && c.from == st.origin)
-                .map(|c| c.text.clone())
+                .cloned()
         };
-        if activated(cx) {
-            if let Some(text) = own {
-                let text = v8::String::new(cx.scope, &text).ok_or(Error::Terminated)?;
-                return crate::dom::net::settled(cx, Ok(text.into()));
-            }
+        let active = activated(cx);
+        if active && let Some(clip) = own {
+            return Ok(clip);
+        }
+        if active {
             cx.realm.shared.borrow_mut().clipboard_kept = true;
         }
-        crate::dom::net::settled(
-            cx,
-            Err(Error::dom("NotAllowedError", "Read permission denied.")),
-        )
+        Err(Error::dom("NotAllowedError", "Read permission denied."))
+    }
+
+    /// Whether the page may write now.
+    fn writable(cx: &Cx<'_, '_, '_>) -> R<()> {
+        if activated(cx) {
+            return Ok(());
+        }
+        Err(Error::dom(
+            "NotAllowedError",
+            "Document is not focused or has no user activation.",
+        ))
+    }
+
+    /// `host.clip(…)`, for `read()` and `write()` (`platform.js`): `clip("read")` gives the text
+    /// and the HTML, `clip("ask")` throws when the page may not write now, and
+    /// `clip("write", text, html)` writes, once what the page promised is there.
+    pub(crate) fn host_call(
+        scope: &mut v8::PinScope,
+        args: v8::FunctionCallbackArguments,
+        mut rv: v8::ReturnValue,
+    ) {
+        use crate::cv::{self, Out};
+        cv::call(scope, &args, &mut rv, |cx, args| {
+            match cv::string(cx, args.get(0))?.as_str() {
+                "read" => {
+                    let clip = readable(cx)?;
+                    let html = clip.html.map_or(Out::Null, Out::Str);
+                    return Ok(Out::List(vec![Out::Str(clip.text), html]));
+                }
+                "ask" => writable(cx)?,
+                _ => {
+                    let text = cv::string(cx, args.get(1))?;
+                    let html = args.get(2);
+                    let html = (!html.is_undefined())
+                        .then(|| cv::string(cx, html))
+                        .transpose()?;
+                    write_clipboard(
+                        cx,
+                        Some(Clip {
+                            text,
+                            html,
+                            ..Clip::default()
+                        }),
+                    );
+                }
+            }
+            Ok(Out::Undefined)
+        });
+    }
+
+    pub fn read_text(cx: &mut Cx<'_, '_, '_>, _this: Obj) -> R<crate::cv::Value> {
+        match readable(cx) {
+            Ok(clip) => {
+                let text = v8::String::new(cx.scope, &clip.text).ok_or(Error::Terminated)?;
+                crate::dom::net::settled(cx, Ok(text.into()))
+            }
+            Err(e) => crate::dom::net::settled(cx, Err(e)),
+        }
     }
 
     pub fn write_text(cx: &mut Cx<'_, '_, '_>, _this: Obj, data: String) -> R<crate::cv::Value> {
-        if !activated(cx) {
-            return crate::dom::net::settled(
-                cx,
-                Err(Error::dom(
-                    "NotAllowedError",
-                    "Document is not focused or has no user activation.",
-                )),
-            );
+        if let Err(e) = writable(cx) {
+            return crate::dom::net::settled(cx, Err(e));
         }
         write_clipboard(
             cx,

@@ -305,6 +305,7 @@ pub(crate) fn build_context(
             "caches",
             "Cache",
             "CacheStorage",
+            "ClipboardItem",
             "Lock",
             "LockManager",
             "StorageManager",
@@ -376,6 +377,10 @@ pub(crate) fn fill_seam(scope: &mut v8::PinScope<'_, '_>, global: v8::Local<'_, 
         ),
         ("beacon", v8::Function::new(scope, crate::dom::net::beacon)),
         (
+            "clip",
+            v8::Function::new(scope, crate::dom::editing::clipboard::host_call),
+        ),
+        (
             "helpers",
             v8::Function::new(scope, crate::dom::bodies::keep_helpers),
         ),
@@ -437,6 +442,9 @@ pub(crate) fn seam_refs(out: &mut Vec<v8::ExternalReference>) {
         },
         R {
             function: crate::dom::net::beacon.map_fn_to(),
+        },
+        R {
+            function: crate::dom::editing::clipboard::host_call.map_fn_to(),
         },
         R {
             function: crate::dom::bodies::keep_helpers.map_fn_to(),

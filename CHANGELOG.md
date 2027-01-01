@@ -35,6 +35,8 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- Copy buttons that use `navigator.clipboard.write()` with a `ClipboardItem` work, and the reply says what was copied. `read()` gives a page what its own origin copied. They ended in a script error.
+- The names `TouchEvent`, `Touch`, `TouchList`, `MediaError`, `CSSAnimation` and `CSSTransition`, which scripts use without asking. There is still no touch input.
 - `select` on a radio button clicks the button of its group that has the name: `select e5 Express`.
 - A `confirm` or `prompt` that was dismissed because nobody answered says how the same action agrees.
 - Controls that a page shows only under the pointer (row actions, carousel arrows) are in the view, marked `on-hover`, and an action on one moves the pointer there first. They were left out. What no pointer shows stays hidden, and so do the entries of hover menus.

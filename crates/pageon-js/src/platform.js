@@ -1,9 +1,10 @@
 // Platform APIs that are script on the virtual clock: Web Animations (timing, events and
 // promises; styles show where an animation ends, as those of style sheets do), media text tracks, the Prioritized
 // Task Scheduling API, the animated attributes of SVG elements (never animated), Cache Storage, and navigator.sendBeacon (a POST through the page's own fetch, so the egress policy,
-// guard and recording see it like any write). Evaluated on first use: the prelude installs
+// guard and recording see it like any write), clipboard items, and names that scripts use without
+// asking (touch events, `MediaError`). Evaluated on first use: the prelude installs
 // stubs that call it with the page's original fetch.
-((fetch, svg, cached, animated, beacon) => {
+((fetch, svg, cached, animated, beacon, clip) => {
   const define = (o, name, value) =>
     Object.defineProperty(o, name, { value, writable: true, configurable: true, enumerable: false });
   const hidden = (o, values) => {
@@ -43,6 +44,7 @@
   };
 
   const later = (f) => setTimeout(f, 0);
+  const illegal = () => { throw new TypeError('Illegal constructor'); };
 
   // ----- Web Animations -----
   if (globalThis.Element && globalThis.Document && globalThis.performance) {
@@ -414,7 +416,109 @@
     Object.defineProperty(Document.prototype, 'timeline', {
       get() { return timeline; }, configurable: true, enumerable: true,
     });
-    for (const C of [Animation, AnimationEffect, KeyframeEffect, AnimationTimeline, DocumentTimeline, AnimationPlaybackEvent]) {
+    // Animations of style sheets are not listed, so no object is one of these.
+    class CSSAnimation extends Animation { constructor() { illegal(); } }
+    class CSSTransition extends Animation { constructor() { illegal(); } }
+    for (const C of [Animation, AnimationEffect, KeyframeEffect, AnimationTimeline, DocumentTimeline,
+      AnimationPlaybackEvent, CSSAnimation, CSSTransition]) {
+      define(globalThis, C.name, C);
+    }
+  }
+
+  // ----- Clipboard items -----
+  if (globalThis.Clipboard && globalThis.Blob) {
+    const types = ['text/plain', 'text/html'];
+    const items = new WeakMap();
+    const refused = (message) => new DOMException(message, 'NotAllowedError');
+    class ClipboardItem {
+      constructor(data, options = {}) {
+        if (data === null || typeof data !== 'object') {
+          throw new TypeError("Failed to construct 'ClipboardItem': The provided value is not of type 'record'.");
+        }
+        const given = new Map(Object.entries(data));
+        if (!given.size) throw new TypeError("Failed to construct 'ClipboardItem': Empty dictionary argument");
+        for (const [type, value] of given) given.set(type, Promise.resolve(value));
+        const style = options?.presentationStyle ?? 'unspecified';
+        items.set(this, { given, types: Object.freeze([...given.keys()]), style: String(style) });
+      }
+      get types() { return items.get(this).types; }
+      get presentationStyle() { return items.get(this).style; }
+      async getType(type) {
+        const value = items.get(this).given.get(String(type));
+        if (!value) throw new DOMException('The type was not found', 'NotFoundError');
+        const v = await value;
+        return v instanceof Blob ? v : new Blob([String(v)], { type });
+      }
+      static supports(type) { return types.includes(String(type)); }
+    }
+    Object.defineProperty(ClipboardItem.prototype, Symbol.toStringTag, { value: 'ClipboardItem', configurable: true });
+    define(globalThis, 'ClipboardItem', ClipboardItem);
+    hidden(Clipboard.prototype, {
+      async read() {
+        const [text, html] = clip('read');
+        const of = (type, s) => ({ [type]: new Blob([s], { type }) });
+        return [new ClipboardItem({ ...of(types[0], text), ...(html === null ? {} : of(types[1], html)) })];
+      },
+      async write(data) {
+        const list = [...data];
+        if (!list.every((i) => items.has(i))) {
+          throw new TypeError("Failed to execute 'write' on 'Clipboard': Failed to convert value to 'ClipboardItem'.");
+        }
+        clip('ask');
+        if (!list.length) return;
+        if (list.length > 1) throw refused('Support for multiple ClipboardItems is not implemented.');
+        const [item] = list;
+        const other = item.types.find((t) => !types.includes(t));
+        if (other !== undefined) throw refused(`Type ${other} not supported on write.`);
+        const [text, html] = await Promise.all(types.map(async (type) => {
+          if (!item.types.includes(type)) return undefined;
+          const blob = await item.getType(type);
+          const is = blob.type.split(';')[0].trim();
+          if (is !== type) throw refused(`Type ${type} does not match the blob's type ${is}`);
+          return blob.text();
+        }));
+        // HTML alone: its text is what a plain field gets.
+        clip('write', text ?? new DOMParser().parseFromString(html, 'text/html').body.textContent, html);
+      },
+    });
+    for (const n of ['read', 'write']) Object.defineProperty(Clipboard.prototype, n, { enumerable: true });
+  }
+
+  // ----- Touch events -----
+  // No input makes one, as on a desktop without a touch screen.
+  if (globalThis.UIEvent) {
+    const key = Symbol();
+    class Touch {
+      constructor(init) {
+        if (!init || init.identifier === undefined || !(init.target instanceof EventTarget)) {
+          throw new TypeError("Failed to construct 'Touch': 'identifier' and 'target' are required members of 'TouchInit'.");
+        }
+        this.identifier = Number(init.identifier) | 0;
+        this.target = init.target;
+        for (const k of ['screenX', 'screenY', 'clientX', 'clientY', 'pageX', 'pageY', 'radiusX', 'radiusY', 'rotationAngle', 'force']) {
+          this[k] = Number(init[k]) || 0;
+        }
+      }
+    }
+    class TouchList {
+      constructor(k, touches) {
+        if (k !== key) illegal();
+        touches.forEach((t, i) => { this[i] = t; });
+        define(this, 'length', touches.length);
+      }
+      item(i) { return this[i] ?? null; }
+    }
+    define(TouchList.prototype, Symbol.iterator, Array.prototype[Symbol.iterator]);
+    class TouchEvent extends UIEvent {
+      constructor(type, init = {}) {
+        super(type, init);
+        Object.setPrototypeOf(this, new.target.prototype);
+        for (const k of ['touches', 'targetTouches', 'changedTouches']) define(this, k, new TouchList(key, [...(init[k] || [])]));
+        for (const k of ['altKey', 'metaKey', 'ctrlKey', 'shiftKey']) define(this, k, !!init[k]);
+      }
+    }
+    for (const C of [Touch, TouchList, TouchEvent]) {
+      Object.defineProperty(C.prototype, Symbol.toStringTag, { value: C.name, configurable: true });
       define(globalThis, C.name, C);
     }
   }
@@ -423,6 +527,11 @@
   // A media element has no pipeline here, so a track only holds what script puts in it: players
   // add their caption tracks and listen for `change` while they set up.
   if (globalThis.HTMLMediaElement) {
+    class MediaError { constructor() { illegal(); } }
+    ['MEDIA_ERR_ABORTED', 'MEDIA_ERR_NETWORK', 'MEDIA_ERR_DECODE', 'MEDIA_ERR_SRC_NOT_SUPPORTED'].forEach((n, i) => {
+      for (const o of [MediaError, MediaError.prototype]) Object.defineProperty(o, n, { value: i + 1, enumerable: true });
+    });
+    define(globalThis, 'MediaError', MediaError);
     const KINDS = ['subtitles', 'captions', 'descriptions', 'chapters', 'metadata'];
     const MODES = ['disabled', 'hidden', 'showing'];
     // An array-like, read-only view of `items`: indexed, iterable, with `length`.

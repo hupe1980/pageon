@@ -146,7 +146,7 @@
   {
     const fetch0 = globalThis.fetch;
     let loaded = false;
-    const load = () => { if (!loaded) { loaded = true; host.platform()(fetch0, svg, cached, host.animated, host.beacon); } };
+    const load = () => { if (!loaded) { loaded = true; host.platform()(fetch0, svg, cached, host.animated, host.beacon, host.clip); } };
     const box = ['x', 'y', 'width', 'height'];
     // The animated attributes of SVG elements.
     const svg = {
@@ -179,7 +179,7 @@
     };
     if (globalThis.Element && globalThis.Document && 'performance' in globalThis) {
       lazy(globalThis, ['Animation', 'AnimationEffect', 'KeyframeEffect', 'AnimationTimeline',
-        'DocumentTimeline', 'AnimationPlaybackEvent']);
+        'DocumentTimeline', 'AnimationPlaybackEvent', 'CSSAnimation', 'CSSTransition']);
       lazy(Element.prototype, ['animate', 'getAnimations']);
       lazy(Document.prototype, ['getAnimations', 'timeline']);
     }
@@ -187,8 +187,13 @@
       for (const [name, attrs] of Object.entries(svg)) lazy(globalThis[name].prototype, attrs, true);
       Object.defineProperty(globalThis, 'SVGRect', { value: DOMRect, writable: true, configurable: true });
     }
+    if (globalThis.Clipboard) {
+      lazy(globalThis, ['ClipboardItem']);
+      lazy(Clipboard.prototype, ['read', 'write']);
+    }
+    if (globalThis.UIEvent) lazy(globalThis, ['Touch', 'TouchList', 'TouchEvent']);
     if (globalThis.HTMLMediaElement) {
-      lazy(globalThis, ['TextTrack', 'TextTrackList', 'TextTrackCue', 'TextTrackCueList', 'VTTCue']);
+      lazy(globalThis, ['MediaError', 'TextTrack', 'TextTrackList', 'TextTrackCue', 'TextTrackCueList', 'VTTCue']);
       lazy(HTMLMediaElement.prototype, ['textTracks', 'addTextTrack']);
       if (globalThis.HTMLTrackElement) lazy(HTMLTrackElement.prototype, ['track', 'kind', 'readyState']);
     }
