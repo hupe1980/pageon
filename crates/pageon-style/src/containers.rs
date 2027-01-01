@@ -1,6 +1,8 @@
 //! `@container` rules. Stylo knows them but parses them for Gecko only: they pass its parser
 //! as `@supports` rules that hold the condition, and are put in place in the parsed sheet.
-//! The `container` shorthand is Gecko's too: it is written as its two properties.
+//! The `container` shorthand is Gecko's too: it is written as its two properties. So are the
+//! names of cut text: `-webkit-line-clamp` is written as `line-clamp`, and the legacy box it
+//! needs as the `flow-root` that browsers compute for it.
 
 use crate::GUARD;
 use std::borrow::Cow;
@@ -17,10 +19,19 @@ use style_traits::arc_slice::ArcSlice;
 
 const MARK: &str = "--pageon-container:";
 
-/// `css` (a sheet or a `style` attribute) with its `@container` rules as `@supports` rules and
-/// its `container` declarations as `container-name` and `container-type`.
-pub(crate) fn marked(css: &str) -> Cow<'_, str> {
-    if !crate::has_at_rule(css, "@container") && !names_shorthand(css) {
+const CLAMP: &str = "-webkit-line-clamp";
+
+/// `css` (a sheet, a `style` attribute or the condition of `@supports`) with its `@container`
+/// rules as `@supports` rules, its `container` declarations as `container-name` and
+/// `container-type`, and its cut text in the names Stylo's Servo build knows.
+pub fn marked(css: &str) -> Cow<'_, str> {
+    let cuts = css.contains("line-clamp");
+    if !cuts
+        && !crate::has_at_rule(css, "@container")
+        && !names_shorthand(css)
+        && !css.contains(":-webkit-box)")
+        && !css.contains(": -webkit-box)")
+    {
         return Cow::Borrowed(css);
     }
     let b = css.as_bytes();
@@ -28,13 +39,39 @@ pub(crate) fn marked(css: &str) -> Cow<'_, str> {
     let (mut i, mut done) = (0, 0);
     // A declaration can start here.
     let mut starts = true;
+    // A condition of `@supports` can start here.
+    let mut asks = false;
     while i < b.len() {
         let start = std::mem::replace(&mut starts, matches!(b[i], b'{' | b'}' | b';'));
+        let ask = std::mem::replace(&mut asks, b[i] == b'(');
         match b[i] {
             b'\\' => i += 1,
-            b' ' | b'\t' | b'\n' | b'\r' | b'\x0c' => starts = start,
+            b' ' | b'\t' | b'\n' | b'\r' | b'\x0c' => (starts, asks) = (start, ask),
+            b'-' if (start || ask) && names(&css[i..], CLAMP).is_some() => {
+                out.push_str(&css[done..i]);
+                done = i + "-webkit-".len();
+                i += CLAMP.len();
+                continue;
+            }
+            b'd' | b'D' if start || ask => {
+                // Without a cut beside it the legacy box is a flexible box, which pageon leaves
+                // to the modern value that pages write too.
+                let end = css[i..].find('}').map_or(css.len(), |n| i + n);
+                let from = css[..i].rfind('{').map_or(0, |n| n + 1);
+                if let Some(value) = names(&css[i..], "display")
+                    && let Some(len) = css[i + value..].find([';', '}', ')', '!'])
+                    && let Some(modern) = legacy_box(css[i + value..i + value + len].trim())
+                    && (ask || css[from..end].contains("line-clamp"))
+                {
+                    out.push_str(&css[done..i + value]);
+                    out.push_str(modern);
+                    done = i + value + len;
+                    i = done;
+                    continue;
+                }
+            }
             b'/' if b.get(i + 1) == Some(&b'*') => {
-                starts = start;
+                (starts, asks) = (start, ask);
                 i = css[i + 2..].find("*/").map_or(b.len(), |end| i + end + 3);
             }
             b'c' | b'C' if start => {
@@ -76,6 +113,26 @@ pub(crate) fn marked(css: &str) -> Cow<'_, str> {
     }
     out.push_str(&css[done..]);
     Cow::Owned(out)
+}
+
+/// Where the value of `property` begins when `css` starts with a declaration of it.
+fn names(css: &str, property: &str) -> Option<usize> {
+    let n = property.len();
+    let rest = css
+        .get(..n)
+        .filter(|w| w.eq_ignore_ascii_case(property))
+        .map(|_| &css[n..])?;
+    let colon = rest.len() - rest.trim_start().len();
+    rest[colon..].starts_with(':').then_some(n + colon + 1)
+}
+
+/// What browsers compute for the legacy box of text that is cut after some lines.
+pub(crate) fn legacy_box(display: &str) -> Option<&'static str> {
+    match display {
+        d if d.eq_ignore_ascii_case("-webkit-box") => Some("flow-root"),
+        d if d.eq_ignore_ascii_case("-webkit-inline-box") => Some("inline-block"),
+        _ => None,
+    }
 }
 
 fn names_shorthand(css: &str) -> bool {
@@ -250,6 +307,35 @@ fn conditions(text: &str, url: &UrlExtraData) -> Option<ContainerConditions> {
 #[cfg(test)]
 mod tests {
     use super::marked;
+
+    #[test]
+    fn cut_text_is_named_as_stylo_knows_it() {
+        for (css, want) in [
+            (
+                "a{display:-webkit-box;-webkit-line-clamp:2}b{display:-webkit-box;display:flex}",
+                "a{display:flow-root;line-clamp:2}b{display:-webkit-box;display:flex}",
+            ),
+            (
+                "-webkit-line-clamp: 3; display: -webkit-inline-box !important",
+                "line-clamp: 3; display: inline-block!important",
+            ),
+            (
+                "@supports (-webkit-line-clamp:1) and (display: -webkit-box){}",
+                "@supports (line-clamp:1) and (display: flow-root){}",
+            ),
+            (
+                "a{content:\"-webkit-line-clamp:2\";--display:-webkit-box}",
+                "a{content:\"-webkit-line-clamp:2\";--display:-webkit-box}",
+            ),
+            (
+                ".display:hover{-webkit-line-clamp:var(--n)}",
+                ".display:hover{line-clamp:var(--n)}",
+            ),
+        ] {
+            let norm = |s: &str| s.replace(' ', "");
+            assert_eq!(norm(&marked(css)), norm(want));
+        }
+    }
 
     #[test]
     fn container_rules_are_marked_and_nothing_else() {

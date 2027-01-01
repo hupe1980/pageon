@@ -78,7 +78,8 @@ pub fn css_supports(condition: &str) -> bool {
         None,
         Default::default(),
     );
-    let mut parser = Parser::new(condition);
+    let condition = pageon_style::marked(condition);
+    let mut parser = Parser::new(&condition);
     style::stylesheets::supports_rule::parse_condition_or_declaration(&mut parser)
         .ok()
         .filter(|_| parser.is_exhausted())

@@ -15,10 +15,10 @@ use style::values::computed::length_percentage::CalcLengthPercentage;
 use stylo_taffy::TaffyStyloStyle;
 use taffy::{
     AxisStaticEdge, AxisStaticPosition, BlockContext, CoreStyle as _, DetailedLayoutInfo,
-    LayoutContainingBlock, LayoutPartialTree, MaybeMath as _, NodeId, OofCandidate, ResolveOrZero,
-    RunMode, TraversePartialTree, TraverseTree, compute_block_layout, compute_cached_layout,
-    compute_flexbox_layout, compute_grid_layout, compute_leaf_layout, compute_oof_layout,
-    prelude::*,
+    LayoutContainingBlock, LayoutPartialTree, MaybeMath as _, MaybeResolve as _, NodeId,
+    OofCandidate, ResolveOrZero, RunMode, TraversePartialTree, TraverseTree, compute_block_layout,
+    compute_cached_layout, compute_flexbox_layout, compute_grid_layout, compute_leaf_layout,
+    compute_oof_layout, prelude::*,
 };
 
 use super::replaced::{
@@ -190,11 +190,111 @@ impl Pass<'_> {
         } else {
             block_ctx
         };
+        let cut = self.node(node_id).most_lines().filter(|_| {
+            inputs.known_dimensions.height.is_none()
+                && !(inputs.run_mode == RunMode::ComputeSize
+                    && inputs.axis == taffy::RequestedAxis::Horizontal)
+        });
+        if cut.is_some() && inputs.run_mode == RunMode::ComputeSize {
+            // The lines in blocks inside it are where a full layout puts them.
+            inputs.run_mode = RunMode::PerformLayout;
+        }
         let mut output = self.dispatch_child_layout(node_id, inputs, block_ctx);
+        if let Some(most) = cut {
+            self.cut_lines(node_id, &inputs, most, &mut output);
+        }
         if inputs.run_mode == RunMode::PerformLayout {
             compute_oof_layout(self, node_id, &mut output);
         }
         output
+    }
+
+    /// Ends a box after the line that `line-clamp` names. What scrolls stays as it was.
+    fn cut_lines(
+        &mut self,
+        node_id: NodeId,
+        inputs: &taffy::LayoutInput,
+        most: usize,
+        output: &mut taffy::LayoutOutput,
+    ) {
+        let style = self.node(node_id).layout_style();
+        let own =
+            (style.size().height).maybe_resolve(inputs.parent_size.height, resolve_calc_value);
+        let least =
+            (style.min_size().height).maybe_resolve(inputs.parent_size.height, resolve_calc_value);
+        let below = {
+            let inline = inputs.parent_size.width;
+            let (p, b) = (style.padding(), style.border());
+            p.bottom.resolve_or_zero(inline, resolve_calc_value)
+                + b.bottom.resolve_or_zero(inline, resolve_calc_value)
+        };
+        let mut left = (most, None);
+        if let Some(bottom) = self.cut_within(id_of(node_id), output.size.width, 0.0, &mut left)
+            && own.is_none()
+        {
+            let cut = (bottom + below).max(least.unwrap_or(0.0));
+            output.size.height = output.size.height.min(cut);
+        }
+    }
+
+    /// The bottom of the last of so many lines in the blocks of `id`, whose top is at `top`, if
+    /// more follow it. That line is noted for the painter. `left` is how many lines may still
+    /// come, and the box and bottom of the last one that did.
+    fn cut_within(
+        &mut self,
+        id: BoxId,
+        width: f32,
+        top: f32,
+        left: &mut (usize, Option<(BoxId, f32)>),
+    ) -> Option<f32> {
+        let node = &self.tree.nodes[id];
+        if node.flags.inline_root {
+            let above = {
+                let style = node.layout_style();
+                let (p, b) = (style.padding(), style.border());
+                p.top.resolve_or_zero(Some(width), resolve_calc_value)
+                    + b.top.resolve_or_zero(Some(width), resolve_calc_value)
+            };
+            let text = self.tree.nodes[id].inline_layout.as_mut()?;
+            text.cut_after = None;
+            let lines = text.layout.len();
+            if text.text.is_empty() && text.layout.inline_boxes().len() == 0 {
+                return None;
+            }
+            let end = |line: usize| {
+                let bottom = text.layout.get(line)?.metrics().block_max_coord;
+                Some(top + above + text.block_offset + bottom / text.layout.scale())
+            };
+            if let Some(last) = lines.checked_sub(1).filter(|last| *last < left.0) {
+                *left = (left.0 - lines, end(last).map(|bottom| (id, bottom)));
+                return None;
+            }
+            if let Some(last) = left.0.checked_sub(1) {
+                let bottom = end(last);
+                text.cut_after = Some(last);
+                return bottom;
+            }
+            // The blocks before it held all the lines.
+            let (before, bottom) = left.1?;
+            let text = self.tree.nodes[before].inline_layout.as_mut()?;
+            text.cut_after = text.layout.len().checked_sub(1);
+            return Some(bottom);
+        }
+        let children = node.layout_children.borrow().clone().unwrap_or_default();
+        for child in children {
+            let n = &self.tree.nodes[child];
+            let block = n.flags.inline_root
+                || matches!(taffy_display(n), Display::Block | Display::FlowRoot);
+            if !block || n.is_out_of_flow() {
+                continue;
+            }
+            let at = n.layout.unrounded;
+            let bottom = self.cut_within(child, at.size.width, top + at.location.y, left);
+            if bottom.is_some() {
+                return bottom;
+            }
+        }
+        None
     }
 
     /// A flex container whose width is not given (inline-flex, a floated or absolutely

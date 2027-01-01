@@ -107,6 +107,7 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
+- Text that a page cuts is cut: a box with `-webkit-line-clamp` ends after its lines, scripts that ask whether to show "Show more" see it, and a screenshot ends cut text in "…", also for `text-overflow: ellipsis`. The view keeps the whole text.
 - An observation that names a `detail` shows the page. It said "no change" when the page was as before.
 - The error of `select` on a control without text to select names `type` or `click`.
 - `view` of the text takes `whole_page`, which it is anyway.

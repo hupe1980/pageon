@@ -369,7 +369,6 @@ fn read_only() -> Error {
 const NOT_LAID_OUT: &[(&str, &str)] = &[
     ("-webkit-box-orient", "horizontal"),
     ("-webkit-font-smoothing", "auto"),
-    ("-webkit-line-clamp", "none"),
     ("-webkit-tap-highlight-color", "rgba(0, 0, 0, 0.18)"),
     ("-webkit-text-stroke", "0px currentcolor"),
     ("-webkit-text-stroke-color", "currentcolor"),

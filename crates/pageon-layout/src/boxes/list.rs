@@ -97,6 +97,23 @@ pub(super) fn shape_marker(
     })
 }
 
+/// A short text that the page does not hold, in the font of `styles`.
+pub(super) fn shape_sign(
+    id: BoxId,
+    styles: &style::properties::ComputedValues,
+    text: &str,
+    scale: f32,
+) -> Box<parley::Layout<super::tree::TextBrush>> {
+    super::with_text_contexts(|fonts, layouts| {
+        let style = parley_style::style(id, styles);
+        let mut builder = layouts.tree_builder(fonts, scale, true, &style);
+        builder.push_text(text);
+        let mut layout = builder.build().0;
+        layout.break_all_lines(None);
+        Box::new(layout)
+    })
+}
+
 /// The marker of number `n` in a list style type.
 fn marker_for_style(list_style_type: ListStyleType, n: i64) -> Option<Marker> {
     Some(match list_style_type.0 {

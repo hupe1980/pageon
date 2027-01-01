@@ -52,7 +52,7 @@ impl Declarations {
     pub fn parse(text: &str) -> Self {
         BASE.as_ref().map_or_else(Self::default, |url| {
             Self(parse_style_attribute(
-                text,
+                &crate::containers::marked(text),
                 url,
                 None,
                 QuirksMode::NoQuirks,
@@ -107,6 +107,10 @@ impl Declarations {
             BASE.as_ref(),
         ) else {
             return false;
+        };
+        let value = match name {
+            "display" => crate::containers::legacy_box(value.trim()).unwrap_or(value),
+            _ => value,
         };
         let mut read = SourcePropertyDeclaration::default();
         if parse_one_declaration_into(

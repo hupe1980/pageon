@@ -670,6 +670,17 @@ fn flush_line_decorations(
     }
 }
 
+/// Where lines are cut, in pixels of the line boxes.
+pub(crate) struct Cut {
+    /// Where the box ends.
+    pub(crate) edge: f32,
+    /// Whether a line that goes beyond the edge ends in the sign.
+    pub(crate) wide: bool,
+    /// The line after which the box ends.
+    pub(crate) after: Option<usize>,
+    pub(crate) sign: Box<parley::Layout<TextBrush>>,
+}
+
 /// Draws text with its decorations, or, for `mask`, the letters inside that element in black.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn stroke_text<'a>(
@@ -680,6 +691,7 @@ pub(crate) fn stroke_text<'a>(
     scale: f64,
     inline_root_id: NodeId,
     mask: Option<NodeId>,
+    cut: Option<&Cut>,
     context: &mut DrawTextContext,
 ) {
     let DrawTextContext {
@@ -703,7 +715,13 @@ pub(crate) fn stroke_text<'a>(
     // ancestor chain on every run, we cache each node's resolved values here and,
     // for each run, only resolve styles for the nodes newly descended into (popping
     // as we ascend). `path_scratch` is a reusable buffer for the run's node path.
-    for line in lines {
+    for (number, line) in lines.enumerate() {
+        let metrics = *line.metrics();
+        let text_end = metrics.offset + metrics.advance - metrics.hanging_advance;
+        // Glyphs that end beyond this one, and what follows them, give way to the sign.
+        let cut = cut.filter(|c| c.after == Some(number) || (c.wide && text_end > c.edge + 0.5));
+        let edge = cut.map_or(f32::INFINITY, |c| c.edge - c.sign.full_width() + 0.5);
+        let (mut end, mut full) = (metrics.offset, false);
         // Decorations accumulated for this line, keyed by decorating box, so each box is
         // painted once (spanning all its runs) using its own font — matching Firefox, which
         // draws one decoration per box rather than one stepped segment per differently-sized
@@ -734,7 +752,7 @@ pub(crate) fn stroke_text<'a>(
                 path_scratch.extend(inline_path(doc, inline_root_id, style.brush.id));
                 path_scratch.push(inline_root_id);
                 path_scratch.reverse();
-                if mask.is_some_and(|id| !path_scratch.contains(&id)) {
+                if full || mask.is_some_and(|id| !path_scratch.contains(&id)) {
                     continue;
                 }
 
@@ -770,6 +788,18 @@ pub(crate) fn stroke_text<'a>(
                     .map(|c| c.to_bits())
                     .collect();
                 let normalized_coords: &[i16] = &coords;
+                let mut fitting = usize::MAX;
+                if cut.is_some() {
+                    fitting = 0;
+                    for glyph in glyph_run.positioned_glyphs() {
+                        full |= glyph.x + glyph.advance > edge;
+                        if full {
+                            break;
+                        }
+                        end = glyph.x + glyph.advance;
+                        fitting += 1;
+                    }
+                }
                 scene.draw_glyphs(
                     font,
                     font_size,
@@ -785,11 +815,14 @@ pub(crate) fn stroke_text<'a>(
                     1.0, // alpha
                     transform,
                     glyph_xform,
-                    glyph_run.positioned_glyphs().map(|glyph| anyrender::Glyph {
-                        id: glyph.id as _,
-                        x: glyph.x,
-                        y: glyph.y,
-                    }),
+                    glyph_run
+                        .positioned_glyphs()
+                        .take(fitting)
+                        .map(|glyph| anyrender::Glyph {
+                            id: glyph.id as _,
+                            x: glyph.x,
+                            y: glyph.y,
+                        }),
                     AntiAliasing::Enabled,
                 );
 
@@ -810,7 +843,10 @@ pub(crate) fn stroke_text<'a>(
                 };
                 let run_node_id = style.brush.id;
                 let run_x0 = glyph_run.offset() as f64;
-                let run_x1 = run_x0 + glyph_run.advance() as f64;
+                let run_x1 = match full {
+                    true => f64::from(end),
+                    false => run_x0 + glyph_run.advance() as f64,
+                };
 
                 for (depth, entry) in outer.iter().chain(stack.iter()).enumerate() {
                     if entry.decoration.is_none() {
@@ -843,6 +879,45 @@ pub(crate) fn stroke_text<'a>(
                         acc.own = Some(geometry.clone());
                     }
                 }
+            }
+        }
+
+        if let Some(cut) = cut
+            && let Some(sign) = cut.sign.lines().next()
+        {
+            let at = Affine::translate((
+                f64::from(end.min(text_end)),
+                f64::from(metrics.baseline - sign.metrics().baseline),
+            ));
+            let color = stack.first().map_or(Color::BLACK, |e| e.text_color);
+            for item in sign.items() {
+                let PositionedLayoutItem::GlyphRun(glyph_run) = item else {
+                    continue;
+                };
+                let run = glyph_run.run();
+                let coords: Vec<i16> = run
+                    .normalized_coords()
+                    .iter()
+                    .map(|c| c.to_bits())
+                    .collect();
+                scene.draw_glyphs(
+                    run.font(),
+                    run.font_size(),
+                    GlyphPixelSnap::Hinted,
+                    &coords,
+                    kurbo::Vec2::default(),
+                    Fill::NonZero,
+                    &anyrender::Paint::from(color),
+                    1.0,
+                    transform * at,
+                    None,
+                    glyph_run.positioned_glyphs().map(|glyph| anyrender::Glyph {
+                        id: glyph.id as _,
+                        x: glyph.x,
+                        y: glyph.y,
+                    }),
+                    AntiAliasing::Enabled,
+                );
             }
         }
 

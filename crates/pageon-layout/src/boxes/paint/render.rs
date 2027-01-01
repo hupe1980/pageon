@@ -18,7 +18,7 @@ use crate::boxes::paint::kurbo_css::NonUniformRoundedRectRadii;
 use crate::boxes::paint::layers::LayerManager;
 use crate::boxes::paint::paint_tree::Lifted;
 use crate::boxes::paint::sizing::compute_object_fit;
-use crate::boxes::paint::text::{DrawTextContext, inline_fragments, stroke_text};
+use crate::boxes::paint::text::{Cut, DrawTextContext, inline_fragments, stroke_text};
 use crate::boxes::tree::{
     BoxId as NodeId, ControlText, Kind, ListItemLayout, ListItemLayoutPosition, Marker, Node,
     Special, TextBrush, Tree,
@@ -681,6 +681,7 @@ impl ElementCx<'_> {
             self.scale,
             self.node.id,
             Some(node_id),
+            None,
             &mut self.context.draw_text_context.borrow_mut(),
         );
     }
@@ -705,6 +706,33 @@ impl ElementCx<'_> {
             let cx = self.context.element_cx(child, *child.final_layout(), at);
             cx.mask_with_text(scene);
         }
+    }
+
+    /// Where the lines of `text` are cut: each at the edge (`text-overflow`), or all after one
+    /// (`line-clamp`, of this box or of one around it).
+    fn cut(&self, text: &crate::boxes::tree::TextLayout) -> Option<Cut> {
+        use style::values::specified::text::TextOverflowSide;
+        let around = |id: NodeId| self.context.dom[id].parent;
+        let style = (self.node.primary_styles())
+            .or_else(|| self.context.dom[around(self.node.id)?].primary_styles())?;
+        if style.slow_clone_direction() == style::computed_values::direction::T::Rtl {
+            return None;
+        }
+        let edge = self.node.final_layout().content_box_width() * text.layout.scale();
+        let wide = text.layout.width() > edge + 0.5
+            && style.get_box().overflow_x != style::values::computed::Overflow::Visible
+            && style.slow_clone_text_overflow().second == TextOverflowSide::Ellipsis;
+        // A box around it may have stopped cutting since.
+        let after = text.cut_after.filter(|_| {
+            std::iter::successors(Some(self.node.id), |id| around(*id))
+                .any(|id| self.context.dom[id].most_lines().is_some())
+        });
+        (wide || after.is_some()).then(|| Cut {
+            edge,
+            wide,
+            after,
+            sign: crate::boxes::list::shape_sign(self.node.id, style, "…", text.layout.scale()),
+        })
     }
 
     fn draw_inline_layout(&self, scene: &mut impl PaintScene, pos: Point) {
@@ -736,6 +764,7 @@ impl ElementCx<'_> {
                 self.scale,
                 self.node.id,
                 None,
+                self.cut(text_layout).as_ref(),
                 &mut draw_text_context,
             );
         }
@@ -774,6 +803,7 @@ impl ElementCx<'_> {
                 transform,
                 self.scale,
                 self.node.id,
+                None,
                 None,
                 &mut draw_text_context,
             );
@@ -836,6 +866,7 @@ impl ElementCx<'_> {
                 transform,
                 self.scale,
                 self.node.id,
+                None,
                 None,
                 &mut draw_text_context,
             );

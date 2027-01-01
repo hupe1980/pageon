@@ -2,6 +2,7 @@
 //! the nodes (by node id), so nothing is copied into a second tree.
 
 mod containers;
+pub use containers::marked;
 mod declarations;
 mod ends;
 mod has;
@@ -271,6 +272,7 @@ pub fn prefs() {
             "layout.css.font-variations.enabled",
             "layout.css.forced-color-adjust.enabled",
             "layout.css.has-selector.enabled",
+            "layout.css.line-clamp.enabled",
             "layout.css.masking.enabled",
             "layout.css.math-properties.enabled",
             "layout.css.motion-path.enabled",

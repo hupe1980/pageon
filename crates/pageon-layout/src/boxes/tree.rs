@@ -138,6 +138,8 @@ pub(crate) struct TextLayout {
     /// Block-axis offset (CSS px) of the line boxes from the top of the content box
     /// (`align-content`).
     pub(crate) block_offset: f32,
+    /// The line after which `line-clamp` cuts, of this box or of one around it.
+    pub(crate) cut_after: Option<usize>,
     /// The out-of-flow positions for which an inline span above an inline box is a
     /// containing block (`SPAN_*_CB`); the inline root claims those boxes in its place.
     pub(crate) span_cb_flags: stylo_taffy::StyleFlags,
@@ -672,6 +674,19 @@ impl Node {
 
     pub(crate) fn unrounded_layout(&self) -> &taffy::Layout {
         &self.layout.unrounded
+    }
+
+    /// How many lines the box shows before its style cuts it, as browsers do for the legacy
+    /// box alone.
+    pub(crate) fn most_lines(&self) -> Option<usize> {
+        use style::values::generics::Optional;
+        use style::values::specified::box_::DisplayInside;
+        let style = self.primary_styles()?;
+        let Optional::Some(lines) = &style.get_box().line_clamp.max_lines.lines else {
+            return None;
+        };
+        let inside = style.slow_clone_display().inside();
+        (inside == DisplayInside::FlowRoot).then(|| usize::try_from(lines.0).ok())?
     }
 
     pub(crate) fn is_inline_root(&self) -> bool {
