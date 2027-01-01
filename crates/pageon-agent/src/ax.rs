@@ -229,7 +229,7 @@ pub(crate) struct Cell {
     pub(crate) row: (usize, usize),
     column: u16,
     /// The row holds the headers of the columns.
-    head: bool,
+    pub(crate) head: bool,
 }
 
 impl Cell {
@@ -297,6 +297,20 @@ fn units(lines: &[Line]) -> Vec<std::ops::Range<usize>> {
 
 fn in_row(line: &Line, cell: Cell) -> bool {
     line.cell.is_some_and(|c| c.row == cell.row)
+}
+
+/// The rows of tables among the lines, each with the line its headers start at.
+pub(crate) fn rows(lines: &[Line]) -> Vec<(std::ops::Range<usize>, Option<usize>)> {
+    let mut head = None;
+    let mut out = Vec::new();
+    for unit in units(lines) {
+        match lines[unit.start].cell {
+            None => head = None,
+            Some(c) if c.head => head = Some(unit.start),
+            Some(_) => out.push((unit, head)),
+        }
+    }
+    out
 }
 
 /// The text of a row, or of a single line.
@@ -1031,6 +1045,8 @@ struct Walker<'a, 'b> {
     chrome: bool,
     /// Of several alike the active one, by frame.
     chosen: HashMap<usize, HashMap<usize, &'static str>>,
+    /// The numbers of the lines of editors, by frame and DOM index of the line.
+    numbers: HashMap<(usize, usize), String>,
     /// Names that several radio buttons of a frame have.
     alike: HashMap<usize, HashSet<String>>,
     /// Something nested deeper than [`MOST_NESTED`] was left out.
@@ -1252,6 +1268,7 @@ impl<'a, 'b> Walker<'a, 'b> {
             lines: Vec::new(),
             modal: Vec::new(),
             document_order: false,
+            numbers: HashMap::default(),
             collected: Vec::new(),
             control_names: HashSet::new(),
             in_main: false,
@@ -1491,6 +1508,15 @@ impl<'a, 'b> Walker<'a, 'b> {
                 w.walk(f, c, ctx, guard + 1);
             }
         };
+
+        // The number of a line in an editor is told with the line.
+        if role == "StaticText"
+            && let Some(line) = dom.and_then(|d| frame.editors.line_right_of(&frame.dom, d))
+            && name.trim().chars().all(|c| c.is_ascii_digit())
+        {
+            self.numbers.insert((f, line), name.trim().to_owned());
+            return;
+        }
 
         // Each node says it for itself; a document does not know what is over its frame.
         let here = Ctx {
@@ -1989,6 +2015,7 @@ impl<'a, 'b> Walker<'a, 'b> {
             match visibility(frame, d) {
                 Visibility::Visible => {}
                 Visibility::Hidden if role == "combobox" && in_a_box(frame, d) => {}
+                Visibility::Hidden if frame.editors.field(d) => {}
                 Visibility::Hidden => {
                     let labelled = label_of(frame, d)
                         .is_some_and(|l| visibility(frame, l) == Visibility::Visible);
@@ -2069,6 +2096,9 @@ impl<'a, 'b> Walker<'a, 'b> {
         }
         if let Some(d) = dom {
             text.push_str(&limits(&frame.dom[d], role));
+            if let Some(n) = self.numbers.get(&(f, d)) {
+                text.push_str(&format!(" nr:{n}"));
+            }
             if role == "radio" {
                 text.push_str(&self.which(f, d, name));
             }
@@ -2625,7 +2655,9 @@ fn resizes(n: &crate::page::DomNode) -> bool {
 
 /// The word of the line for an element that takes clicks or a drag and has no role for it.
 fn word_of(frame: &crate::page::FramePage, dom: Option<usize>) -> &'static str {
-    if dom.is_some_and(|d| resizes(&frame.dom[d])) {
+    if dom.is_some_and(|d| frame.editors.line(d)) {
+        "line"
+    } else if dom.is_some_and(|d| resizes(&frame.dom[d])) {
         "splitter"
     } else {
         "clickable"
@@ -2665,8 +2697,9 @@ fn takes_clicks(
         return Takes::Nothing;
     };
     let (listens, hand) = signals(frame, role, d);
+    let written = frame.editors.line(d);
     // In a label, the hand is for its control.
-    let hand = hand && !ctx.in_label;
+    let (listens, hand) = (listens || written, hand && !ctx.in_label || written);
     if !listens && !hand {
         return Takes::Nothing;
     }
@@ -2917,7 +2950,9 @@ fn held(frame: &crate::page::FramePage, outer: &str, name: &str, children: &[usi
         let role = role_of(n);
         let group = role == "group" && grouped || CONTAINER.contains(&role.as_str());
         if !ignored(n) && (group || LEAF.contains(&role.as_str())) {
-            let same = !group && name_of(n) == name && !name.is_empty();
+            // What can be ticked has a state of its own.
+            let ticked = matches!(role.as_str(), "checkbox" | "radio" | "switch");
+            let same = !group && !ticked && name_of(n) == name && !name.is_empty();
             if !same {
                 out.push(c);
             }

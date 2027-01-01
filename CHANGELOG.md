@@ -35,7 +35,11 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- `find` shows a text of a table with its row, below the names of the columns, and finds a row whose cells and column names hold all the words: `capital R-36811`.
+- Code editors that draw their own lines (Monaco, Ace, CodeMirror 5) can be written to: the view lists the field and each line, `line e7 "let a = 1;" nr:12`. Click a line, then `press End` and type.
 - A field without a label is named by the text beside or above it (with a placeholder: beside it): `textbox e1 by:"First name"`. Actions (`type "First name" Ann`), `find` and workflows take it like a name.
+- `wait 3s` and `wait 500ms`; `hold` takes such times too.
+- `navigator.clipboard.readText` gives a page, after a click or key, what a page of its own origin copied in this session. Anything else is refused as before, and the outcome says so.
 - A control without a name hints at a class that says what it does (`hint:modal-close`), and `class:` also shows `on`, `sel`, `cur` and `here` on the chosen one of several.
 - The page behind a consent dialog is one line of the view, `@behind e1: 844 lines until it closes; markdown shows them now`, also when the site only says that the dialog is modal (`aria-modal`) and covers the page with it. The front page of a news site went from 53,000 to 2,700 characters.
 - The header of a view and of Markdown names scripts of the site that did not load (`missing:"/app.js HTTP 404"+2`) and says why a page that shows nothing is empty (`empty:"TypeError: x is null"`).
@@ -95,6 +99,17 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
+- The text and Markdown of a long table took time with the square of its rows: 10 s and more for 3,000.
+- A page goes on while nobody uses it: a look at a tab gives the page the time that passed since the last command, at most 60 s, so counters count, jobs finish and messages arrive. Actions still act on the page that was shown. Recordings have a step `meanwhile MS` for it. In Rust, `Env::uptime_ms` is the clock.
+- `<meta http-equiv="refresh">` is followed when its time is over, not only if that is while the page loads.
+- Two fields with the same id: the labels belong to the first, as in browsers. Both had the words of both.
+- A drag follows its target: when a list scrolls by itself or the target is out of sight in it, the thing is dropped on the target. It ended with an error.
+- A box to tick in a tree entry, link or button of the same name has a line with its state.
+- A reply after an interrupted drag says that the recording ends there. It said the recording was full.
+- A required file field is valid once a file is chosen.
+- A download that a page made itself (`blob:`) opens with `download:N`, also after the page took its address back.
+- A field that suggests what fits the typed text (`aria-autocomplete="list"`) no longer lists the suggestions of an earlier text while its list is closed.
+- A slider that gets its role from `ElementInternals` takes `type REF NUMBER`.
 - `Range.getClientRects` and `getBoundingClientRect` of a text end before the field or picture that follows it. They included it.
 - A secret that a page writes into a long name or its title is hidden before the view cuts the text. Its first part could be seen.
 - `type "Name" text` types the text into the field called Name. It typed all of it, quotes too, into the element with the focus.

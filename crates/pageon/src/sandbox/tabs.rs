@@ -13,7 +13,13 @@ impl<E: Env> crate::taking_part::Shown for Remote<'_, E> {
     fn text(&mut self) -> String {
         let kind = Dump::Markdown(crate::MarkdownOptions::default());
         let most = Budget::o200k(crate::taking_part::TOKENS);
-        self.0.view_tab(self.1, kind, most).unwrap_or_default()
+        let op = Op::View {
+            tab: self.1,
+            kind,
+            budget: most,
+        };
+        // Part of an action: no time passes.
+        self.0.call(op).unwrap_or_default()
     }
 
     fn line(&mut self, reference: &str) -> Option<String> {
@@ -51,12 +57,31 @@ impl<E: Env> Sandbox<E> {
         self.last_step = self.serving.recorded.take();
         if let Ok((id, _)) = &r {
             self.tabs.insert(*id, grant);
+            self.used.extend(self.env.uptime_ms().map(|t| (*id, t)));
             self.born.extend(self.last_step.map(|n| (*id, n)));
         }
         if let Ok((id, opened)) = &mut r {
             opened.notes = self.notes(*id);
         }
         r
+    }
+
+    /// Gives the page of tab `id` the time that passed since the tab was last used: a page does
+    /// not stand still while an agent thinks. The next observation tells what came of it.
+    fn go_on(&mut self, id: u32) {
+        let now = self.env.uptime_ms();
+        let Some(ms) = crate::tab::owed(self.used.get(&id).copied(), now) else {
+            return;
+        };
+        let did: Result<Result<Outcome, ActionError>, SandboxError> = self.call(Op::Act {
+            tab: id,
+            action: Action::Meanwhile(ms),
+            person: false,
+        });
+        self.serving.recorded = None;
+        if !did.as_ref().is_ok_and(crate::tab::passed_by) {
+            self.used.extend(self.env.uptime_ms().map(|t| (id, t)));
+        }
     }
 
     /// What the operator's code says about the document that tab `id` shows.
@@ -88,6 +113,7 @@ impl<E: Env> Sandbox<E> {
         }
         if let Some(Ok(crate::protocol::PopupLoaded::Tab(new, opened))) = &mut r {
             self.tabs.insert(*new, grant);
+            self.used.extend(self.env.uptime_ms().map(|t| (*new, t)));
             self.born.extend(self.last_step.map(|n| (*new, n)));
             opened.notes = self.notes(*new);
         }
@@ -96,6 +122,7 @@ impl<E: Env> Sandbox<E> {
 
     /// The agent view of tab `id` (`full`: complete, refs kept).
     pub fn observe_tab(&mut self, id: u32, full: bool) -> Result<String, SandboxError> {
+        self.go_on(id);
         self.call(Op::Observe {
             tab: id,
             full,
@@ -113,6 +140,7 @@ impl<E: Env> Sandbox<E> {
         detail: pageon_agent::Detail,
         budget: Budget,
     ) -> Result<String, SandboxError> {
+        self.go_on(id);
         self.call(Op::Observe {
             tab: id,
             full,
@@ -163,6 +191,7 @@ impl<E: Env> Sandbox<E> {
             person,
         });
         self.last_step = self.serving.recorded.take();
+        self.used.extend(self.env.uptime_ms().map(|t| (id, t)));
         let mut result = r.map_err(|e| ActionError::Engine(e.to_string()))?;
         if let Ok(done) = &mut result {
             let hooks = self.env.hooks();
@@ -183,6 +212,7 @@ impl<E: Env> Sandbox<E> {
         kind: Dump,
         budget: Budget,
     ) -> Result<String, SandboxError> {
+        self.go_on(id);
         self.call(Op::View {
             tab: id,
             kind,
@@ -209,6 +239,10 @@ impl<E: Env> Sandbox<E> {
 
     /// A read of tab `id` with the agent's refs (see [`crate::Tab::read`]).
     pub fn read_tab(&mut self, id: u32, read: crate::Read) -> Result<String, ActionError> {
+        // These are part of an action.
+        if !matches!(read, crate::Read::Named { .. } | crate::Read::Line(_)) {
+            self.go_on(id);
+        }
         let r: Result<Result<String, ActionError>, SandboxError> =
             self.call(Op::Read { tab: id, read });
         r.map_err(|e| ActionError::Engine(e.to_string()))?
@@ -220,6 +254,7 @@ impl<E: Env> Sandbox<E> {
         id: u32,
         options: &crate::ScreenshotOptions,
     ) -> Result<crate::Image, crate::PaintError> {
+        self.go_on(id);
         let r: Result<Result<crate::Image, crate::PaintError>, SandboxError> =
             self.call(Op::Screenshot {
                 tab: id,
@@ -288,6 +323,7 @@ impl<E: Env> Sandbox<E> {
 
     pub(super) fn end_tab(&mut self, id: u32, exit: bool) {
         self.tabs.remove(&id);
+        self.used.remove(&id);
         if self.broken.is_none() {
             let _: Result<serde_json::Value, _> = self.call(Op::Close { tab: id, exit });
         }

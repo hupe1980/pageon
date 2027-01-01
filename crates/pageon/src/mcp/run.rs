@@ -40,6 +40,13 @@ pub(super) fn parse(b: &dyn Backend, args: &Value, key: &str) -> Result<Vec<Acti
                 return Err(tool_error("invalid_action", why, example.into()));
             }
         };
+        if let Action::Meanwhile(_) = &step {
+            let why = format!(
+                "step {}: a page gets such time by itself; nothing ran",
+                i + 1
+            );
+            return Err(tool_error("invalid_action", why, example.into()));
+        }
         if let Action::Wait(ms) | Action::Await(ms) | Action::Hold(_, ms) = &step {
             waits = waits.saturating_add(*ms);
         }

@@ -477,7 +477,7 @@ pub fn compile(steps: &[Step]) -> Result<Workflow, String> {
                 options,
             },
             Action::Press(key) => Do::Press { key, expect: None },
-            Action::Wait(ms) | Action::Await(ms) => Do::Wait { ms },
+            Action::Wait(ms) | Action::Await(ms) | Action::Meanwhile(ms) => Do::Wait { ms },
             Action::Goto(url) => Do::Goto { url },
             Action::Back => Do::Back,
             Action::Forward => Do::Forward,

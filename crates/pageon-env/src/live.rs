@@ -834,6 +834,12 @@ impl Env for Live {
             .as_millis() as u64)
     }
 
+    fn uptime_ms(&self) -> Option<u64> {
+        static START: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
+        let start = START.get_or_init(std::time::Instant::now);
+        Some(start.elapsed().as_millis() as u64)
+    }
+
     /// Randomness from the OS (pages derive `crypto.getRandomValues` from it).
     fn random_u64(&self) -> Result<u64, NetError> {
         getrandom::u64().map_err(|_| NetError::Io("no randomness from the operating system".into()))

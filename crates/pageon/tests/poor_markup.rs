@@ -187,3 +187,19 @@ fn a_text_ends_before_the_field_behind_it() {
         assert!(v.starts_with("@page v1 \"true true\""), "{v}")
     });
 }
+
+/// A box to tick in a tree is named like the entry around it, and has a state of its own.
+#[test]
+fn a_box_in_a_tree_has_a_line() {
+    let page = "<ul role=tree aria-label=Rooms><li role=treeitem aria-expanded=false aria-labelledby=l tabindex=0><div><button aria-label='Open House'>+</button><span role=checkbox aria-checked=mixed aria-labelledby=l style='display:inline-block;width:16px;height:16px'></span><span id=l>House</span></div></li></ul>
+      <script>document.querySelector('[role=checkbox]').onclick = e => e.target.setAttribute('aria-checked', 'true')</script>";
+    with(page, |tab, v| {
+        assert!(
+            v.contains("treeitem") && v.contains(" \"House\" mixed"),
+            "{v}"
+        );
+        act(tab, "click checkbox \"House\"").unwrap_or_else(|e| panic!("{e}"));
+        let v = tab.observe_full();
+        assert!(v.contains(" \"House\" checked"), "{v}");
+    });
+}

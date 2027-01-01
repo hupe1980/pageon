@@ -668,8 +668,8 @@ fn fetch_now(
     let made = made.filter(|_| start.parent.is_none());
     let url = match url::Url::parse(input) {
         Ok(url) if start.parent.is_some() => url,
-        // Something the page that sent the tab here made itself.
-        Ok(url) if made.is_some() => url,
+        // Something the page that sent the tab here made itself, or a file it gave.
+        Ok(url) if made.is_some() || start.preloaded.is_some() => url,
         _ => to_url(input)?,
     };
     if url.scheme() == "file"
@@ -988,6 +988,7 @@ fn fetch_now(
         requests: Vec::new(),
         refusal,
         loaded_at: end,
+        refreshed: false,
         client: Some(client),
         live,
         images: None,

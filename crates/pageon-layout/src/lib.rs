@@ -431,6 +431,9 @@ pub struct Layout {
     painted: std::cell::Cell<bool>,
     /// CSS transforms resolved (on first use of a box's geometry, paint or hit test).
     transformed: std::cell::Cell<bool>,
+    /// Boxes of table rows and row groups, made from their cells: of `raw_box` and of
+    /// `offset_box`. Forgotten when something moves.
+    joined: std::cell::RefCell<foldhash::HashMap<(NodeId, bool), Option<Rect>>>,
     /// Boxes that clip their content (found on first use).
     clippers: std::cell::OnceCell<foldhash::HashMap<BoxId, actionability::Clip>>,
     error: Option<String>,
@@ -660,6 +663,7 @@ impl Layout {
             sticky,
             painted: std::cell::Cell::new(false),
             transformed: std::cell::Cell::new(false),
+            joined: Default::default(),
             clippers: std::cell::OnceCell::new(),
             error,
             lost_svgs: 0,
@@ -710,6 +714,7 @@ impl Layout {
                 _ => node.layout.scroll = kurbo::Vec2::new(f64::from(x), f64::from(y)),
             }
         }
+        self.joined.get_mut().clear();
     }
 
     /// What this layout took over from the previous one ([`Layout::again`]): boxes whose
@@ -919,6 +924,7 @@ impl Layout {
         if self.sticky.is_empty() || !self.boxes {
             return;
         }
+        self.joined.borrow_mut().clear();
         let (x, y) = self.scroll.get();
         let size = (
             f64::from(self.viewport.width),
@@ -1000,7 +1006,7 @@ impl Layout {
             y: rect.y + own.y as f32,
             ..rect
         };
-        self.with_cells(id, rect, |c| self.raw_box(c))
+        self.with_cells(id, rect, false, |c| self.raw_box(c))
     }
 
     /// The border box in the document where nothing is scrolled or transformed.
@@ -1017,7 +1023,7 @@ impl Layout {
             return None;
         }
         let rect = boxes::offset_box(&self.tree, b)?;
-        self.with_cells(id, rect, |c| self.offset_box(c))
+        self.with_cells(id, rect, true, |c| self.offset_box(c))
     }
 
     /// The box `rect` of an element. Table rows and row groups are laid out through their
@@ -1026,10 +1032,15 @@ impl Layout {
         &self,
         id: NodeId,
         rect: Rect,
+        offset: bool,
         of: impl Fn(NodeId) -> Option<Rect>,
     ) -> Option<Rect> {
         if rect.area() > 0.0 {
             return Some(rect);
+        }
+        // Each text between the rows of a long table asks for the box of all of them.
+        if let Some(known) = self.joined.borrow().get(&(id, offset)) {
+            return *known;
         }
         let node = &self.tree[self.bx(id)?];
         let display = self.style(id, "display").unwrap_or_default();
@@ -1057,6 +1068,7 @@ impl Layout {
                     }
                 });
             if union.is_some() {
+                self.joined.borrow_mut().insert((id, offset), union);
                 return union;
             }
         }

@@ -30,7 +30,7 @@ Steps:
   scroll down | scroll e12     a page on, or an element into view
   upload e4 cv                 a file given with --file when the session started
   paste e3 \"text\"              from the clipboard
-  wait 500                     milliseconds
+  wait 500 · wait 3s           let time pass
   goto URL | back | forward    another page";
 
 /// The agent skill `pageon skill` prints.

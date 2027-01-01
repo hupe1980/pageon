@@ -238,6 +238,7 @@ impl<'s, E: Env> Tab<'s, E> {
     /// observation come first.
     pub fn observe(&mut self) -> String {
         self.catch_up();
+        self.go_on();
         self.observed += 1;
         self.waited = None;
         let capture = self.capture();
@@ -275,8 +276,11 @@ impl<'s, E: Env> Tab<'s, E> {
     /// A read with the agent's refs (see [`crate::Read`]), redacted; a ref the episode no
     /// longer knows is a stale or unknown ref.
     pub fn read(&mut self, read: &crate::Read) -> Result<String, ActionError> {
-        if matches!(read, crate::Read::Named { .. }) {
-            self.catch_up();
+        match read {
+            crate::Read::Named { .. } => self.catch_up(),
+            // Part of an action.
+            crate::Read::Line(_) => {}
+            _ => self.go_on(),
         }
         let capture = self.capture();
         let text = match read {

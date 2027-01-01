@@ -290,6 +290,7 @@ pub struct Recording<E: Env> {
     body_bytes: std::cell::Cell<usize>,
     /// Over the body limit: nothing more is kept, for good (unlike `paused`).
     full: std::cell::Cell<bool>,
+    interrupted: std::cell::Cell<bool>,
     /// Begun exchanges: ticket → (the log slot kept for it, the request, the page's clock).
     begun: RefCell<std::collections::HashMap<u64, Begun>>,
     /// Recorded answers still on their way to the page, also when the resume that began them
@@ -358,6 +359,7 @@ impl<E: Env> Recording<E> {
             body_limit: std::cell::Cell::new(usize::MAX),
             body_bytes: std::cell::Cell::new(0),
             full: std::cell::Cell::new(false),
+            interrupted: std::cell::Cell::new(false),
             begun: RefCell::default(),
             timeline: RefCell::default(),
             withheld: RefCell::default(),
@@ -890,6 +892,11 @@ impl<E: Env> Env for Recording<E> {
         Some(&self.inner)
     }
 
+    /// The recorded steps say what time passed.
+    fn uptime_ms(&self) -> Option<u64> {
+        (!self.replaying()).then(|| self.inner.uptime_ms())?
+    }
+
     fn fetch(&self, req: &Request) -> Result<Response, NetError> {
         if self.off() && !self.replaying() {
             return self.inner.fetch(req);
@@ -1151,7 +1158,7 @@ impl<E: Env> Recorder for Recording<E> {
             let _ = self.request_miss(r, "the steps could not be run again to the end");
             return;
         }
-        self.full.set(true);
+        self.interrupted.set(!self.full.replace(true));
         let mut log = self.log.borrow_mut();
         log.truncated = true;
         log.complete = None;
@@ -1163,6 +1170,10 @@ impl<E: Env> Recorder for Recording<E> {
 
     fn truncated(&self) -> bool {
         self.full.get()
+    }
+
+    fn interrupted(&self) -> bool {
+        self.interrupted.get()
     }
 
     fn window_loads(&self) -> bool {

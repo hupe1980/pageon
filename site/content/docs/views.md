@@ -139,6 +139,7 @@ Content an agent should treat with care is marked:
 | `current` | The link to the page or step a person is on |
 | `class:active` | Of several alike, the one the markup calls `active`, `selected`, `current`, `checked`, `on` or the like without telling screen readers |
 | `title:"…"` | After `disabled`: the tooltip, often the reason |
+| `line e7 "let a = 1;" nr:12` | A line of a code editor that draws its own text, and its number: [write to it](@/docs/actions.md#code-editors) |
 | `flagged hidden-field` | An invisible editable field with no visible label; pageon refuses to act on it |
 | `== frame e3 … third-party` | A cross-origin frame; the indented lines up to `== /frame` are its content |
 | `covered-by:e9` | All of the element that is on screen is under another one, `e9`: a person could not click it either. It reads `covered` when what lies over it has no ref |
@@ -181,7 +182,15 @@ button e19 "Delete" (2 of 2, under "Bob")
 
 The counts are separate. Elements named by every word come first, then elements that need the text around them to match every word: their table row, list item or article, otherwise their labelled group and the line before them, and the nearest heading. A button in a table shows its row: `(2 of 3, in "Bob bob@x.test")`. Ties favor words on the control itself, exact matches, then controls in view and finally page order. Elements that match only some of the words are listed only when nothing matches them all.
 
-Text that is no control is found when it holds every word, with its heading and the next ref:
+In a table, the whole row is found, below the names of its columns. The words may stand in several cells and in those names:
+
+```text
+find "capital 36811": 0 named by all words, 0 with the text around them, 1 in text, 0 with some
+columns "Number" | "Name" | "Capital"
+row "R-36811" | "Oak Glazing" | "EUR 751,000"
+```
+
+Other text that is no control is found when it holds every word, with its heading and the next ref:
 
 ```text
 text "Delivery on Friday" under:"Shipping" before:e12

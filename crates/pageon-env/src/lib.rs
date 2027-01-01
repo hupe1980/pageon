@@ -574,6 +574,13 @@ pub trait Env {
         self.wraps()?.hooks()
     }
 
+    /// A clock for the time that passes while nobody uses a page (ms, from any start): a tab
+    /// gives that time to its page before it is looked at again. `None`, as in a replay: none
+    /// passes.
+    fn uptime_ms(&self) -> Option<u64> {
+        self.wraps()?.uptime_ms()
+    }
+
     /// The steps of the recording that this environment serves, if it does.
     fn recorded_steps(&self) -> Option<&[Step]> {
         self.wraps().and_then(Env::recorded_steps)
@@ -664,6 +671,10 @@ impl<E: Env + ?Sized> Env for Box<E> {
         (**self).hooks()
     }
 
+    fn uptime_ms(&self) -> Option<u64> {
+        (**self).uptime_ms()
+    }
+
     fn recorded_steps(&self) -> Option<&[Step]> {
         (**self).recorded_steps()
     }
@@ -732,6 +743,10 @@ impl<E: Env + ?Sized> Env for &E {
 
     fn hooks(&self) -> Option<std::rc::Rc<dyn Hooks>> {
         (**self).hooks()
+    }
+
+    fn uptime_ms(&self) -> Option<u64> {
+        (**self).uptime_ms()
     }
 
     fn recorded_steps(&self) -> Option<&[Step]> {

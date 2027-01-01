@@ -171,6 +171,8 @@ pub struct Sandbox<E: Env> {
     born: std::collections::HashMap<u32, usize>,
     /// The last recorded step: a window that opens now is its.
     last_step: Option<usize>,
+    /// When the last command of a tab ended ([`Env::uptime_ms`]).
+    used: std::collections::HashMap<u32, u64>,
     /// What the command being served allows.
     serving: Serving,
     pub(crate) receipts: crate::receipt::History,
@@ -212,6 +214,7 @@ impl<E: Env> Sandbox<E> {
             tabs: std::collections::HashMap::new(),
             born: std::collections::HashMap::new(),
             last_step: None,
+            used: Default::default(),
             serving: Serving::default(),
             receipts: Default::default(),
             jar: BrokerJar::default(),
@@ -228,6 +231,7 @@ impl<E: Env> Sandbox<E> {
             output: renderer.output,
             tabs: Default::default(),
             born: Default::default(),
+            used: Default::default(),
             receipts: Default::default(),
             jar: BrokerJar::default(),
         }))
@@ -260,6 +264,7 @@ impl<E: Env> Sandbox<E> {
         self.run_memory_bytes = renderer.run_memory_bytes;
         self.tabs.clear();
         self.born.clear();
+        self.used.clear();
         self.jar.begun.clear();
         self.branch = None;
         self.broken = None;
@@ -273,6 +278,7 @@ impl<E: Env> Sandbox<E> {
         std::mem::swap(&mut self.output, &mut other.output);
         std::mem::swap(&mut self.tabs, &mut other.tabs);
         std::mem::swap(&mut self.born, &mut other.born);
+        std::mem::swap(&mut self.used, &mut other.used);
         std::mem::swap(&mut self.receipts, &mut other.receipts);
         std::mem::swap(&mut self.jar, &mut other.jar);
         other

@@ -143,6 +143,8 @@ pub struct FramePage<'a> {
     pub ax_by_backend: HashMap<i64, usize>,
     /// Index of the AX root.
     pub ax_root: Option<usize>,
+    /// Its editors that draw their own lines.
+    pub editors: crate::editor::Editors,
     /// AX nodes dropped because their DOM node was missing.
     pub dropped_ax: usize,
 }
@@ -198,6 +200,7 @@ impl<'a> Page<'a> {
                 let ax_root = f.ax_nodes.iter().position(|n| n.parent_id.is_none());
                 FramePage {
                     struck: dom.iter().any(|n: &DomNode<'_>| n.struck),
+                    editors: crate::editor::Editors::of(&dom),
                     document_generation: f.document_generation.unwrap_or(capture.meta.nav_counter),
                     url: &f.url,
                     frame_id: f.frame_id.clone(),

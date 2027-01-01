@@ -30,7 +30,7 @@ toggling labels).
 | Drag an element onto another, or onto a named region, group, list or heading | `drag e3 e7` · `drag e3 region "Done"` |
 | Drag an element by a distance: pixels to the right and down | `drag e3 by 120,0` |
 | Scroll the page, a container, what is at a point, or to an element | `scroll down` · `scroll down 300` · `scroll e5 down` · `scroll 640,380 down 300` · `scroll e12` |
-| Let time pass | `wait 500` |
+| Let time pass | `wait 500` · `wait 3s` |
 | Give the window [another size](#window-size) | `resize 390x844` |
 | Navigate | `goto https://example.com` · `goto download:1` · `back` · `forward` |
 | Call a page tool ([WebMCP](@/docs/webmcp.md)) | `tool searchFlights {"from": "TXL"}` |
@@ -333,8 +333,21 @@ when no field has the focus, and the outcome says so: `2 of 6 characters typed: 
 
 The clipboard is the session's, shared by its tabs and never the host's. `paste e9 text` puts the
 text on it and pastes; `press ctrl+v` pastes what is there. Pages receive pasted data in their
-`paste` event and cannot read the clipboard otherwise. Password fields and secrets are never
+`paste` event. With `navigator.clipboard.readText`, after a click or key, they get only what a
+page of their own origin copied. Password fields and secrets are never
 copied.
+
+### Code editors
+
+Monaco, Ace, CodeMirror 5 and editors like them draw their lines themselves. Each line on the screen has a ref:
+
+```text
+textbox e5 "Editor"
+line e6 "{" nr:1
+line e7 "  \"retries\": 3," nr:2
+```
+
+Click a line to put the caret there, then use keys: `click e7`, `press End`, `press Shift+Home`, `type "  \"retries\": 5,"`. `type` without a target writes where the caret is. Many editors close brackets and quotes by themselves, so look at the line afterwards. Scroll the editor for more lines.
 
 ## Files
 
@@ -364,8 +377,9 @@ that lead out of the folder or hide the file's true ending are taken out. Only y
 
 ## Drag and drop
 
-`drag e3 e7` presses on e3, moves in a few steps and releases where e7 was, as a person does,
-and the page can draw between the steps: pages
+`drag e3 e7` presses on e3, moves in a few steps and releases over e7, as a person does,
+and the page can draw between the steps. When the target moves, because a list scrolls for
+example, or lies out of sight in one, the pointer goes after it. Pages
 that drag with pointer events (sortable lists, sliders) see trusted events, and draggable
 elements (`draggable`, links, images) run HTML drag and drop, with the data readable in
 `dragstart` and `drop` only. Elements that accept drops are listed as `droptarget eN "Done"`,
@@ -376,7 +390,7 @@ itself moved: `it moved by 80,0`. The outcome says what happened: `dragged (drop
 `upload e9 cv` on a drop zone drops the staged file there. Drags stay within one frame and are
 not part of [workflows](@/docs/workflows.md).
 
-If the target disappears, or the press already covers it, pageon stops the drag without a
+If the target disappears, never stands still, or is covered by the press already, pageon stops the drag without a
 release. HTML drag and drop also stops when something else covers the target later.
 A live receipt reports `interaction: partial` and `advice: inspect`. Check the board before
 continuing. A handler may have already moved the card.

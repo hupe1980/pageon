@@ -351,7 +351,9 @@ impl fmt::Display for ActionError {
                 pageon_agent::SectionError::Ambiguous => "several headings match",
                 pageon_agent::SectionError::Invalid => "invalid section search",
             }),
-            Self::InterruptedDrag => f.write_str("drag interrupted after input may have started"),
+            Self::InterruptedDrag => {
+                f.write_str("the drag was let go: its target moved away, was covered or is gone")
+            }
             Self::UnknownRef(r) => write!(f, "unknown ref {r}"),
             Self::NoDownload { asked, have } if have.is_empty() => {
                 write!(f, "there is no {asked}: this tab has no downloads")

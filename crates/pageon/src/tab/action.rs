@@ -79,6 +79,9 @@ pub enum Action {
     Wait(u64),
     /// The same, for an expectation that does not hold yet: part of the action before it.
     Await(u64),
+    /// Gives the page time (ms) that passed while nobody used it: a tab does so before it is
+    /// looked at ([`crate::Env::uptime_ms`]), and a recording keeps it as a step.
+    Meanwhile(u64),
     /// Load a URL in this tab.
     Goto(String),
     /// Go back in the tab's history.
@@ -231,6 +234,7 @@ impl Action {
             | Action::Hover(_)
             | Action::Wait(_)
             | Action::Await(_)
+            | Action::Meanwhile(_)
             | Action::Goto(_)
             | Action::Back
             | Action::Forward
@@ -400,6 +404,7 @@ impl fmt::Display for Action {
             Self::Eval(e) => write!(f, "eval {e}"),
             Self::Wait(ms) => write!(f, "wait {ms}"),
             Self::Await(ms) => write!(f, "await {ms}"),
+            Self::Meanwhile(ms) => write!(f, "meanwhile {ms}"),
             Self::Goto(u) => write!(f, "goto {u}"),
             Self::Back => f.write_str("back"),
             Self::Forward => f.write_str("forward"),
@@ -642,11 +647,8 @@ impl FromStr for Action {
                 unquote(tail),
             ),
             "hold" => {
-                let key = need("a key and milliseconds, e.g. `hold shift 2000`")?;
-                let ms = tail.trim().parse().map_err(|_| {
-                    format!("`hold` needs milliseconds after the key, not {tail:?}")
-                })?;
-                Self::Hold(key, ms)
+                let key = need("a key and a time, e.g. `hold shift 2s`")?;
+                Self::Hold(key, millis("hold", tail.trim())?)
             }
             "eval" => {
                 if rest.is_empty() {
@@ -690,16 +692,14 @@ impl FromStr for Action {
                 return Err("`press` needs a key, e.g. `press Enter`".into());
             }
             "press" => Self::Press(rest.to_string()),
-            "wait" => Self::Wait(
-                need("milliseconds, e.g. `wait 500`")?
-                    .parse()
-                    .map_err(|_| format!("`wait` needs milliseconds, not {first:?}"))?,
-            ),
-            "await" => Self::Await(
-                need("milliseconds, e.g. `await 500`")?
-                    .parse()
-                    .map_err(|_| format!("`await` needs milliseconds, not {first:?}"))?,
-            ),
+            "wait" => Self::Wait(millis(
+                "wait",
+                &need("a time, e.g. `wait 500` or `wait 3s`")?,
+            )?),
+            "await" => Self::Await(millis("await", &need("a time, e.g. `await 500`")?)?),
+            "meanwhile" => {
+                Self::Meanwhile(millis("meanwhile", &need("a time, e.g. `meanwhile 500`")?)?)
+            }
             "goto" | "open" => Self::Goto(need("a URL")?),
             "back" => Self::Back,
             "forward" => Self::Forward,
@@ -788,6 +788,18 @@ pub(super) fn key_sequence(spec: &str) -> Result<Vec<(pageon_js::Mods, String)>,
         return Err("a press without a key".into());
     }
     Ok(keys)
+}
+
+/// A time in ms: `500`, `500ms` or `3s`.
+fn millis(verb: &str, time: &str) -> Result<u64, String> {
+    let (n, unit) = match time.strip_suffix("ms") {
+        Some(n) => (n, 1),
+        None => time.strip_suffix('s').map_or((time, 1), |n| (n, 1000)),
+    };
+    n.parse()
+        .ok()
+        .and_then(|n: u64| n.checked_mul(unit))
+        .ok_or_else(|| format!("`{verb}` needs a time such as `500` (ms) or `3s`, not {time:?}"))
 }
 
 /// `down`, `down 300`, `by 120,-40`, `e12`, `e5 down [PX]`.
@@ -916,6 +928,7 @@ mod tests {
             ("hover e2", Action::Hover("e2".into())),
             ("wait 500", Action::Wait(500)),
             ("await 500", Action::Await(500)),
+            ("meanwhile 500", Action::Meanwhile(500)),
             (
                 "goto https://a.test/",
                 Action::Goto("https://a.test/".into()),

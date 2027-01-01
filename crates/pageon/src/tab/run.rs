@@ -7,6 +7,9 @@ use crate::frames::Ends;
 /// How often a wait stops for frames and messages before the clock goes on without them.
 const MAX_HELD: usize = 256;
 
+/// The work a page may do before it is looked at, for the time that passed ([`Action::Meanwhile`]).
+const MEANWHILE_WORK: std::time::Duration = std::time::Duration::from_secs(1);
+
 /// What there is to say when typing ended before the text did.
 pub(super) fn halted(typed: pageon_js::Typed, text: &str) -> Option<String> {
     let pageon_js::Typed::Stopped(n, why) = typed else {
@@ -72,16 +75,21 @@ impl<'s, E: Env> Tab<'s, E> {
     ) -> Result<Outcome, ActionError> {
         let env = self.session.env();
         let hooks = env.hooks();
+        if matches!(action, Action::Meanwhile(_)) {
+            // Nobody acts.
+            return pageon_js::within(env, || self.act_now(action, person));
+        }
         if !person {
             self.name_targets(&mut action)?;
             crate::taking_part::ask(hooks.as_ref(), self, &action)?;
         }
         let mut done = pageon_js::within(env, || self.act_now(action, person))?;
         crate::taking_part::note(hooks.as_ref(), self, &mut done);
+        self.used = env.uptime_ms();
         Ok(done)
     }
 
-    fn act_now(&mut self, action: Action, person: bool) -> Result<Outcome, ActionError> {
+    pub(super) fn act_now(&mut self, action: Action, person: bool) -> Result<Outcome, ActionError> {
         if action.activates() {
             self.session.env().note(pageon_env::Note::Acted);
         }
@@ -90,6 +98,9 @@ impl<'s, E: Env> Tab<'s, E> {
             return Err(ActionError::ChallengeWidget(p.into()));
         }
         self.catch_up();
+        if matches!(action, Action::Meanwhile(ms) if !self.goes_on(ms)) {
+            return Ok(Outcome::default());
+        }
         let target = if person {
             None
         } else {
@@ -218,6 +229,14 @@ impl<'s, E: Env> Tab<'s, E> {
                 if !person {
                     if matches!(action, Action::Await(_)) {
                         self.note_wait(&out);
+                    } else if matches!(action, Action::Meanwhile(_)) {
+                        // What a page asks its server by itself is no news.
+                        let asked = std::mem::take(&mut out.requests);
+                        if !out.quiet() {
+                            out.requests.clone_from(&asked);
+                            self.episode.note(out.to_string());
+                        }
+                        out.requests = asked;
                     } else {
                         self.episode.note(out.to_string());
                         if matches!(action, Action::Wait(_)) {
@@ -312,6 +331,16 @@ impl<'s, E: Env> Tab<'s, E> {
                 self.after(0, &live, errors, out)
             }
             Action::Wait(ms) => self.pass(*ms, out),
+            Action::Meanwhile(ms) => {
+                // A busy page does not make a look slow: what it does not get to, it skips.
+                #[allow(clippy::disallowed_methods)] // A recording keeps where it was cut.
+                let end = std::time::Instant::now() + MEANWHILE_WORK;
+                self.pass_by(
+                    *ms,
+                    |e, ms, env| pageon_env::with_deadline(end, || e.go_on(ms, env)),
+                    out,
+                )
+            }
             Action::Await(ms) => {
                 // The page asks its server and will do it again: the server needs real time.
                 let asked = |(o, _): &(Outcome, bool)| !o.requests.is_empty();
@@ -391,7 +420,7 @@ impl<'s, E: Env> Tab<'s, E> {
                 Self::admit_entry(&live, &mut live.engine.borrow_mut(), node, text, true)?;
                 self.session.set_clipboard(Some(pageon_js::Clip {
                     text: text.clone(),
-                    html: None,
+                    ..Default::default()
                 }));
                 self.push_clipboard();
                 let live = self.live(frame)?;
@@ -1125,6 +1154,16 @@ impl<'s, E: Env> Tab<'s, E> {
 
     /// Lets `ms` of the page's time pass in every document.
     pub(super) fn pass(&mut self, ms: u64, out: &mut Outcome) -> Result<(), ActionError> {
+        self.pass_by(ms, pageon_js::Engine::wait, out)
+    }
+
+    /// The same, as `run` lets it pass in one.
+    fn pass_by(
+        &mut self,
+        ms: u64,
+        run: impl Fn(&mut pageon_js::Engine, u64, &dyn pageon_env::Env) -> pageon_js::Settled,
+        out: &mut Outcome,
+    ) -> Result<(), ActionError> {
         let live = self.live(0)?;
         // Every document waits as long, whatever its origin.
         let page = self.doc.page.clone();
@@ -1141,7 +1180,7 @@ impl<'s, E: Env> Tab<'s, E> {
             }
             let (s, held) = {
                 let mut e = live.engine.borrow_mut();
-                (e.wait(left, self.session.env()), e.held())
+                (run(&mut e, left, self.session.env()), e.held())
             };
             if let Some(p) = &page {
                 p.hold(false);
@@ -1158,7 +1197,15 @@ impl<'s, E: Env> Tab<'s, E> {
             virtual_ms: ms,
             pending_timers: live.engine.borrow().pending_timers(),
         };
-        self.finish(0, &live, out)
+        self.finish(0, &live, out)?;
+        if out.navigated.is_none()
+            && let Some(nav) = self.late_refresh(0)
+        {
+            self.doc.refreshed = true;
+            let client = self.doc.client.clone();
+            return self.navigate(client.as_ref(), &nav, mode_of(&nav), out);
+        }
+        Ok(())
     }
 
     /// After input: settle, then collect what the page asked for and follow a navigation.

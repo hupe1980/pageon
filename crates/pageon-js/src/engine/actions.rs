@@ -45,6 +45,8 @@ pub type Refuses = fn(&pageon_dom::Dom, NodeId) -> bool;
 const FRAME_MS: u64 = 16;
 /// The moves of a drag.
 const DRAG_MOVES: u32 = 4;
+/// How many frames a target that scrolls away may take until it stands still.
+const DRAG_PATIENCE: u32 = 60;
 
 impl Engine {
     /// Runs one input task (`f` gets the realm's call context) under the time limit, with a
@@ -136,7 +138,7 @@ impl Engine {
         let r = self.realm(realm)?;
         let dom = r.dom.borrow();
         let n = dom.get(node)?;
-        let role = n.attr("role")?.split_ascii_whitespace().next()?;
+        let role = dom.aria(node, "role")?.split_ascii_whitespace().next()?;
         if n.is_html("input") || !matches!(role, "slider" | "spinbutton" | "separator") {
             return None;
         }
@@ -350,6 +352,11 @@ impl Engine {
     pub fn take_clipboard(&mut self) -> Option<Option<crate::dom::editing::Clip>> {
         let mut sh = self.shared.borrow_mut();
         std::mem::take(&mut sh.clipboard_changed).then(|| sh.clipboard.clone())
+    }
+
+    /// Whether the page asked since then for a text on the clipboard that it did not copy.
+    pub fn clipboard_kept(&mut self) -> bool {
+        std::mem::take(&mut self.shared.borrow_mut().clipboard_kept)
     }
 
     /// Selects the first occurrence of `text` and returns false if absent.
@@ -645,10 +652,25 @@ impl Engine {
             let t = f64::from(i) / f64::from(DRAG_MOVES);
             self.input(realm, "drag", |cx| input::drag_move(cx, &mut hold, t))
                 .filter(|moved| *moved)?;
+            if i == 1 {
+                self.input(realm, "drag", |cx| input::drag_seek(cx, &hold))?;
+            }
         }
-        self.wait(FRAME_MS, env);
-        self.input(realm, "drag", |cx| input::drag_drop(cx, &hold))
-            .flatten()
+        // A list that scrolls while something is dragged takes the target along.
+        for _ in 0..DRAG_PATIENCE {
+            self.wait(FRAME_MS, env);
+            if self.input(realm, "drag", |cx| Ok(input::drag_arrived(cx, &mut hold)))? {
+                return self
+                    .input(realm, "drag", |cx| input::drag_drop(cx, &hold))
+                    .flatten();
+            }
+            self.input(realm, "drag", |cx| {
+                input::drag_seek(cx, &hold)?;
+                input::drag_move(cx, &mut hold, 1.0)
+            })
+            .filter(|moved| *moved)?;
+        }
+        None
     }
 
     /// A step of a drag a CDP client drives (`Input.dispatchDragEvent`).

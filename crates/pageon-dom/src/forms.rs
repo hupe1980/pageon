@@ -738,7 +738,10 @@ pub fn validity(dom: &Dom, id: NodeId) -> Validity {
                 let group = radio_group_state(dom, id);
                 v.value_missing = group.required && !group.checked;
             }
-            "file" => v.value_missing = required && val.is_empty(),
+            "file" => {
+                let chosen = dom.control(id).is_some_and(|c| !c.files.is_empty());
+                v.value_missing = required && !chosen;
+            }
             "submit" | "image" | "color" => {}
             _ => {
                 v.value_missing = required && val.is_empty();

@@ -537,7 +537,7 @@ pub fn paste_text(cx: &mut Cx<'_, '_, '_>, text: &str) -> R<()> {
         let mut sh = cx.realm.shared.borrow_mut();
         sh.clipboard = Some(crate::dom::editing::Clip {
             text: text.to_string(),
-            html: None,
+            ..Default::default()
         });
     }
     press_chord(cx, Mods::default().with("ctrl").unwrap_or_default(), "v")
@@ -2398,31 +2398,53 @@ pub(crate) struct Hold {
     start: (f64, f64),
     end: (f64, f64),
     moved: bool,
+    /// How far the boxes around the target were scrolled when `end` was right.
+    scrolled: (f64, f64),
 }
 
-/// Whether the page left the drag what it needs. The press must leave both ends, and the
-/// target where it was. Later a page that follows the pointer may move, redraw and cover
-/// things, and the release goes to the point where the target was; an HTML drop goes only to
-/// the target, or to the dragged element that took its place.
-fn holds(cx: &Cx<'_, '_, '_>, h: &Hold) -> bool {
-    let html = cx.st().drag.is_some();
-    let strict = html || !h.moved;
+/// How far everything around `el` is scrolled.
+fn scrolled(cx: &Cx<'_, '_, '_>, el: NodeId) -> (f64, f64) {
+    let layout = cx.realm.layout();
+    let (x, y) = layout.viewport_scroll();
     let dom = cx.dom();
-    if strict && !dom.is_connected(h.from) {
-        return false;
-    }
-    let Some(to) = h.to else { return true };
-    if !dom.is_connected(to) {
-        return false;
-    }
-    drop(dom);
-    if !strict {
-        return true;
-    }
-    under(cx, h.end).is_some_and(|hit| {
-        let within = |el| hit == el || cx.dom().flat_ancestors(hit).any(|a| a == el);
-        within(to) || (html && within(h.from))
-    })
+    let sum = dom.flat_ancestors(el).fold((x, y), |(x, y), a| {
+        let (dx, dy) = layout.scroll_of(a);
+        (x + dx, y + dy)
+    });
+    (f64::from(sum.0), f64::from(sum.1))
+}
+
+/// Goes after a target that scrolled, by the page or a person: the point in it stays the same.
+fn follow(cx: &Cx<'_, '_, '_>, h: &mut Hold) {
+    let Some(to) = h.to else { return };
+    let now = scrolled(cx, to);
+    h.end.0 -= now.0 - h.scrolled.0;
+    h.end.1 -= now.1 - h.scrolled.1;
+    h.scrolled = now;
+}
+
+/// Whether the page left the drag both ends. A page that follows the pointer may take the
+/// dragged element away once it moves.
+fn holds(cx: &Cx<'_, '_, '_>, h: &Hold) -> bool {
+    let strict = cx.st().drag.is_some() || !h.moved;
+    let dom = cx.dom();
+    (!strict || dom.is_connected(h.from)) && h.to.is_none_or(|to| dom.is_connected(to))
+}
+
+/// Whether the release would reach the target. A page that follows the pointer may move,
+/// redraw and cover things, and the release goes to the point where the target was; an HTML
+/// drop goes only to the target, or to the dragged element that took its place.
+pub(crate) fn drag_arrived(cx: &mut Cx<'_, '_, '_>, h: &mut Hold) -> bool {
+    follow(cx, h);
+    let html = cx.st().drag.is_some();
+    !html
+        || h.to
+            .is_none_or(|to| lies(cx, h.end, to) || lies(cx, h.end, h.from))
+}
+
+/// Whether `el` is what a person sees at `p`.
+fn lies(cx: &Cx<'_, '_, '_>, p: (f64, f64), el: NodeId) -> bool {
+    under(cx, p).is_some_and(|hit| hit == el || cx.dom().flat_ancestors(hit).any(|a| a == el))
 }
 
 /// Presses the button on `from` for a drag.
@@ -2437,6 +2459,8 @@ pub(crate) fn drag_press(
         DragTo::On(to, p) => (Some(to), p.unwrap_or_else(|| center(cx, to))),
         DragTo::By(x, y) => (None, (start.0 + x, start.1 + y)),
     };
+    let at = to.map(|to| scrolled(cx, to)).unwrap_or_default();
+    let seen = to.is_none_or(|to| lies(cx, end, to));
     pointer_down(cx, pressed, start)?;
     let hold = Hold {
         from,
@@ -2444,7 +2468,12 @@ pub(crate) fn drag_press(
         start,
         end,
         moved: false,
+        scrolled: at,
     };
+    // A press that moves or covers the target is no start of a drag to where it was.
+    if seen && to.is_some_and(|to| cx.dom().is_connected(to) && !lies(cx, end, to)) {
+        return Ok(None);
+    }
     Ok(holds(cx, &hold).then_some(hold))
 }
 
@@ -2454,6 +2483,7 @@ pub(crate) fn drag_move(cx: &mut Cx<'_, '_, '_>, h: &mut Hold, t: f64) -> R<bool
         return Ok(false);
     }
     h.moved = true;
+    follow(cx, h);
     let p = (
         h.start.0 + (h.end.0 - h.start.0) * t,
         h.start.1 + (h.end.1 - h.start.1) * t,
@@ -2461,6 +2491,14 @@ pub(crate) fn drag_move(cx: &mut Cx<'_, '_, '_>, h: &mut Hold, t: f64) -> R<bool
     let el = under(cx, p).unwrap_or(h.from);
     pointer_move(cx, el, p, false)?;
     Ok(true)
+}
+
+/// Brings the target of a drag into sight, as the wheel does while the button is down.
+pub(crate) fn drag_seek(cx: &mut Cx<'_, '_, '_>, h: &Hold) -> R<()> {
+    if let Some(to) = h.to {
+        crate::dom::scroll::into_view(cx, to, "center", "center", true);
+    }
+    Ok(())
 }
 
 /// Lets the button go at the end of a drag; `None`: the page took an end away.

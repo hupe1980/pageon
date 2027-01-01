@@ -262,6 +262,8 @@ pub mod html_input_element {
     pub(crate) fn labels_of(cx: &Cx<'_, '_, '_>, id: NodeId) -> Vec<NodeId> {
         let own = attr(cx, id, "id");
         let dom = cx.dom();
+        // A label belongs to the first element with the id.
+        let own = own.filter(|i| dom.find_by_id(dom.root_of(id), i) == Some(id));
         dom.traverse(dom.root())
             .filter_map(|e| match e {
                 pageon_dom::Edge::Enter(n) if dom.get(n).is_some_and(|x| x.is_html("label")) => {

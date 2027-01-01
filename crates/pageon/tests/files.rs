@@ -339,3 +339,28 @@ fn a_large_upload_is_fast() {
     assert!(took < std::time::Duration::from_secs(1), "{took:?}");
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// A chosen file fills a required field: the form is sent.
+#[test]
+fn a_required_file_field_is_filled_by_a_file() {
+    let page = "<form onsubmit=\"event.preventDefault(); out.textContent = 'sent'\">
+        <label>CV <input type=file name=cv required></label><button>Send</button></form><p id=out></p>";
+    let env = Files::new(Replay::new(site(vec![html("https://jobs.test/", page)]))).with(
+        "cv",
+        cv_file("required"),
+        ["https://jobs.test"],
+    );
+    let session = Session::new(&env);
+    let mut tab = session
+        .open("https://jobs.test/", opts())
+        .unwrap_or_else(|e| panic!("{e}"));
+    for (a, out) in [
+        ("click \"Send\"", ""),
+        ("upload \"CV\" cv", ""),
+        ("click \"Send\"", "sent"),
+    ] {
+        tab.act(act(a)).unwrap_or_else(|e| panic!("{a}: {e}"));
+        assert_eq!(text_of(tab.document(), "out"), out, "{a}");
+    }
+    assert!(!tab.observe_full().contains("invalid"));
+}

@@ -519,13 +519,23 @@ impl Engine {
     /// While the page holds realtime connections, real time passes too: up to `ms`, until a
     /// first message arrives (none in a replay, where messages come at their recorded times).
     pub fn wait(&mut self, ms: u64, env: &dyn pageon_env::Env) -> Settled {
+        self.pass(ms, ms, env)
+    }
+
+    /// The same for `ms` that passed already: takes the messages that came meanwhile, and waits
+    /// for none.
+    pub fn go_on(&mut self, ms: u64, env: &dyn pageon_env::Env) -> Settled {
+        self.pass(ms, 0, env)
+    }
+
+    fn pass(&mut self, ms: u64, real: u64, env: &dyn pageon_env::Env) -> Settled {
         let target = self.shared.borrow().now + ms as f64;
         let mut s = self.settle(ms as f64, env);
         if self.held() {
             return s;
         }
         if !self.shared.borrow().streams.open.is_empty() && !self.exhausted() {
-            let n = self.stream_poll(env, ms);
+            let n = self.stream_poll(env, real);
             if n > 0 {
                 let left = (target - self.shared.borrow().now).max(0.0);
                 let more = self.settle(left, env);

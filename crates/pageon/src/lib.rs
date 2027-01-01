@@ -163,6 +163,8 @@ pub struct Document {
     refusal: Option<pageon_net::Refusal>,
     /// When the load started (ms since the Unix epoch, from the environment).
     loaded_at: u64,
+    /// Its `<meta http-equiv="refresh">` was followed.
+    refreshed: bool,
     /// The document as a network client (`None` for parsed strings).
     pub(crate) client: Option<pageon_net::Client>,
     /// Its scripts, kept running in a tab.
@@ -560,6 +562,7 @@ pub(crate) fn parse_without_frames(html: &str, base_url: &str) -> Document {
         requests: Vec::new(),
         refusal: None,
         loaded_at: 0,
+        refreshed: false,
         client: None,
         live: None,
         images: None,

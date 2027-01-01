@@ -274,6 +274,10 @@ pub trait Recorder {
     fn truncated(&self) -> bool {
         false
     }
+    /// Whether that was [`interrupt`](Self::interrupt).
+    fn interrupted(&self) -> bool {
+        false
+    }
 }
 
 #[cfg(test)]

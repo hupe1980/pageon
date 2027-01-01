@@ -1198,6 +1198,8 @@ pub struct Shared {
     pub clipboard: Option<crate::dom::editing::Clip>,
     /// The page changed the clipboard (copy, cut, `writeText`) since the last action.
     pub clipboard_changed: bool,
+    /// The page asked for what it did not copy, and did not get it.
+    pub clipboard_kept: bool,
     /// Passkey calls waiting for the environment.
     pub passkey_calls: std::collections::VecDeque<crate::dom::credentials::Waiting>,
     /// Inserted scripts and dynamic imports, run before other tasks.

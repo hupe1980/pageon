@@ -195,7 +195,8 @@ pub struct Outcome {
     /// takeover; pageon never operates it.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub challenge: Vec<crate::challenge::Challenge>,
-    /// What plugins say about the document that was opened, quoted.
+    /// What plugins say about the document that was opened, quoted, and what pageon kept from
+    /// the page (the clipboard).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub notes: Vec<String>,
 }

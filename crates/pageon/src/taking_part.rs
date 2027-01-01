@@ -71,6 +71,6 @@ pub(crate) fn notes(hooks: Asked<'_>, page: &mut dyn Shown) -> Vec<String> {
 /// Adds the notes when an action opened another document.
 pub(crate) fn note(hooks: Asked<'_>, page: &mut dyn Shown, done: &mut Outcome) {
     if done.navigated.is_some() && !done.same_document {
-        done.notes = notes(hooks, page);
+        done.notes.extend(notes(hooks, page));
     }
 }

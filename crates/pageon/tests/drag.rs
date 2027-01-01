@@ -562,3 +562,50 @@ fn a_target_that_goes_during_the_moves_ends_the_drag() {
     let log = text_of(tab.document(), "log");
     assert!(!log.contains("released") && !log.contains('1'), "{log}");
 }
+
+/// Shelves in a room that scrolls by itself while something is dragged near its edge.
+fn shelves(more: &str) -> String {
+    format!(
+        "<style>body{{margin:0}}#room{{height:300px;width:400px;overflow:auto}}section{{height:200px;background:#eee}}</style>
+        <div id=room><ul><li draggable=true>kettle</li></ul>
+        <section aria-label=One></section><section aria-label=Two></section><section aria-label=Three></section><section aria-label=Four></section></div>
+        <p id=log>idle</p><script>let edge = 0, on = false; const log = document.getElementById('log'), room = document.getElementById('room');
+        setInterval(() => {{ if (edge) room.scrollTop += edge; {more} }}, 16);
+        room.ondragstart = e => {{ on = true; e.dataTransfer.setData('text/plain', 'kettle'); }};
+        addEventListener('dragover', e => {{ const b = room.getBoundingClientRect();
+          edge = e.clientY > b.bottom - 50 ? 10 : e.clientY < b.top + 50 ? -10 : 0; }});
+        addEventListener('dragend', () => {{ edge = 0; on = false; }});
+        for (const s of document.querySelectorAll('section')) {{ s.ondragover = e => e.preventDefault();
+          s.ondrop = e => {{ log.textContent = e.dataTransfer.getData('text/plain') + ' on ' + s.ariaLabel; }}; }}</script>"
+    )
+}
+
+fn drag_to(page: &str, to: &str) -> (Result<String, String>, String) {
+    let url = "https://board.test/";
+    let session = Session::new(Replay::new(site(vec![html(url, page)])));
+    let mut tab = session
+        .open(url, LoadOptions::default())
+        .unwrap_or_else(|e| panic!("{e}"));
+    let action = format!("drag \"kettle\" \"{to}\"");
+    let done = tab.act(action.parse().unwrap_or_else(|e| panic!("{e}")));
+    let log = text_of(tab.document(), "log");
+    (done.map(|o| o.to_string()).map_err(|e| e.to_string()), log)
+}
+
+#[test]
+fn a_drag_follows_its_target() {
+    for to in ["One", "Two", "Four"] {
+        let (done, log) = drag_to(&shelves(""), to);
+        assert_eq!(log, format!("kettle on {to}"), "{done:?}");
+    }
+}
+
+/// It is let go after a while, over nothing.
+#[test]
+fn a_target_that_never_stands_still_gets_nothing() {
+    let away = "if (on) document.querySelectorAll('section').forEach(s => { s.style.transform = `translateX(${(on = on + 900)}px)`; });";
+    let (done, log) = drag_to(&shelves(away), "Two");
+    assert_eq!(log, "idle", "{done:?}");
+    let e = done.expect_err("no drop");
+    assert!(e.contains("its target moved away"), "{e}");
+}

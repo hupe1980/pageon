@@ -782,7 +782,7 @@ impl<'s, E: Env> Session<'s, E> {
                 let step = elapsed_ms.min(AWAIT_BUDGET_MS);
                 if let Ok((_, out)) = self.targets[ti]
                     .tab
-                    .script_in(frame, "idle", |e, _| e.wait(step, env))
+                    .script_in(frame, "idle", |e, _| e.go_on(step, env))
                 {
                     self.after_outcome(ti, &out);
                 }

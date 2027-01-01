@@ -52,6 +52,10 @@ fn begin(env: &dyn Env) {
     pageon_env::turns::begin(env.recorder().and_then(|r| r.next_stops()));
 }
 
+/// A page reads back only what a page of its origin copied.
+const CLIPBOARD_KEPT: &str =
+    "the page may not read the clipboard: it did not copy what is on it; paste into the field";
+
 impl<E: Env> fmt::Debug for Popup<'_, E> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
@@ -112,6 +116,8 @@ pub struct Tab<'s, E: Env> {
     last_step: Option<usize>,
     /// Observations since the last step (they assign refs; a re-run repeats them).
     observed: u32,
+    /// When the last command here ended ([`Env::uptime_ms`]).
+    used: Option<u64>,
     /// The page tools the agent last saw, to print them only when they change.
     tools_seen: Option<(u32, Vec<tools::ToolLine>)>,
     /// The frame where the pointer's button went down (protocol clients' presses).
@@ -231,6 +237,23 @@ fn doc_at<'a>(root: &'a mut Document, path: &[usize]) -> Option<&'a mut Document
         d = d.frames.get_mut(k)?.document.as_deref_mut()?;
     }
     Some(d)
+}
+
+/// Whether a page had nothing to do in the time it was given: that time stays owed, as short
+/// looks would else never add up to what the page waits for.
+pub(crate) fn passed_by(did: &Result<Outcome, ActionError>) -> bool {
+    did.as_ref().is_ok_and(|o| o.action.is_empty())
+}
+
+/// The time a page is given before a look: what passed from `used` to `now`, if it is enough to
+/// matter.
+pub(crate) fn owed(used: Option<u64>, now: Option<u64>) -> Option<u64> {
+    /// Less than this is the time a program takes, not one an agent or a person does.
+    const LEAST_MS: u64 = 250;
+    /// More is not made up for.
+    const MOST_MS: u64 = 60_000;
+    let ms = now?.saturating_sub(used?);
+    (ms >= LEAST_MS).then(|| ms.min(MOST_MS))
 }
 
 /// Copies the live state of every document (DOM, modals, focus, errors) into its snapshot.
@@ -442,6 +465,7 @@ impl<'s, E: Env> Tab<'s, E> {
             born: None,
             last_step: None,
             observed: 0,
+            used: session.env().uptime_ms(),
             pressed_frame: None,
             waited: None,
             console_seen: (0, 0),
@@ -655,6 +679,35 @@ impl<'s, E: Env> Tab<'s, E> {
             Ok(()) if !out.quiet() => self.episode.note(out.to_string()),
             Ok(()) => {}
         }
+    }
+
+    /// Gives the page the time that passed since the tab was last used: a page does not stand
+    /// still while an agent thinks. The next observation tells what came of it.
+    fn go_on(&mut self) {
+        let now = self.session.env().uptime_ms();
+        if let Some(ms) = owed(self.used, now) {
+            let did = self.act_now(Action::Meanwhile(ms), false);
+            if !passed_by(&did) {
+                self.used = self.session.env().uptime_ms();
+            }
+        }
+    }
+
+    /// Whether anything happens on the page within `ms` by itself.
+    pub(super) fn goes_on(&self, ms: u64) -> bool {
+        self.engines().iter().any(|e| {
+            let e = e.borrow();
+            e.pending_timers() + e.pending_requests() > 0 || e.has_streams()
+        }) || self.late_refresh(ms).is_some()
+    }
+
+    /// Where the document's `<meta http-equiv="refresh">` sends the tab within `ms` from now.
+    pub(super) fn late_refresh(&self, ms: u64) -> Option<NavRequest> {
+        if self.doc.refreshed || self.doc.loaded_at == 0 {
+            return None;
+        }
+        let shown = self.now().saturating_sub(self.doc.loaded_at);
+        crate::load::refresh(&self.doc, shown.saturating_add(ms))
     }
 
     /// The vendor whose challenge widget frame `action`'s target lies in (the frame or one
@@ -893,12 +946,18 @@ impl<'s, E: Env> Tab<'s, E> {
     /// value) and reported, cut.
     fn pull_clipboard(&self, out: &mut Outcome) {
         let mut changed = None;
+        let mut kept = false;
         for frame in 0..self.frames_meta().len() {
-            if let Some(live) = self.live_if_started(frame)
-                && let Some(c) = live.engine.borrow_mut().take_clipboard()
-            {
-                changed = Some(c);
+            if let Some(live) = self.live_if_started(frame) {
+                let mut engine = live.engine.borrow_mut();
+                kept |= engine.clipboard_kept();
+                if let Some(c) = engine.take_clipboard() {
+                    changed = Some(c);
+                }
             }
+        }
+        if kept {
+            out.notes.push(CLIPBOARD_KEPT.into());
         }
         let Some(clip) = changed else { return };
         let secret = clip.as_ref().is_some_and(|c| {

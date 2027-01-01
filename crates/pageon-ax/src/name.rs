@@ -453,6 +453,8 @@ impl Namer<'_> {
             .get(id)
             .and_then(|n| n.attr("id"))
             .filter(|s| !s.is_empty())
+            // A label belongs to the first element with the id.
+            .filter(|own| self.ix.by_id(id, own) == Some(id))
         {
             labels.extend_from_slice(self.ix.labels_for(id, own));
         }

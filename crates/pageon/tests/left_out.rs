@@ -375,3 +375,18 @@ fn generated_text_that_is_not_visible_is_no_name() {
         "{view}"
     );
 }
+
+/// The suggestions for what was typed before say nothing about the field now.
+#[test]
+fn old_suggestions_are_not_what_a_field_holds() {
+    let field = |how: &str| {
+        ax(&format!(
+            "<input aria-label=People role=combobox aria-controls=l aria-expanded=false {how}>\
+             <ul id=l role=listbox hidden><li role=option>Ada, Legal</ul>"
+        ))
+    };
+    assert!(field("").contains("{\"Ada, Legal\"}"), "{}", field(""));
+    for how in ["aria-autocomplete=list", "aria-autocomplete=both"] {
+        assert!(!field(how).contains("Ada"), "{}", field(how));
+    }
+}

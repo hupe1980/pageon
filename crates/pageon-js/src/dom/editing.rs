@@ -21,6 +21,10 @@ pub struct Clip {
     /// `text/html`, when a copy produced it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub html: Option<String>,
+    /// The origin of the page that copied it; empty for what the agent pastes. Only its pages
+    /// may read it back.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub from: String,
 }
 
 // ----- units of movement -----
@@ -1424,12 +1428,15 @@ fn holds_vault_value(cx: &Cx<'_, '_, '_>, text: &str) -> bool {
 }
 
 /// Puts `clip` on the session clipboard, unless it carries a vault value.
-pub(crate) fn write_clipboard(cx: &Cx<'_, '_, '_>, clip: Option<Clip>) {
+pub(crate) fn write_clipboard(cx: &Cx<'_, '_, '_>, mut clip: Option<Clip>) {
     if let Some(c) = &clip
         && (holds_vault_value(cx, &c.text)
             || c.html.as_deref().is_some_and(|h| holds_vault_value(cx, h)))
     {
         return;
+    }
+    if let Some(c) = &mut clip {
+        c.from.clone_from(&cx.st().origin);
     }
     let mut sh = cx.realm.shared.borrow_mut();
     sh.clipboard = clip;
@@ -1453,7 +1460,7 @@ fn selection_clip(cx: &mut Cx<'_, '_, '_>, focus: Option<NodeId>) -> Option<Clip
         let t = control_selected_text(cx, f).filter(|t| !t.is_empty())?;
         return Some(Clip {
             text: t,
-            html: None,
+            ..Clip::default()
         });
     }
     let (s, e, _, _) = current(cx).filter(|(s, e, _, _)| s != e)?;
@@ -1470,7 +1477,11 @@ fn selection_clip(cx: &mut Cx<'_, '_, '_>, focus: Option<NodeId>) -> Option<Clip
     let html = crate::dom::ranges::clone(cx, s, e)
         .ok()
         .map(|f| cx.dom().to_html(f));
-    Some(Clip { text, html })
+    Some(Clip {
+        text,
+        html,
+        ..Clip::default()
+    })
 }
 
 fn clipboard_target(cx: &Cx<'_, '_, '_>) -> Option<NodeId> {
@@ -1533,6 +1544,7 @@ fn transfer_clip(cx: &Cx<'_, '_, '_>, dt: u32) -> Option<Clip> {
     (text.is_some() || html.is_some()).then(|| Clip {
         text: text.unwrap_or_default(),
         html,
+        ..Clip::default()
     })
 }
 
@@ -1756,12 +1768,25 @@ pub mod navigator {
     }
 }
 
-/// `Clipboard`: writing needs transient activation; reading is never granted (pages read what
-/// the agent pastes from the `paste` event).
+/// `Clipboard`: writing needs transient activation, and so does reading, which gives a page only
+/// what a page of its own origin copied. What the agent pastes comes with the `paste` event.
 pub mod clipboard {
     use super::*;
 
     pub fn read_text(cx: &mut Cx<'_, '_, '_>, _this: Obj) -> R<crate::cv::Value> {
+        let own = {
+            let (st, sh) = (cx.st(), cx.realm.shared.borrow());
+            let clip = sh.clipboard.as_ref();
+            clip.filter(|c| !matches!(c.from.as_str(), "" | "null") && c.from == st.origin)
+                .map(|c| c.text.clone())
+        };
+        if activated(cx) {
+            if let Some(text) = own {
+                let text = v8::String::new(cx.scope, &text).ok_or(Error::Terminated)?;
+                return crate::dom::net::settled(cx, Ok(text.into()));
+            }
+            cx.realm.shared.borrow_mut().clipboard_kept = true;
+        }
         crate::dom::net::settled(
             cx,
             Err(Error::dom("NotAllowedError", "Read permission denied.")),
@@ -1782,7 +1807,7 @@ pub mod clipboard {
             cx,
             Some(Clip {
                 text: data,
-                html: None,
+                ..Clip::default()
             }),
         );
         crate::dom::net::settled_unit(cx, Ok(()))

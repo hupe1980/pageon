@@ -27,6 +27,7 @@ pub mod budget;
 mod caption;
 pub mod capture;
 pub mod diff;
+mod editor;
 mod hints;
 mod o200k;
 mod overlay;
@@ -242,6 +243,42 @@ struct Entry {
     context: usize,
     /// How well each word of the query matches it.
     hits: Vec<u8>,
+}
+
+/// A row of a table whose texts match a query, with the names of its columns.
+struct Row {
+    /// Its lines.
+    lines: std::ops::Range<usize>,
+    /// The first line of the row that names the columns.
+    head: Option<usize>,
+    /// How well each word matches.
+    hits: Vec<u8>,
+    /// Its own texts hold every word, without the names of the columns.
+    own: bool,
+}
+
+/// The most of a row that `find` prints, in characters, without the ` …` after a cut.
+const MAX_ROW_TEXT: usize = 998;
+
+/// The row at the start of `lines`, as the view shows it.
+fn row_line(lines: &[Line]) -> String {
+    let cell = lines.first().and_then(|l| l.cell);
+    let end = lines
+        .iter()
+        .position(|l| l.cell.map(|c| c.row) != cell.map(|c| c.row))
+        .unwrap_or(lines.len());
+    let text = ax::row_text(&lines[..end]);
+    match text.char_indices().nth(MAX_ROW_TEXT) {
+        // The cells that fit: a text is never cut in its quotes.
+        Some(_) => {
+            let mut fits = 1;
+            while fits < end && ax::row_text(&lines[..=fits]).chars().count() <= MAX_ROW_TEXT {
+                fits += 1;
+            }
+            format!("{} …", ax::row_text(&lines[..fits]))
+        }
+        None => text,
+    }
 }
 
 /// The part of a long text that has `word`.
@@ -699,13 +736,66 @@ impl Episode {
                 }
             }
         };
+        // A text in a table says little without its row and the names of the columns.
+        let mut rows: std::collections::HashMap<usize, Row> = std::collections::HashMap::new();
+        let texts = |range: &[Line], hits: &mut Vec<u8>, best: &mut [u8]| {
+            for l in range.iter().filter(|l| l.kind == ax::LineKind::Text) {
+                let shown = l.text.split_once(' ').map_or("", |(_, q)| q);
+                let text: String = serde_json::from_str(shown).unwrap_or_default();
+                classify(&text.to_lowercase(), hits);
+                for (b, &h) in best.iter_mut().zip(hits.iter()) {
+                    *b = (*b).max(h);
+                }
+            }
+        };
+        let mut in_rows = std::collections::HashMap::new();
+        let mut columns = (None, vec![0u8; terms.len()]);
+        for (range, head) in ax::rows(lines) {
+            in_rows.extend(range.clone().map(|i| (i, range.start)));
+            let mut best = vec![0u8; terms.len()];
+            texts(&lines[range.clone()], &mut hits, &mut best);
+            if terms.is_empty() || best.iter().all(|&h| h == 0) {
+                continue;
+            }
+            let own = best.iter().all(|&h| h > 0);
+            if let Some(h) = head {
+                if columns.0 != head {
+                    let end = lines[h..]
+                        .iter()
+                        .position(|l| l.cell.map(|c| c.row) != lines[h].cell.map(|c| c.row))
+                        .map_or(lines.len(), |n| h + n);
+                    columns = (head, vec![0u8; terms.len()]);
+                    texts(&lines[h..end], &mut hits, &mut columns.1);
+                }
+                for (b, &h) in best.iter_mut().zip(&columns.1) {
+                    *b = (*b).max(h);
+                }
+            }
+            if best.iter().all(|&h| h > 0) {
+                let row = Row {
+                    lines: range.clone(),
+                    head,
+                    hits: best,
+                    own,
+                };
+                rows.insert(range.start, row);
+            }
+        }
         for (i, l) in lines.iter().enumerate() {
+            if let Some(row) = rows.get(&i) {
+                let exact = row.hits.iter().filter(|&&h| h == 2).count();
+                let seen = lines[row.lines.clone()].iter().any(|l| l.in_view);
+                scored.push(((true, true, false, terms.len(), exact, true), seen, i, l));
+            }
             match l.kind {
                 ax::LineKind::Text | ax::LineKind::Heading => {
                     let shown = l.text.split_once(' ').map_or("", |(_, q)| q);
                     let text: String = serde_json::from_str(shown).unwrap_or_default();
                     classify(&text.to_lowercase(), &mut previous);
-                    if !terms.is_empty() && previous.iter().all(|&h| h > 0) {
+                    if !terms.is_empty()
+                        && !in_rows.contains_key(&i)
+                        && previous.iter().all(|&h| h > 0)
+                    {
                         let exact = previous.iter().filter(|&&h| h == 2).count();
                         let score = (true, true, false, terms.len(), exact, true);
                         scored.push((score, l.in_view, i, l));
@@ -802,6 +892,13 @@ impl Episode {
                         let complete = matched == terms.len();
                         named += usize::from(own);
                         all += usize::from(complete);
+                        // `edit bob` asks for the button, not for a row below the name "Edit".
+                        if complete
+                            && let Some(start) = in_rows.get(&i)
+                            && rows.get(start).is_some_and(|r| !r.own)
+                        {
+                            rows.remove(start);
+                        }
                         let itself = !holds.contains_key(&i);
                         scored.push((
                             (own, complete, true, direct, exact, itself),
@@ -821,6 +918,7 @@ impl Episode {
             }
         }
         let context_at = |i: usize| context_of[i].map(|j| contexts[j].as_str());
+        scored.retain(|s| s.0.2 || said.contains_key(&s.2) || rows.contains_key(&s.2));
         scored.sort_by(|a, b| b.0.cmp(&a.0).then(b.1.cmp(&a.1)).then(a.2.cmp(&b.2)));
         let some = scored.iter().filter(|s| !s.0.1).count();
         if scored.first().is_some_and(|s| s.0.1) {
@@ -847,7 +945,7 @@ impl Episode {
                 format!(
                     "find {q}: {named} named by all words, {} with the text around them{}, {some} with some{}{}",
                     all - named,
-                    match said.len() {
+                    match said.len() + rows.len() {
                         0 => String::new(),
                         n => format!(", {n} in text"),
                     },
@@ -864,8 +962,19 @@ impl Episode {
                 )
             }
         };
-        for (_, _, i, l) in scored.into_iter().take(limit) {
+        let mut last_head = None;
+        for (score, _, i, l) in scored.into_iter().take(limit) {
             out.push('\n');
+            // A row may begin with a control that is found itself.
+            if let Some(row) = rows.get(&i).filter(|_| !score.2) {
+                if let Some(h) = row.head.filter(|_| row.head != last_head) {
+                    out.push_str(&row_line(&lines[h..]));
+                    out.push('\n');
+                    last_head = row.head;
+                }
+                out.push_str(&row_line(&lines[row.lines.clone()]));
+                continue;
+            }
             if let Some(&(text, heading)) = said.get(&i) {
                 let word = words.first().copied().unwrap_or_default();
                 let kind = if l.kind == ax::LineKind::Heading {

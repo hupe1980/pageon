@@ -27,7 +27,13 @@ pub(crate) fn closed(dom: &Dom, layout: &Layout) -> Vec<Closed> {
     for e in dom.traverse(dom.root()) {
         let Edge::Enter(control) = e else { continue };
         let details = closed_details(dom, control);
-        let collapsed = || dom.get(control).and_then(|n| n.attr("aria-expanded")) == Some("false");
+        // What a field suggests depends on what is typed: the list it keeps is that of before.
+        let suggests =
+            |n: &pageon_dom::Node| matches!(n.attr("aria-autocomplete"), Some("list" | "both"));
+        let collapsed = || {
+            dom.get(control)
+                .is_some_and(|n| n.attr("aria-expanded") == Some("false") && !suggests(n))
+        };
         if !(details.is_some() || collapsed()) || !crate::markdown::shown(layout, control) {
             continue;
         }

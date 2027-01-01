@@ -656,7 +656,12 @@ impl Server {
                 tell(
                     result,
                     &format!(
-                        "the session's recording is full: pages go on, but browser_reset and workflows end at step {}",
+                        "the session's recording {}: pages go on, but browser_reset and workflows end at step {}",
+                        if rec.interrupted() {
+                            "stops at the interrupted drag"
+                        } else {
+                            "is full"
+                        },
                         rec.len().saturating_sub(1)
                     ),
                 );

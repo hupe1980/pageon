@@ -53,6 +53,18 @@ page as it is, and says that the page is still busy; what is left runs in the ne
 `wait 1000`. A recording keeps after which task that was, so a replay on a faster or slower
 machine stops at the same one.
 
+## While nobody uses a page
+
+A page does not stand still while an agent thinks. When a tab is looked at (view, Markdown, find,
+screenshot) 250 ms or more after its last command, the page first gets the time that passed: its
+timers run, its refresh is followed and messages that came are delivered. A counter counts on, and
+a job is done when the agent looks again. An action gets no such time: it acts on the page that
+was shown.
+
+A look gives a page at most 60 s of its clock, and at most one second of work; a page that has
+nothing to do costs nothing. A recording keeps the time as a step (`meanwhile 4200`), so a replay
+shows the same.
+
 ## When real time passes
 
 Four things depend on the world rather than the page:
