@@ -16,11 +16,12 @@ const GROUPS: &[(&str, &[&str])] = &[
             "back", "forward", "upload",
         ],
     ),
-    ("recover", &["receipt", "reset", "lookahead"]),
+    ("recover", &["receipt", "reset"]),
     ("page", &["call_tool"]),
     ("people", &["takeover"]),
     ("workflow", &["workflow_run", "workflow_save"]),
     ("crawl", &["crawl"]),
+    ("lookahead", &["lookahead"]),
 ];
 
 /// The default set: what most tasks need.
@@ -44,7 +45,7 @@ impl Tools {
     }
 
     /// Parses a comma-separated list of `core`, `all`, group names (`read`, `act`, `recover`,
-    /// `page`, `people`, `workflow`, `crawl`) and tool names (`crawl`, `browser_crawl`).
+    /// `page`, `people`, `workflow`, `crawl`, `lookahead`) and tool names (`crawl`, `browser_crawl`).
     pub fn parse(spec: &str) -> Result<Self, String> {
         let mut out: Vec<&'static str> = Vec::new();
         let mut add = |t: &'static str| {

@@ -4,7 +4,7 @@
 
 ## Start
 
-- [Quick start](https://hupe1980.github.io/pageon/docs/quick-start/index.md): Install the pageon CLI, select Express shipping on a sample checkout and verify the result offline. Then connect your agent over MCP.
+- [Quick start](https://hupe1980.github.io/pageon/docs/quick-start/index.md): Install the pageon CLI, select Express shipping on a sample checkout and read what changed. Then connect your agent over MCP.
 
 ## Interfaces
 

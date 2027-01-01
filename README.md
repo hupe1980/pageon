@@ -50,10 +50,10 @@ cargo build --locked --release -p pageon
 export PATH="$PWD/target/release:$PATH"
 ```
 
-From the repository root, try the included checkout offline. The page lists Express shipping as `radio e7 "Express"`. Clicking it produces the diff above. File access is limited to this session.
+Try the sample checkout. The page lists Express shipping as `radio e7 "Express"`. Clicking it produces the diff above.
 
 ```sh
-pageon -s demo open ./bench/fixtures/pages/checkout.html --allow-files
+pageon -s demo open https://hupe1980.github.io/pageon/demo/checkout.html
 pageon -s demo click e7
 pageon -s demo view
 pageon -s demo close
@@ -112,7 +112,7 @@ For a trusted development server, [`--local`](https://hupe1980.github.io/pageon/
 claude mcp add pageon -- pageon mcp
 ```
 
-It lists 24 tools (2.7k tokens); `--tools read` lists 6 for agents that only read, `--tools all` adds workflows and crawls. See the [MCP guide](https://hupe1980.github.io/pageon/docs/mcp/#tools) for other clients and HTTP transport.
+It lists 23 tools (2.6k tokens); `--tools read` lists 6 for agents that only read, `--tools all` adds workflows, crawls and lookahead. See the [MCP guide](https://hupe1980.github.io/pageon/docs/mcp/#tools) for other clients and HTTP transport.
 For credentials, [configure secret handles](https://hupe1980.github.io/pageon/docs/secrets/) in the environment that launches the server.
 
 **🐍 Python 3.11+** — Install with `python -m pip install pageon`. [Platform wheels](https://hupe1980.github.io/pageon/docs/python/#install) include the matching browser.

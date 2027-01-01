@@ -73,6 +73,9 @@ class Page(HTMLParser):
 def check():
     if not (PUBLIC / "og.png").is_file():
         raise SystemExit("missing social preview image")
+    sample = (SITE.parent / "bench/fixtures/pages/checkout.html").read_bytes()
+    if (PUBLIC / "demo/checkout.html").read_bytes() != sample:
+        raise SystemExit("site/static/demo/checkout.html is not the page that the tests use")
     urls = set()
     seen = {"title": set(), "description": set()}
     for path in sorted(PUBLIC.rglob("index.html")):

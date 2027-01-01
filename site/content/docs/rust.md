@@ -159,7 +159,7 @@ use pageon::{Config, Verdict, guard_channel};
 use std::time::Duration;
 
 let (guard, requests) = guard_channel(Duration::from_secs(2));
-let config = Config::new().origin("https://shop.example").host_guard(guard);
+let config = Config::new().origin("https://shop.example").guard(guard);
 let worker = std::thread::spawn(move || {
     for request in requests {
         if request.is_pending() {
@@ -172,7 +172,7 @@ drop(config);
 worker.join().unwrap();
 ```
 
-`host_guard` replaces any previous guard, including a command guard. A full queue,
+`guard` replaces any previous guard. A program decides with `guard_command`. A full queue,
 lost reply or timeout denies the request. `Verdict::Ask` requires a separate
 approver. `Verdict::Allow` cannot expand the configured origins. Keep denial
 reasons safe to show the agent.
@@ -292,6 +292,6 @@ println!("{}", sandbox.receipt());
 
 Replace the example paths with your binary and an empty cgroup v2 parent delegated to the service. Run the host in a separate subgroup under the same delegation. A relative path starts at the host’s cgroup. Procage enables the memory controller for child groups and disables swap for each run. The parent must allow both operations.
 
-For embedded MCP, set `McpOptions::sandbox_options` with `lookahead: true` (without it `browser_lookahead` fails) and keep `sandbox` enabled. An unavailable limit fails startup. After a renderer error, `sandbox.memory_limit_reached()` reports whether the kernel ended this run for hitting its own limit. Check the effect of any interrupted write before retrying.
+For embedded MCP, set it in `McpOptions::sandbox_options` and keep `sandbox` enabled. The page process may fork only when `McpOptions::tools` has `browser_lookahead`. An unavailable limit fails startup. After a renderer error, `sandbox.memory_limit_reached()` reports whether the kernel ended this run for hitting its own limit. Check the effect of any interrupted write before retrying.
 
 `cargo doc --open -p pageon` builds the API reference.

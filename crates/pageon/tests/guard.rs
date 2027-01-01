@@ -622,7 +622,7 @@ fn live_config_requires_scope_and_a_decision_for_writes() {
         Config::new().origin(origin).approver(|_| true),
         Config::new()
             .origin(origin)
-            .guard(sh_guard(r#""verdict":"allow""#)),
+            .guard_command(sh_guard(r#""verdict":"allow""#)),
     ] {
         let base = Capture::new(site(vec![]));
         config
@@ -994,7 +994,7 @@ fn host_guard_discards_late_verdicts_and_keeps_approval_separate() {
     let (guard, requests) = pageon::guard_channel(Duration::from_secs(30));
     let config = pageon::Config::new()
         .origin(url)
-        .host_guard(guard)
+        .guard(guard)
         .approver(|_| false);
     config
         .run_on(&network, |env| {
@@ -1033,8 +1033,8 @@ fn unavailable_host_guard_cannot_escalate_or_expand_scope() {
     let (guard, requests) = pageon::guard_channel(Duration::from_secs(5));
     let config = pageon::Config::new()
         .origin(url)
-        .guard("exit 1")
-        .host_guard(guard)
+        .guard_command("exit 1")
+        .guard(guard)
         .approver(|_| true);
     config
         .run_on(&network, |env| {

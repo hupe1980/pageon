@@ -365,14 +365,15 @@ impl Config {
 
     /// A program asked about every request but reads of known origins (see the guard
     /// protocol). Fails closed. Replaces any previously selected guard.
-    pub fn guard(mut self, command: impl Into<String>) -> Self {
+    pub fn guard_command(mut self, command: impl Into<String>) -> Self {
         self.guard = Some(Guard::Command(command.into()));
         self
     }
 
-    /// Replace the current guard with a Rust policy. Use [`crate::guard_channel`]
+    /// A function asked about every request but reads of known origins, as
+    /// [`crate::Policy::guard`]. Replaces any previously selected guard. Use [`crate::guard_channel`]
     /// for slow decisions. An inline callback must return promptly.
-    pub fn host_guard(mut self, guard: impl Fn(&Effect) -> crate::Verdict + 'static) -> Self {
+    pub fn guard(mut self, guard: impl Fn(&Effect) -> crate::Verdict + 'static) -> Self {
         self.guard = Some(Guard::Host(Rc::new(guard)));
         self
     }

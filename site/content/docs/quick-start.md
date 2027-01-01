@@ -1,13 +1,13 @@
 +++
 title = "Quick start"
-description = "Install the pageon CLI, select Express shipping on a sample checkout and verify the result offline. Then connect your agent over MCP."
+description = "Install the pageon CLI, select Express shipping on a sample checkout and read what changed. Then connect your agent over MCP."
 weight = 1
 [extra]
 seo_title = "Quick start: install pageon and connect your agent"
 group = "Start"
 +++
 
-Install pageon, act on a sample page offline, then connect your agent over MCP. pageon runs on Linux (x86_64 or arm64) and macOS 13 or later (Apple silicon).
+Install pageon, act on a sample page, then connect your agent over MCP. pageon runs on Linux (x86_64 or arm64) and macOS 13 or later (Apple silicon).
 
 ## Install the CLI
 
@@ -28,12 +28,12 @@ export PATH="$PWD/target/release:$PATH"
 pageon --version
 ```
 
-## Verify a checkout offline
+## Act on a sample checkout
 
-From the [repository](https://github.com/hupe1980/pageon) root, open the included checkout page. The agent view lists controls by role, reference and accessible name. For example, `radio e7 "Express"` means you can select Express by clicking `e7`.
+Open the sample page. The agent view lists controls by role, reference and accessible name. For example, `radio e7 "Express"` means you can select Express by clicking `e7`.
 
 ```sh
-pageon -s demo open ./bench/fixtures/pages/checkout.html --allow-files
+pageon -s demo open https://hupe1980.github.io/pageon/demo/checkout.html
 ```
 
 Use the Express reference from your output. The named session `demo` keeps the tab open between commands.

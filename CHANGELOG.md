@@ -8,6 +8,8 @@ All notable changes to this project are documented here. The format follows
 
 ### Breaking changes
 
+- `browser_lookahead` is no longer in the default tools of `pageon mcp`: add it with `--tools core,lookahead`. Without it the page process cannot fork.
+- Rust: `Config::guard` takes a function, as `Policy::guard` does (it was `host_guard`), and `Config::guard_command` a program. `McpOptions::tools` decides whether pages may fork.
 - `goto download:N` (`browser_open` with `download:N`) opens the file in a new tab and goes there. The page it came from stays as it was. In Rust, `Tab::popup` gives the new tab.
 - `select` compares with the label an option shows before its value, and refuses a label that several options have.
 - The view names a file field `file` (was `button`) with the names of its files, a time field `time` and a date with a time `datetime` (both were `date`).
@@ -82,6 +84,7 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
+- Security: the page process of a crawl started with `browser_crawl` was allowed to fork.
 - Security: a web page that a site sends as a file (`Content-Disposition: attachment`) ran as a page of that site when the agent opened it with `download:N`. It runs no scripts now and has no origin.
 - A page that polls its server gets real time while an expectation is waited for. Its clock ran ahead before: 20 requests went out in one burst, and the wait gave up after some milliseconds.
 - A saved workflow has a wait as one step, with at least 30 s for what it waits for. It had a step for each part, and 5 s.

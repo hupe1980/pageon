@@ -26,12 +26,12 @@ PAGEON_SECRET_SHOP=… claude mcp add shop -- pageon mcp \
   --origin https://shop.example --secret shop@https://shop.example --approve
 ```
 
-Claude Desktop, Cursor and other hosts take the same command in their JSON config:
+Claude Desktop, Cursor and other hosts take the same command and options in their JSON config:
 
 ```json
 {
   "mcpServers": {
-    "pageon": { "command": "pageon", "args": ["mcp", "--origin", "https://shop.example"] }
+    "pageon": { "command": "pageon", "args": ["mcp"] }
   }
 }
 ```
@@ -127,16 +127,17 @@ each connection. The default is `core`. Name sets, groups or single tools, comma
 | --- | --- | --- |
 | `read` | `browser_open`, [`browser_observe`](@/docs/views.md#budgets), [`browser_find`](@/docs/views.md#finding-elements), `browser_view` (`markdown` and `text`, with `from` to read on in a [long page](@/docs/views.md#long-pages), `links` for addresses, `whole_page` for navigation and footer, and `hidden` for [what the page does not show](@/docs/views.md#what-the-page-hides), `requests`, `errors`, `console`, and `data` with an optional [`schema`](@/docs/extract.md)), `browser_tabs` (`new`, `select`, `close`, `list`, `usage`), `browser_screenshot` | yes |
 | `act` | [`browser_act`](@/docs/actions.md#several-steps-in-one-call), `browser_click`, `browser_type`, `browser_press`, `browser_select`, `browser_paste`, `browser_hover`, `browser_drag`, `browser_scroll`, `browser_wait`, `browser_back`, `browser_forward`, `browser_upload` | yes |
-| `recover` | `browser_receipt` (the [write decisions](@/docs/actions.md#write-receipts) of a write that is not confirmed), `browser_reset`, `browser_lookahead` | yes |
+| `recover` | `browser_receipt` (the [write decisions](@/docs/actions.md#write-receipts) of a write that is not confirmed), `browser_reset` | yes |
 | `page` | `browser_call_tool` ([page tools](#page-tools-webmcp)) | yes |
 | `people` | `browser_takeover` | yes |
 | `workflow` | `browser_workflow_save`, `browser_workflow_run` | no |
 | `crawl` | [`browser_crawl`](@/docs/crawl.md#mcp-and-python) saves a site as Markdown files under `--crawl-dir`; `query` visits the most relevant pages first, `external` adds linked sites one hop, `warc` archives every exchange, `extract` writes records to `data.jsonl`, `{"map": true}` lists its URLs | no |
+| `lookahead` | [`browser_lookahead`](@/docs/lookahead.md) | no |
 
 | `--tools` | Tools | About this many o200k tokens of `tools/list` |
 | --- | --- | --- |
 | `read` | 6 | 900 |
-| `core` | 24 | 2,730 |
+| `core` | 23 | 2,620 |
 | `all` | 27 | 3,230 |
 
 A call to a tool outside the set fails before it runs, naming the value that adds it
@@ -193,7 +194,7 @@ ones, and those a page opens without a click, are only reported with their URL.
   rebuilt exactly from the session's own recording: nothing is sent again, so an order placed
   later is not placed twice, and the refs are the ones the agent had then. If a step cannot be
   rebuilt, the reply says which, and the page stays as it is.
-- **`browser_lookahead {"actions": ["click e12"]}`** tries actions on a fork of the page and
+- **`browser_lookahead {"actions": ["click e12"]}`** (with `--tools core,lookahead`) tries actions on a fork of the page and
   returns a prediction. Check `pending` for held writes and `unavailable` for missing resources. See
   [lookahead](@/docs/lookahead.md).
 

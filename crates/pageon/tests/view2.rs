@@ -422,7 +422,7 @@ fn reset_and_lookahead_are_exact_with_indexeddb_and_a_worker() {
         "view2-counter",
         &site(vec![html("https://c.test/", COUNTER)]),
     );
-    let mut s = Server::start(&rec, &[]);
+    let mut s = Server::start(&rec, &["--tools", "core,lookahead"]);
     s.text("browser_open", json!({"url": "https://c.test/"}));
     for k in 1..=3 {
         let r = s.text("browser_click", json!({"ref": "e1"}));

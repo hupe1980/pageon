@@ -31,7 +31,8 @@ macOS grants execution only to the canonical binary, which can re-execute itself
 dyld to read and map `/System/Library` and `/usr/lib`, read the root directory and query
 sysctls. No developer tool directory is granted. procage's link check is off there: the policy
 grants no writes and no user directory. The cage denies fork unless the session offers lookahead
-(`SandboxOptions::lookahead`: `pageon mcp`, shell sessions and the Python package).
+(`SandboxOptions::lookahead`: `pageon mcp` when it serves the tool, shell sessions, the Python and
+TypeScript packages).
 The receipt identifies the runtime policy, backend, binary and relaxations. Re-run
 `the_cage_holds` on both hosts when the policy or its dependencies change.
 

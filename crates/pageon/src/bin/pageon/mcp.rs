@@ -26,12 +26,12 @@ use crate::output::Output;
 ///             browser_press, browser_select, browser_paste,
 ///             browser_hover, browser_drag, browser_scroll, browser_wait, browser_back,
 ///             browser_forward, browser_upload
-///   recover   browser_receipt, browser_reset (back to any step, sending nothing again),
-///             browser_lookahead (try actions on a fork; writes are held)
+///   recover   browser_receipt, browser_reset (back to any step, sending nothing again)
 ///   page      browser_call_tool (tools the page declares)
 ///   people    browser_takeover (a live view for a person: CAPTCHAs, second factors)
 ///   workflow  browser_workflow_save, browser_workflow_run
 ///   crawl     browser_crawl
+///   lookahead browser_lookahead (try actions on a fork; writes are held)
 ///
 /// Every reply ends with its step number. Logs go to stderr; over stdio, stdout carries the
 /// protocol.

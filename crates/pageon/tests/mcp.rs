@@ -289,11 +289,9 @@ fn tool_sets_list_and_serve_only_their_tools() {
     let (core, core_tokens, core_text) = list("core");
     let (read, read_tokens, read_text) = list("read");
     assert_eq!(all.len(), 27);
-    // 0.10.0 listed every tool in 3,910 o200k tokens on every connection.
-    assert!(
-        core_tokens * 100 <= 3_910 * 70,
-        "core: {core_tokens} tokens"
-    );
+    assert_eq!(core.len(), 23, "{core:?}");
+    // Paid on every connection: a longer description is paid by shortening another.
+    assert!(core_tokens <= 2_625, "core: {core_tokens} tokens");
     assert!(
         read_tokens * 100 <= all_tokens * 40,
         "read: {read_tokens} of {all_tokens}"
@@ -309,11 +307,9 @@ fn tool_sets_list_and_serve_only_their_tools() {
     ] {
         assert!(core.iter().any(|n| n == t), "{t} in core: {core:?}");
     }
-    assert!(
-        !core
-            .iter()
-            .any(|n| n == "browser_crawl" || n.starts_with("browser_workflow"))
-    );
+    assert!(!core.iter().any(|n| n == "browser_crawl"
+        || n == "browser_lookahead"
+        || n.starts_with("browser_workflow")));
     assert_eq!(
         read,
         [
@@ -331,6 +327,10 @@ fn tool_sets_list_and_serve_only_their_tools() {
     // Comma lists add groups and single tools.
     let (some, _, _) = list("read,crawl,browser_click");
     assert_eq!(some.len(), 8, "{some:?}");
+    let (ahead, _, text_of) = list("core,lookahead");
+    assert_eq!(ahead.len(), 24, "{ahead:?}");
+    assert!(text_of.contains("browser_lookahead"));
+    assert!(!core_text.contains("browser_lookahead"));
     // An unlisted call is refused before it runs: no event on the page, no request.
     let mut s = Server::start(&rec, &["--tools", "read"], &[]);
     s.init("2025-11-25");
@@ -1220,7 +1220,7 @@ fn lookahead_shows_without_doing() {
             ),
         ]),
     );
-    let mut s = Server::start(&rec, &[], &[]);
+    let mut s = Server::start(&rec, &["--tools", "core,lookahead"], &[]);
     s.init("2025-06-18");
     let r = s.call("browser_open", json!({"url": "https://shop.test/"}));
     let page = text(&r);
@@ -1260,7 +1260,7 @@ fn lookahead_shows_without_doing() {
         "{r}"
     );
     drop(s);
-    let mut s = Server::start(&rec, &["--no-sandbox"], &[]);
+    let mut s = Server::start(&rec, &["--no-sandbox", "--tools", "all"], &[]);
     s.init("2025-06-18");
     s.call("browser_open", json!({"url": "https://shop.test/"}));
     let r = s.call("browser_lookahead", json!({"actions": ["press Enter"]}));
@@ -3209,7 +3209,7 @@ fn a_workflow_holds_a_second_open() {
 /// Every tool fails in one shape, and says what happened.
 #[test]
 fn errors_have_one_shape() {
-    let mut s = Server::start(&shop(), &[], &[]);
+    let mut s = Server::start(&shop(), &["--tools", "all"], &[]);
     s.init("2025-11-25");
     s.call("browser_open", json!({"url": "https://shop.test/"}));
     let back = s.call("browser_back", json!({}));

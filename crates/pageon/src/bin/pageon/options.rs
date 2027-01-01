@@ -285,7 +285,7 @@ impl NetworkArgs {
             config = config.convert(spec);
         }
         if let Some(g) = &self.guard {
-            config = config.guard(g);
+            config = config.guard_command(g);
         }
         if !self.block.is_empty() {
             config = config.block(&self.block).map_err(|e| config_failed(&e))?;

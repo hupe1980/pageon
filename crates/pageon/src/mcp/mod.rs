@@ -150,6 +150,7 @@ pub struct McpOptions {
     /// Run pages in the sandbox (default) or in-process.
     pub sandbox: bool,
     /// Where the content process comes from.
+    /// Its `lookahead` is set by `tools`.
     pub sandbox_options: SandboxOptions,
     /// Lower the session request ceiling (0 through 10,000). Requires a sandbox.
     pub max_requests: Option<usize>,
@@ -204,17 +205,24 @@ pub struct McpOptions {
     pub host: Option<Host>,
 }
 
+impl McpOptions {
+    /// The sandbox of the session, or of a crawl. A page process may fork only for
+    /// `browser_lookahead`, so the served tools decide, and a crawl's never may.
+    fn cage(&self, session: bool) -> SandboxOptions {
+        SandboxOptions {
+            lookahead: session && self.tools.serves("browser_lookahead"),
+            ..self.sandbox_options.clone()
+        }
+    }
+}
+
 impl Default for McpOptions {
     fn default() -> Self {
         Self {
             surface: crate::Surface::Mcp,
             structured: false,
             sandbox: true,
-            // The server offers browser_lookahead.
-            sandbox_options: SandboxOptions {
-                lookahead: true,
-                ..SandboxOptions::default()
-            },
+            sandbox_options: SandboxOptions::default(),
             max_requests: None,
             max_payload_bytes: None,
             load: LoadOptions::default(),
@@ -428,8 +436,8 @@ fn serve_session<E: Env>(
         .map(crate::otlp::Exporter::new)
         .transpose()?;
     if options.sandbox {
-        let mut sandbox = Sandbox::new(env, options.sandbox_options.clone())
-            .map_err(|e| format!("{e}; {}", e.guidance()))?;
+        let mut sandbox =
+            Sandbox::new(env, options.cage(true)).map_err(|e| format!("{e}; {}", e.guidance()))?;
         if let Some(max) = options.max_requests {
             sandbox.limit_requests(max);
         }
@@ -445,7 +453,7 @@ fn serve_session<E: Env>(
                 dir: options.downloads.clone(),
                 ..Keep::default()
             },
-            crawls: crawls.map(|c| c.with(Some(options.sandbox_options.clone()), &options.load)),
+            crawls: crawls.map(|c| c.with(Some(options.cage(false)), &options.load)),
             sandbox,
             tabs: Tabs::new(),
             options: options.load.clone(),
@@ -621,6 +629,18 @@ const TTL_MS: u64 = 3_600_000;
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_a_server_with_lookahead_may_fork() {
+        let mut o = McpOptions::default();
+        o.sandbox_options.lookahead = true;
+        assert!(!o.cage(true).lookahead, "the tools decide");
+        for set in ["all", "core,lookahead"] {
+            o.tools = Tools::parse(set).unwrap();
+            assert!(o.cage(true).lookahead, "{set}");
+            assert!(!o.cage(false).lookahead, "a crawl never forks");
+        }
+    }
 
     /// P-20: a request line over the limit is refused and skipped; reading goes on.
     #[test]

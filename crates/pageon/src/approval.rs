@@ -69,7 +69,7 @@ pub fn approval_channel(
     (move |effect| decide(effect).unwrap_or(false), prompts)
 }
 
-/// Run a slow guard outside the broker with [`crate::Config::host_guard`]
+/// Run a slow guard outside the broker with [`crate::Config::guard`]
 /// or [`crate::Policy::guard`]. The host owns the worker and its lifetime.
 /// A full queue, dropped request, timeout or cancellation denies the effect.
 /// [`Verdict::Ask`] still requires a separate approver.
@@ -79,7 +79,7 @@ pub fn approval_channel(
 /// use std::time::Duration;
 ///
 /// let (guard, requests) = guard_channel(Duration::from_secs(2));
-/// let config = Config::new().origin("https://shop.example").host_guard(guard);
+/// let config = Config::new().origin("https://shop.example").guard(guard);
 /// let worker = std::thread::spawn(move || {
 ///     for request in requests {
 ///         if request.is_pending() {
