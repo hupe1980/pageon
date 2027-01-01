@@ -23,6 +23,7 @@ mod canvas_text;
 mod drawings;
 pub use canvas_text::{CanvasFont, CanvasTextMetrics, Segment, canvas_text};
 pub use drawings::Drawings;
+pub use pageon_style::Revealed;
 mod actionability;
 mod areas;
 mod boxes;
@@ -1081,6 +1082,13 @@ impl Layout {
             return None;
         }
         Some(node.primary_styles()?)
+    }
+
+    /// What the pointer would show of `ids` ([`pageon_style::Styler::revealed`]), for a layout
+    /// that styled the document itself.
+    pub fn revealed(&self, dom: &Dom, ids: &[NodeId]) -> Vec<pageon_style::Revealed> {
+        let own = self.own.as_ref();
+        own.map_or_else(Vec::new, |o| o.styler.revealed(dom, ids))
     }
 
     /// Snapshot columns in wire order: display, visibility, opacity, pointer-events,

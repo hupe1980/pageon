@@ -915,7 +915,7 @@ impl Styler {
         let states = self.restate(dom, changes);
         let mut snapped: Vec<NodeId> = states
             .iter()
-            .filter(|(id, old)| self.slots[id.index() as usize].state != **old)
+            .filter(|(id, old)| self.slots[id.index() as usize].state.get() != **old)
             .map(|(&id, _)| id)
             .collect();
         // Pages ask for one style after another: nothing changed in between.
@@ -1224,15 +1224,15 @@ impl Styler {
             let now = self.state_of(dom, id);
             let slot = &mut self.slots[id.index() as usize];
             // A state no sheet read before did not change: the sheets did.
-            before.insert(id, (slot.state & read_before) | (now & !read_before));
-            slot.state = now;
+            before.insert(id, (slot.state.get() & read_before) | (now & !read_before));
+            slot.state.set(now);
         }
         if self.reads != read_before {
             for i in 0..self.slots.len() {
                 if let Some(id) = dom.node_at(i)
                     && self.slots[i].generation.get() == Some(id.generation())
                 {
-                    self.slots[i].state = self.state_of(dom, id);
+                    self.slots[i].state.set(self.state_of(dom, id));
                 }
             }
         }
@@ -1248,7 +1248,9 @@ impl Styler {
                     .get(id.index() as usize)
                     .is_some_and(|s| s.generation.get() == Some(id.generation()))
             {
-                self.slots[id.index() as usize].state = self.state_of(dom, id);
+                self.slots[id.index() as usize]
+                    .state
+                    .set(self.state_of(dom, id));
             }
         }
     }
@@ -1597,6 +1599,109 @@ impl Styler {
         Some(styles)
     }
 
+    /// Those of `ids` that nobody sees now, for `opacity` or `visibility`, and that show once the
+    /// pointer is on them, or on what is around them where they take no pointer. The styles of
+    /// the page stay as they are.
+    pub fn revealed(&self, dom: &Dom, ids: &[NodeId]) -> Vec<Revealed> {
+        if !self.reads.contains(ElementState::HOVER) {
+            return Vec::new();
+        }
+        let hidden: Vec<Unseen> = ids.iter().filter_map(|&id| self.unseen(dom, id)).collect();
+        if hidden.is_empty() {
+            return Vec::new();
+        }
+        let assigned = assigned(dom);
+        let guards = StylesheetGuards {
+            author: &self.guard.read(),
+            ua_or_user: &self.guard.read(),
+        };
+        let hints: Vec<HintCell> = std::iter::repeat_with(HintCell::default)
+            .take(self.slots.len())
+            .collect();
+        let tree = self.tree(dom, &assigned, &hints);
+        let handles: Vec<Handle<'_>> = self.ids.iter().map(|&id| Handle { t: &tree, id }).collect();
+        let _ = tree.handles.set(&handles);
+        let shared = self.context(guards);
+        let slot = |id: NodeId| &self.slots[id.index() as usize];
+        let mut out = Vec::new();
+        style::thread_state::enter(ThreadState::LAYOUT);
+        for Unseen { path, pointer } in hidden {
+            let over: Vec<(NodeId, ElementState)> =
+                std::iter::successors(Some(pointer), |&n| dom.flat_parent(n))
+                    .filter(|&n| self.styled_slot(n).is_some())
+                    .map(|n| (n, slot(n).state.get()))
+                    .collect();
+            for &(n, state) in &over {
+                slot(n).state.set(state | ElementState::HOVER);
+            }
+            // Without a style of their own they are resolved from outside in.
+            for &n in &path {
+                slot(n).has_data.set(false);
+            }
+            let mut cache = style::traversal::UndisplayedStyleCache::default();
+            let mut thread_local = ThreadLocalStyleContext::new();
+            style::traversal::resolve_style(
+                &mut StyleContext {
+                    shared: &shared,
+                    thread_local: &mut thread_local,
+                },
+                N(&handles[path[0].index() as usize]),
+                RuleInclusion::All,
+                None,
+                Some(&mut cache),
+            );
+            for &n in &path {
+                slot(n).has_data.set(true);
+            }
+            for (n, state) in over {
+                slot(n).state.set(state);
+            }
+            let seen = |&n: &NodeId| cache.get(&node::opaque(n)).is_some_and(|s| !clear(s));
+            let shown = cache
+                .get(&node::opaque(path[0]))
+                .is_some_and(|s| visible(s));
+            if shown && path.iter().all(seen) {
+                out.push(Revealed {
+                    id: path[0],
+                    hides: path[path.len() - 1],
+                    pointer,
+                });
+            }
+        }
+        style::thread_state::exit(ThreadState::LAYOUT);
+        out
+    }
+
+    /// What hides `id`, if something does and it has a box.
+    fn unseen(&self, dom: &Dom, id: NodeId) -> Option<Unseen> {
+        let mut path = Vec::new();
+        let (mut pointer, mut hides) = (None, 0);
+        let hidden = !visible(&*self.style(dom, id)?);
+        for n in std::iter::successors(Some(id), |&n| dom.flat_parent(n)) {
+            let Some(slot) = self.styled_slot(n) else {
+                break;
+            };
+            let data = slot.data.borrow();
+            let style = data.styles.get_primary()?;
+            path.push(n);
+            let under = visible(style);
+            if clear(style) || hidden && !under {
+                hides = path.len();
+            }
+            let takes = style.get_inherited_ui().slow_clone_pointer_events()
+                != style::computed_values::pointer_events::T::None;
+            if pointer.is_none() && under && takes {
+                pointer = Some(n);
+            }
+        }
+        path.truncate(hides);
+        (!path.is_empty()).then_some(())?;
+        Some(Unseen {
+            path,
+            pointer: pointer?,
+        })
+    }
+
     fn tree<'a>(
         &'a self,
         dom: &'a Dom,
@@ -1674,7 +1779,7 @@ impl Styler {
         if state::controlled(&local) {
             self.controls.insert(id);
         }
-        slot.state = state::state(
+        slot.state.set(state::state(
             dom,
             id,
             Page {
@@ -1684,7 +1789,7 @@ impl Styler {
             },
             self.reads,
             &self.shown,
-        );
+        ));
         let shown = &*local == "option"
             && dom
                 .ancestors(id)
@@ -1890,6 +1995,33 @@ fn parent_style(el: N<'_>) -> usize {
             })
         })
         .unwrap_or(0)
+}
+
+/// An element that the pointer shows ([`Styler::revealed`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Revealed {
+    /// The element.
+    pub id: NodeId,
+    /// The outermost element that hides it now: itself or one around it.
+    pub hides: NodeId,
+    /// What a pointer at its place is on.
+    pub pointer: NodeId,
+}
+
+/// An element nobody sees.
+struct Unseen {
+    /// The element and what is around it, up to the outermost that hides it.
+    path: Vec<NodeId>,
+    /// What a pointer at its place is on.
+    pointer: NodeId,
+}
+
+fn visible(style: &ComputedValues) -> bool {
+    style.get_inherited_box().visibility == style::computed_values::visibility::T::Visible
+}
+
+fn clear(style: &ComputedValues) -> bool {
+    style.get_effects().opacity <= 0.01
 }
 
 /// A shorthand from its longhands' resolved values (empty when they cannot form it).

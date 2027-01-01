@@ -13,14 +13,26 @@ pub enum Visibility {
     NotRendered,
 }
 
-/// Visibility of DOM node `idx` in `frame`.
+/// Visibility of DOM node `idx` in `frame`. What the pointer shows counts as visible.
 pub fn visibility(frame: &FramePage, idx: usize) -> Visibility {
+    match visible_now(frame, idx) {
+        Visibility::Hidden if on_hover(frame, idx) => Visibility::Visible,
+        v => v,
+    }
+}
+
+/// Whether the node is, or is in, what nobody sees until the pointer is there.
+fn on_hover(frame: &FramePage, idx: usize) -> bool {
+    std::iter::successors(Some(idx), |&i| frame.dom[i].parent).any(|i| frame.dom[i].on_hover)
+}
+
+fn visible_now(frame: &FramePage, idx: usize) -> Visibility {
     let node = &frame.dom[idx];
     let Some(layout) = node.layout.as_ref() else {
         // Elements without a box (e.g. `display: contents`) inherit from their parent;
         // the AX tree already drops `display: none` subtrees.
         return match node.parent {
-            Some(p) => visibility(frame, p),
+            Some(p) => visible_now(frame, p),
             None => Visibility::Visible,
         };
     };

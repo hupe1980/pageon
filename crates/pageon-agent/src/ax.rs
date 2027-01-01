@@ -2083,6 +2083,9 @@ fn states(n: &AxNode) -> Vec<&'static str> {
         Some(serde_json::Value::String(s)) if s != "false" => out.push("invalid"),
         _ => {}
     }
+    if prop_true(n, "onHover") {
+        out.push("on-hover");
+    }
     if prop_true(n, "focused") {
         out.push("focused");
     }

@@ -1519,6 +1519,12 @@ impl Realm {
         st.styler.as_ref()?.styler.value(&dom, id, property)
     }
 
+    /// What the pointer would show of `ids` ([`pageon_style::Styler::revealed`]).
+    pub fn revealed(&self, ids: &[NodeId]) -> Vec<pageon_style::Revealed> {
+        self.with_styles(|dom, styler| styler.revealed(dom, ids))
+            .unwrap_or_default()
+    }
+
     /// Reads the document with its current styles; `None` when it has none.
     pub(crate) fn with_styles<R>(
         &self,

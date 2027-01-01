@@ -95,6 +95,8 @@ pub struct DomNode<'a> {
     pub clickable: bool,
     /// Listens for `drop`: something can be dragged or dropped onto it.
     pub drop_target: bool,
+    /// Nobody sees it until the pointer is there.
+    pub on_hover: bool,
     /// A line goes through its text.
     pub struck: bool,
     /// The element painted over all of it that is in the viewport.
@@ -172,7 +174,7 @@ impl<'a> Page<'a> {
             .frames
             .iter()
             .map(|f| {
-                let dom = f
+                let mut dom = f
                     .document
                     .map(|d| {
                         let snap = &capture.snapshots[d.snapshot];
@@ -190,6 +192,12 @@ impl<'a> Page<'a> {
                 for (i, n) in f.ax_nodes.iter().enumerate() {
                     ax_by_id.insert(n.node_id.as_str(), i);
                     if let Some(b) = n.backend_dom_node_id {
+                        if n.properties.iter().any(|p| p.name == "onHover")
+                            && let Some(&d) = by_backend.get(&b)
+                        {
+                            let d: &mut DomNode<'_> = &mut dom[d];
+                            d.on_hover = true;
+                        }
                         if by_backend.contains_key(&b) || dom.is_empty() {
                             ax_by_backend.insert(b, i);
                         } else {
@@ -344,6 +352,7 @@ fn decode_document<'a>(doc: &DocumentSnapshot, strings: &'a [String]) -> Vec<Dom
                 input_value: None,
                 clickable: false,
                 drop_target: false,
+                on_hover: false,
                 struck: false,
                 covered_by: None,
                 holds: Vec::new(),

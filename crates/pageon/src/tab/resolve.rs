@@ -390,6 +390,7 @@ impl<'s, E: Env> Tab<'s, E> {
     ) -> Result<Resolved, ActionError> {
         let (frame, node) = self.locate(r)?;
         self.scroll_into_view(frame, node, out)?;
+        self.point_at(frame, node, out)?;
         let mut at = self.resolve(r);
         if at.is_err() && self.scroll_to(frame, node, true, out)? {
             at = self.resolve(r);
@@ -426,6 +427,37 @@ impl<'s, E: Env> Tab<'s, E> {
         let (frame, node, point) = at?;
         self.check(frame, node, r, action)?;
         Ok((frame, node, point))
+    }
+
+    /// Moves the pointer to what shows only then, as a person does.
+    fn point_at(
+        &mut self,
+        frame: usize,
+        node: NodeId,
+        out: &mut Outcome,
+    ) -> Result<(), ActionError> {
+        let Some(doc) = self.frame_document(frame) else {
+            return Ok(());
+        };
+        let layout = doc.layout();
+        if layout.visibility(node) != Visibility::Hidden {
+            return Ok(());
+        }
+        let revealed = doc.revealed(&layout, &[node]);
+        let (Some(to), Some(b)) = (revealed.first(), layout.client_rect(node)) else {
+            return Ok(());
+        };
+        let at = (
+            f64::from(b.x + b.width / 2.0),
+            f64::from(b.y + b.height / 2.0),
+        );
+        drop(layout);
+        let live = self.live(frame)?;
+        let errors = self.frame_errors(frame);
+        live.engine
+            .borrow_mut()
+            .hover(live.realm, to.pointer, Some(at));
+        self.after(frame, &live, errors, out)
     }
 
     /// Resolves a ref against the page as it is now: the frame, the node, and the point where

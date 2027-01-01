@@ -50,7 +50,7 @@ pub(crate) struct Slot {
     pub(crate) style_attribute: Option<Arc<Locked<PropertyDeclarationBlock>>>,
     /// What script animations give it.
     pub(crate) animated: Option<Arc<Locked<PropertyDeclarationBlock>>>,
-    pub(crate) state: ElementState,
+    pub(crate) state: Cell<ElementState>,
     /// The attributes pageon's user-agent sheet matches that the document holds as state
     /// (an `<option>` shown, an open popover, `<noscript>` with scripting on, the top layer).
     pub(crate) markers: Markers,
@@ -127,7 +127,7 @@ impl Default for Slot {
             classes: Vec::new(),
             style_attribute: None,
             animated: None,
-            state: ElementState::empty(),
+            state: Cell::new(ElementState::empty()),
             markers: Markers::default(),
             styled_under: Cell::new(None),
             end: Default::default(),
@@ -546,7 +546,7 @@ impl Element for N<'_> {
             let page = crate::Page::default();
             return crate::matches_pseudo_class(self.t.dom, self.id, page, pseudo_class);
         }
-        self.slot().state.intersects(state)
+        self.slot().state.get().intersects(state)
     }
 
     fn match_pseudo_element(
@@ -696,7 +696,7 @@ impl<'a> TElement for N<'a> {
     }
 
     fn state(&self) -> ElementState {
-        self.slot().state
+        self.slot().state.get()
     }
 
     fn has_part_attr(&self) -> bool {

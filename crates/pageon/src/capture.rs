@@ -433,13 +433,16 @@ pub(crate) fn build(doc: &Document) -> Capture {
             continue;
         };
         layout_failed |= layout.error().is_some();
-        let interaction = pageon_ax::Interaction {
-            modals: fdoc.modals(),
-            focused: fdoc.focused(),
-        };
         // Shadow trees: the composed (flat) tree, as the page renders (same node ids).
         let composed = fdoc.dom().has_shadow().then(|| fdoc.dom().composed().dom);
         let dom = composed.as_ref().unwrap_or(fdoc.dom());
+        let closed = crate::disclosure::closed(dom, &layout);
+        let revealed = revealed(fdoc, dom, &layout, &closed);
+        let interaction = pageon_ax::Interaction {
+            modals: fdoc.modals(),
+            focused: fdoc.focused(),
+            revealed: &revealed,
+        };
         let tree = Tree::build_with(dom, Some(&layout), interaction);
         if fi == 0 {
             // The composed tree can include a shadow title or omit a light DOM title.
@@ -453,8 +456,8 @@ pub(crate) fn build(doc: &Document) -> Capture {
             }
         }
         let controls = controls(dom, &tree);
-        let snapshot = document(fi, fdoc, dom, &layout, &controls, &mut strings, &frame_id);
-        let ax_nodes = ax_nodes(fi, dom, &layout, tree, fdoc.js.selection);
+        let snapshot = document(fi, fdoc, dom, &layout, &controls, &closed, &mut strings);
+        let ax_nodes = ax_nodes(fi, dom, &layout, tree, fdoc.js.selection, &revealed);
         out_frames.push(CFrame {
             frame_id,
             document_generation: entry.parent.map(|_| fdoc.nav),
@@ -558,8 +561,8 @@ fn document(
     dom: &pageon_dom::Dom,
     l: &Layout,
     controls: &HashSet<NodeId>,
+    closed: &[crate::disclosure::Closed],
     s: &mut Strings,
-    frame_id: &str,
 ) -> DocumentSnapshot {
     let mut nodes = NodeTreeSnapshot::default();
     let mut lay = LayoutTreeSnapshot::default();
@@ -574,7 +577,6 @@ fn document(
     let beside = beside(dom, controls.iter().chain(&presses));
     let mut covered = Vec::new();
     let mut items = crate::disclosure::Items::new();
-    let closed = crate::disclosure::closed(dom, l);
     let held: HashMap<NodeId, Vec<String>> = closed
         .iter()
         .map(|c| (c.control, items.of(dom, &c.content)))
@@ -724,7 +726,7 @@ fn document(
     }
     DocumentSnapshot {
         document_url: s.id(doc.final_url()),
-        frame_id: s.id(frame_id),
+        frame_id: s.id(&format!("F{fi}")),
         nodes,
         layout: lay,
     }
@@ -756,6 +758,55 @@ fn text_box(l: &Layout, id: NodeId, text: &str) -> Option<[f64; 4]> {
 }
 
 /// The nodes with a role that gets a ref.
+/// Most hidden controls of a page that are asked about, and most that one element may hide:
+/// more are a menu, which its opener stands for.
+const ASKED: usize = 500;
+const TOGETHER: usize = 12;
+
+/// The controls that nobody sees until the pointer is there, as with the actions of a row.
+fn revealed(
+    doc: &Document,
+    dom: &pageon_dom::Dom,
+    l: &Layout,
+    closed: &[crate::disclosure::Closed],
+) -> Vec<NodeId> {
+    if l.error().is_some() {
+        return Vec::new();
+    }
+    let menus: HashSet<NodeId> = closed.iter().flat_map(|c| &c.content).copied().collect();
+    let presses: HashSet<NodeId> = doc.listening().presses.iter().copied().collect();
+    // The link that a heading shows to itself leads nowhere.
+    let here = |n: &pageon_dom::Node| n.link().is_some_and(|h| h.trim_start().starts_with('#'));
+    let mut menu = None;
+    let mut ask = Vec::new();
+    for e in dom.traverse(dom.root()) {
+        match e {
+            Edge::Enter(id) if menu.is_none() => {
+                let Some(n) = dom.get(id) else { continue };
+                if menus.contains(&id) {
+                    menu = Some(id);
+                } else if (clickable(n) && !n.is_html("label") && !here(n) || presses.contains(&id))
+                    && l.visibility(id) == pageon_layout::Visibility::Hidden
+                    && !l.out_of_sight(id)
+                    && l.box_of(id).is_some_and(|b| b.width * b.height >= 1.0)
+                    && ask.len() < ASKED
+                {
+                    ask.push(id);
+                }
+            }
+            Edge::Leave(id) if menu == Some(id) => menu = None,
+            _ => {}
+        }
+    }
+    let shown = doc.revealed(l, &ask);
+    let mut together: HashMap<NodeId, usize> = HashMap::default();
+    for r in &shown {
+        *together.entry(r.hides).or_default() += 1;
+    }
+    let single = shown.iter().filter(|r| together[&r.hides] <= TOGETHER);
+    single.map(|r| r.id).collect()
+}
+
 fn controls(dom: &pageon_dom::Dom, tree: &Tree) -> HashSet<NodeId> {
     tree.nodes()
         .iter()
@@ -922,6 +973,7 @@ fn ax_nodes(
     layout: &pageon_layout::Layout,
     tree: Tree,
     selection: Option<Selection>,
+    revealed: &[NodeId],
 ) -> Vec<CAxNode> {
     let selected = selection.and_then(|at| selected(dom, &tree, &at));
     tree.into_nodes()
@@ -959,6 +1011,9 @@ fn ax_nodes(
                         properties.push(prop(name, "string", Value::String(t)));
                     }
                 }
+            }
+            if revealed.contains(&node.dom) {
+                properties.push(prop("onHover", "boolean", Value::Bool(true)));
             }
             if node.runs_on {
                 properties.push(prop("runsOn", "boolean", Value::Bool(true)));

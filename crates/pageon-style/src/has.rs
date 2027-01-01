@@ -238,7 +238,7 @@ pub(crate) fn reached<'a>(
             .collect();
     }
     for (&id, &before) in states {
-        let diff = root.with(id).slot().state ^ before;
+        let diff = root.with(id).slot().state.get() ^ before;
         if diff.is_empty() {
             continue;
         }

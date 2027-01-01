@@ -897,6 +897,21 @@ impl Document {
         l
     }
 
+    /// What the pointer would show of `ids`, which nobody sees now.
+    pub(crate) fn revealed(&self, layout: &Layout, ids: &[NodeId]) -> Vec<pageon_layout::Revealed> {
+        if ids.is_empty() {
+            return Vec::new();
+        }
+        let live = self.live.as_ref().filter(|_| self.images.is_none());
+        let engine = live.and_then(|l| Some((l.engine.try_borrow().ok()?, l.realm)));
+        if let Some((engine, realm)) = &engine
+            && let Some(r) = engine.realm(*realm)
+        {
+            return r.revealed(ids);
+        }
+        layout.revealed(&self.dom, ids)
+    }
+
     fn laid_out(&self) -> Rc<Layout> {
         let viewport = self.window.get();
         if let Some(l) = self.live_layout(viewport) {

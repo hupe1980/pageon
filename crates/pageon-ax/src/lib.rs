@@ -59,6 +59,8 @@ pub struct Interaction<'a> {
     pub modals: &'a [NodeId],
     /// The focused element.
     pub focused: Option<NodeId>,
+    /// Hidden elements that the pointer shows: they count as shown, with what is in them.
+    pub revealed: &'a [NodeId],
 }
 
 /// One accessible node.
@@ -293,6 +295,9 @@ impl Tree {
         let mut inherited: Vec<Option<Ignored>> = Vec::new();
         // Whether an `inert` attribute counts here, parallel too.
         let mut inert: Vec<bool> = Vec::new();
+        // The element around what is read now that the pointer shows, and whether its
+        // `visibility` hides it.
+        let mut shown: Option<(NodeId, bool)> = None;
         let mut joints = Joints::new(dom, layout);
         for edge in dom.traverse(dom.root()) {
             match edge {
@@ -333,6 +338,11 @@ impl Tree {
                                 now_inert.then_some(Away::Inert)
                             };
                             let own = element_ignored(dom, layout, id, role, parent_ignored);
+                            let ghost = own == Some(Ignored::NotVisible);
+                            if shown.is_none() && interaction.revealed.contains(&id) {
+                                shown = Some((id, ghost));
+                            }
+                            let own = own.filter(|_| !(ghost && shown.is_some_and(|s| s.1)));
                             Some((role, own, away))
                         }
                         _ => None,
@@ -395,6 +405,7 @@ impl Tree {
                     }) {
                         joints.edge(id, 1);
                     }
+                    shown = shown.filter(|s| s.0 != id);
                     stack.pop();
                     inherited.pop();
                     inert.pop();
