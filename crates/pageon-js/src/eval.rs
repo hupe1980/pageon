@@ -123,7 +123,11 @@ impl Engine {
                 exception: ex.map(|e| self.keep_handle(e)),
             }),
             None => Err(Thrown {
-                text: "Cannot find context with specified id".into(),
+                text: if self.exhausted() {
+                    "The page reached its memory limit: its scripts no longer run".into()
+                } else {
+                    "Cannot find context with specified id".into()
+                },
                 line: 0,
                 column: 0,
                 exception: None,

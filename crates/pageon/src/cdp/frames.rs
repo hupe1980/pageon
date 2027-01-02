@@ -18,7 +18,7 @@ pub(super) struct FrameInfo {
     pub(super) name: String,
     pub(super) loaded: bool,
     /// Its window, and which load put its document there.
-    shows: (u32, u32),
+    shows: (crate::tab::Window, u32),
 }
 
 impl<E: Env> Session<'_, E> {
@@ -55,7 +55,7 @@ impl<E: Env> Session<'_, E> {
             return;
         }
         let old = std::mem::take(&mut self.targets[ti].frames);
-        let place = |context: u32| metas.iter().position(|m| m.shows.0 == context);
+        let place = |window| metas.iter().position(|m| m.shows.0 == window);
         // Where each old frame is now, and whether it shows the document it showed.
         let moved: Vec<Option<(usize, bool)>> = old
             .iter()

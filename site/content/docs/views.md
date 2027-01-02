@@ -280,7 +280,7 @@ A line at the end names what the view does not hold, with its size, and the opti
 @left-out open dialog 12 words, navigation 42 links, footer 30 links, "Related articles" 12 links, comments 840 words, 2 fields, 1 picture without a text, 120 hidden words (options --whole-page, --hidden; fields, pictures: the ax view)
 ```
 
-With `--whole-page` the view holds navigation, header, footer and asides too. `fetch --dump markdown --whole-page` also scrolls through the page first, up to 50 screens within `--timeout`, and then reads it in a window 16,384 px high. So lazy sections, sections that hide off screen and long virtual lists are there.
+With `--whole-page` the view holds navigation, header, footer and asides too. `fetch --dump markdown --whole-page` also scrolls through the page first, up to 50 screens within `--timeout`, then back to the top, and reads it in a window 16,384 px high. So lazy sections, sections that hide off screen, headers that leave while scrolling down and long virtual lists are there.
 
 - A link that shows only an icon is read with its accessible name (up to 100 characters), unless it points into the same page.
 - A card (a link around an image, a heading and a description) keeps its blocks, and its heading carries the link: `### [Dashboard](https://…)`.

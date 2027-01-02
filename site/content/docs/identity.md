@@ -8,7 +8,7 @@ group = "Safety"
 nav = "Identity"
 +++
 
-By default, pageon identifies itself as an agent, in its user agent and `navigator.webdriver`. Sites can verify its requests when you sign them with Web Bot Auth. Crawls respect robots.txt by default; single pages do not check it unless asked to.
+By default, pageon identifies itself as an agent, in its user agent and `navigator.webdriver`. The user agent also names the operating system, because sites choose what they offer by it: `pageon/<version> (X11; Linux x86_64; automated agent; +https://github.com/hupe1980/pageon)`. Sites can verify its requests when you sign them with Web Bot Auth. Crawls respect robots.txt by default; single pages do not check it unless asked to.
 
 ## Robots policy
 

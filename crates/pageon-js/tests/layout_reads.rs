@@ -18,7 +18,7 @@ fn engine() -> (Engine, usize) {
         RealmConfig {
             url: "https://a.test/".into(),
             origin: "https://a.test".into(),
-            navigator: pageon_env::Profile::Agent.navigator(),
+            navigator: pageon_env::Profile::agent().navigator(),
             viewport: pageon_layout::Viewport::default(),
             stylesheets: Vec::new(),
             client: pageon_net::Client::top(

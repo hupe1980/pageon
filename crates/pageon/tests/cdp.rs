@@ -1391,6 +1391,52 @@ fn only_the_client_passes_the_page_policy() {
     );
 }
 
+/// A frame that could not load (here: past the frame limit) is a frame of its own: no other
+/// one, and not the page, has its id.
+#[test]
+fn a_frame_that_could_not_load_has_its_own_id() {
+    let session = Session::new(Replay::new(site(vec![
+        html("https://shop.test/", "<p>Shop</p>"),
+        html("https://shop.test/in", "<p>In</p>"),
+    ])));
+    let mut c = Cdp::new(&session);
+    c.page("Page.enable", json!({}));
+    c.page("Page.navigate", json!({"url": "https://shop.test/"}));
+    let mut ids = std::collections::BTreeSet::new();
+    let tree = c.page("Page.getFrameTree", json!({}));
+    ids.insert(tree["result"]["frameTree"]["frame"]["id"].to_string());
+    for add in [20, 1] {
+        c.events.clear();
+        c.eval(&format!(
+            "(() => {{ for (let i = 0; i < {add}; i++) {{ const f = document.createElement('iframe'); \
+             f.src = '/in'; document.body.append(f); }} }})()"
+        ));
+        let told: Vec<String> = c
+            .events
+            .iter()
+            .filter(|e| e["method"] == "Page.frameAttached")
+            .map(|e| e["params"]["frameId"].to_string())
+            .collect();
+        assert_eq!(told.len(), add);
+        for id in told {
+            assert!(ids.insert(id.clone()), "{id} was told twice");
+        }
+    }
+    // The page itself goes on.
+    let frames = json!({"expression": "document.querySelectorAll('iframe').length"});
+    let frames = c.page("Runtime.evaluate", frames);
+    assert_eq!(frames["result"]["result"]["value"], 21, "{frames}");
+    let last = c.page("Page.getFrameTree", json!({}))["result"]["frameTree"]["childFrames"][20]["frame"]
+        ["id"]
+        .clone();
+    let went = c.page(
+        "Page.navigate",
+        json!({"url": "https://shop.test/in", "frameId": last}),
+    );
+    let text = went.to_string();
+    assert!(text.contains("could not load"), "{text}");
+}
+
 /// A client sends a frame to another page, and is told of frames that change, come and go.
 #[test]
 fn frames_go_to_other_pages() {

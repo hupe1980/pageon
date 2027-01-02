@@ -437,6 +437,8 @@ pub struct Layout {
     joined: std::cell::RefCell<foldhash::HashMap<(NodeId, bool), Option<Rect>>>,
     /// Boxes that clip their content (found on first use).
     clippers: std::cell::OnceCell<foldhash::HashMap<BoxId, actionability::Clip>>,
+    /// Boxes whose `overflow` does not clip something inside them (found on first use).
+    lets_out: std::cell::OnceCell<foldhash::HashSet<BoxId>>,
     error: Option<String>,
     /// SVGs the last paint did not draw in full.
     lost_svgs: usize,
@@ -666,6 +668,7 @@ impl Layout {
             transformed: std::cell::Cell::new(false),
             joined: Default::default(),
             clippers: std::cell::OnceCell::new(),
+            lets_out: std::cell::OnceCell::new(),
             error,
             lost_svgs: 0,
             boxes,

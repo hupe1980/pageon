@@ -104,6 +104,29 @@ impl Layout {
         })
     }
 
+    /// Whether something inside the element is placed by a box around it, so that the
+    /// element's `overflow` does not clip it: a fixed header in a collapsed wrapper.
+    pub fn lets_out(&self, id: NodeId) -> bool {
+        let out = self.lets_out.get_or_init(|| {
+            let mut out = foldhash::HashSet::default();
+            for n in &self.tree.nodes {
+                let by = n.oof_containing_block.get();
+                if by.is_none() && !self.fixed.contains(&n.id) {
+                    continue;
+                }
+                let mut cur = n.parent;
+                while let Some(c) = cur
+                    && by != Some(c)
+                {
+                    out.insert(c);
+                    cur = self.tree[c].parent;
+                }
+            }
+            out
+        });
+        self.boxes && self.bx(id).is_some_and(|b| out.contains(&b))
+    }
+
     /// Whether the element's own `clip`, `clip-path` or `filter` leaves nothing to see.
     fn leaves_nothing(
         &self,
@@ -200,8 +223,8 @@ impl Layout {
     /// `filter` on it or around it leaves nothing, clipping ancestors (`overflow` hidden or
     /// clip) leave less than 1 px², or it lies where no scrolling reaches (left of or above
     /// the page or its scroll container, or a fixed box outside the viewport). What a scroll
-    /// container hides does not count (a person can scroll to it), nor do boxes with no area
-    /// of their own (`display: contents`): their children decide.
+    /// container hides does not count (a person can scroll to it). Boxes with no area of their
+    /// own (`display: contents`) are where the box around them is.
     ///
     /// [`Self::visibility`] says whether the element is rendered at all; a person sees what
     /// both let through.
@@ -213,15 +236,13 @@ impl Layout {
         if !self.boxes {
             return self.out_of_sight_by_style(b);
         }
-        let Some(mut r) = self.box_of(id) else {
-            return false;
-        };
-        // No area of its own (`display: contents`, an empty inline): nothing to clip away,
-        // its children decide.
-        if r.width < 1.0 || r.height < 1.0 {
-            return false;
-        }
         let clippers = self.clippers();
+        let Some(mut r) = self
+            .box_of(id)
+            .filter(|r| r.width >= 1.0 && r.height >= 1.0)
+        else {
+            return self.around_out_of_sight(b);
+        };
         let mut cur = Some(b);
         let mut fixed = None;
         // The `overflow` of the boxes between an absolute box and its containing block does not
@@ -304,6 +325,32 @@ impl Layout {
         }
         let (from_left, from_top) = self.page_scrolls_from_start();
         (from_left && r.x + r.width <= 0.0) || (from_top && r.y + r.height <= 0.0)
+    }
+
+    /// [`Self::out_of_sight`] of a box with no area (`display: contents`, an empty inline): it
+    /// is where the box around it is, unless it is taken out of the flow.
+    fn around_out_of_sight(&self, b: BoxId) -> bool {
+        let mut cur = b;
+        loop {
+            let n = &self.tree[cur];
+            if n.oof_containing_block.get().is_some() || self.fixed.contains(&cur) {
+                return false;
+            }
+            let Some(p) = n.parent else { return false };
+            cur = p;
+            let Some(dom) = self.tree[p].dom else {
+                continue;
+            };
+            if self
+                .box_of(dom)
+                .is_some_and(|r| r.width >= 1.0 && r.height >= 1.0)
+            {
+                return self.out_of_sight(dom);
+            }
+            if self.clippers().get(&p).is_some_and(|c| c.all || c.x || c.y) {
+                return true;
+            }
+        }
     }
 
     /// [`Self::out_of_sight`] when the page has no layout, only styles: a box taken out of the

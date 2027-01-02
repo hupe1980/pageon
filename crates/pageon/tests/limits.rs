@@ -54,6 +54,39 @@ fn allocation_bomb_hits_the_memory_limit() {
     );
 }
 
+/// A frame of another site that fills its memory stops itself, not the page around it.
+#[test]
+fn a_frame_that_fills_its_memory_leaves_the_page_running() {
+    let html = |url: &str, body: &str| page(url, 200, &[("content-type", "text/html")], body);
+    let mut l = log(vec![
+        html(
+            "https://a.test/",
+            "<title>t</title><iframe src='https://b.test/'></iframe><script>let n = 0;\
+             setInterval(() => { document.title = `tick ${++n}` }, 100)</script>",
+        ),
+        html(
+            "https://b.test/",
+            "<script>Promise.resolve().then(() => { const a = []; while (true) a.push(new Array(1e6).fill(1.5)) })</script>",
+        ),
+    ]);
+    l.clock = (0..32).collect();
+    l.random = vec![7; 60];
+    let doc = pageon::load("https://a.test/", &Replay::new(l), LoadOptions::default())
+        .unwrap_or_else(|e| panic!("{e}"));
+    assert!(
+        !kinds(&doc).contains(&PageErrorKind::MemoryLimit),
+        "{:?}",
+        doc.errors()
+    );
+    let html = doc.dump(pageon::Dump::Html);
+    let ticks = html
+        .split("<title>tick ")
+        .nth(1)
+        .and_then(|t| t.split('<').next());
+    let ticks: u32 = ticks.and_then(|t| t.parse().ok()).unwrap_or_default();
+    assert!(ticks >= 5, "{html}");
+}
+
 #[test]
 fn infinite_recursion_is_a_range_error() {
     let (doc, secs) = load(

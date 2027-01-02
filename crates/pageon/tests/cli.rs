@@ -363,7 +363,7 @@ fn sandbox_policy_secrets_and_state_from_the_command_line() {
         "{saved}"
     );
     // The state names the profile it was earned under; loading it under another says so.
-    assert!(saved.contains("\"profile\": \"agent\""), "{saved}");
+    assert!(saved.contains("\"profile\": \"agent:"), "{saved}");
     let (_, _, err) = run(&[
         "fetch",
         "https://a.test/",
@@ -375,7 +375,8 @@ fn sandbox_policy_secrets_and_state_from_the_command_line() {
         "chrome",
     ]);
     assert!(
-        err.contains("was saved under the agent profile and loads under chrome:"),
+        err.contains("was saved under the agent:")
+            && err.contains(" profile and loads under chrome:"),
         "{err}"
     );
     let (_, _, err) = run(&[
@@ -594,11 +595,12 @@ fn a_replay_scrolls_as_far_as_the_recording() {
         "fetch", &page, "--record", &rec, "--act", down, "--act", down, "--act", down,
     ]);
     assert_eq!(code, 0, "{err}");
+    // Three pages down, and back to the top in steps.
     let view = ["--dump", "markdown", "--whole-page"];
     let (_, out, err) = run(&[&["fetch", &page, "--replay", &rec][..], &view].concat());
-    assert!(out.contains("moved 3 times"), "{out}{err}");
+    assert!(out.contains("moved 8 times"), "{out}{err}");
     let (_, out, err) = run(&[&["fetch", &page][..], &view].concat());
-    assert!(out.contains("moved 50 times"), "{out}{err}");
+    assert!(out.contains("moved 55 times"), "{out}{err}");
 }
 
 /// `--viewport` is the window of the page: its scripts, dumps and screenshots.
@@ -638,6 +640,9 @@ fn a_whole_page_is_read_at_once() {
     let list = "<!doctype html><title>t</title><style>body{margin:0}#v{height:100vh;overflow:auto}p{margin:0;height:30px}</style>\
          <div id=v><div id=c style='height:9000px'></div></div><script>const draw=()=>{const a=Math.floor(v.scrollTop/30),n=Math.min(Math.ceil(v.clientHeight/30),300-a);\
          c.innerHTML=Array.from({length:n},(_,i)=>`<p>row ${a+i}.</p>`).join('')};new ResizeObserver(draw).observe(v);v.onscroll=draw;draw()</script>";
+    let header = "<!doctype html><title>t</title><style>body{margin:0}section{height:3000px}header{position:sticky;top:0}</style>\
+         <header><a href=/in>Sign in</a></header><section>Words</section><section>End</section><script>let last=0;\
+         onscroll=()=>{const up=last-scrollY;last=scrollY;if(up<0||(up>0&&scrollY>0))document.querySelector('header').style.visibility=up<0?'hidden':'visible'}</script>";
     let endless = "<!doctype html><title>t</title><div id=l></div><div id=s style='height:10px'></div><script>let n=0;\
          setInterval(()=>{if(s.getBoundingClientRect().top<innerHeight+200)for(let i=0;i<20;i++){const p=document.createElement('p');p.textContent=`item ${++n}.`;l.append(p)}},50)</script>";
     let dir = tempfile::tempdir().unwrap_or_else(|e| panic!("{e}"));
@@ -672,6 +677,8 @@ fn a_whole_page_is_read_at_once() {
     for part in ["first part", "second part", "third part"] {
         assert!(out.contains(part), "{out}");
     }
+    let out = read("header.html", header, &[]);
+    assert!(out.contains("Sign in") && out.contains("End"), "{out}");
     // The picture has the size the caller asked for.
     let bytes = std::fs::read(&png).unwrap_or_else(|e| panic!("{e}"));
     let side =

@@ -6,6 +6,18 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- The user agent names the operating system: `pageon/0.18.0 (Macintosh; Intel Mac OS X 10_15_7; automated agent; +https://github.com/hupe1980/pageon)`. Without it, sites left out downloads and parts of their navigation. Recordings keep the system they were made on. Rust: `Profile::agent()` in place of `Profile::Agent`.
+
+### Fixed
+
+- The scripts of a page with more than 16 frames, or with frames nested more than 3 deep, no longer end with the next change to its frames.
+- A frame of another site that fills its memory stops itself, not the page around it. A script call to a page that reached its memory limit says so.
+- CDP: a frame that could not load has an id of its own. Playwright stopped with an assertion on such pages.
+- Markdown: a fixed header in a collapsed box is read, as in the accessibility view.
+- `fetch --whole-page` scrolls back to the top before it reads, in steps: headers that leave on the way down are there again.
+
 ## [0.18.0] - 2027-01-02
 
 ### Highlights

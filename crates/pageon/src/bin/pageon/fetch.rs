@@ -339,7 +339,7 @@ impl FetchArgs {
         expected(output, &task.expect, last, &mut Checked(page))?;
         if self.whole_page {
             let recorded = steps.map(|s| {
-                let scrolls = |s: &&pageon_env::Step| s.action.starts_with("scroll");
+                let scrolls = |s: &&pageon_env::Step| s.action.starts_with("scroll down");
                 s.iter().skip(taken).filter(scrolls).count()
             });
             scan(page, end, window, recorded);
@@ -429,8 +429,11 @@ const SCAN_PAGES: usize = 50;
 
 /// Scrolls a page down, a page at a time as a reader does, until its end, `SCAN_PAGES` or
 /// the deadline: content that loads when it comes into view (lazy sections, tables, images)
-/// is then in the document. Last, the window grows to the largest height, so what a page takes
-/// away again out of view (virtual lists, sections hidden off screen) is there at once.
+/// is then in the document. Then back to the top, the last two pages in steps as a reader does: a
+/// header that leaves on the way down is there again (a jump does not bring it back), and a long
+/// virtual list begins with its first entry. Last, the window
+/// grows to the largest height, so what a page takes away again out of view (virtual lists,
+/// sections hidden off screen) is there at once.
 ///
 /// A replay goes as far as the recording did (`recorded` scrolls): it is faster, and further
 /// down the page asks for what was not recorded.
@@ -440,26 +443,41 @@ fn scan(
     window: pageon::Viewport,
     recorded: Option<usize>,
 ) {
+    let scroll = |by| Action::Scroll {
+        target: None,
+        by,
+        point: None,
+    };
+    #[allow(clippy::disallowed_methods)] // a wall-clock budget for the operator
+    let late = || std::time::Instant::now() >= end;
+    let mut at = 0.0;
     for _ in 0..recorded.filter(|&n| n > 0).unwrap_or(SCAN_PAGES) {
-        #[allow(clippy::disallowed_methods)] // a wall-clock budget for the operator
-        if std::time::Instant::now() >= end {
-            return;
+        if late() {
+            break;
         }
-        let step = Action::Scroll {
-            target: None,
-            by: pageon::ScrollBy::Page(pageon::Direction::Down),
-            point: None,
-        };
-        match page.act(step) {
-            Ok(o) if o.scrolled.iter().any(|s| s.starts_with("scrolled")) => {}
-            _ => break,
-        }
+        let down = page.act(scroll(pageon::ScrollBy::Page(pageon::Direction::Down)));
+        // `scrolled to 0,630`
+        let to = down.iter().flat_map(|o| &o.scrolled).find_map(|s| {
+            let y = s.strip_prefix("scrolled to ")?.split(',').nth(1)?;
+            y.parse::<f64>().ok()
+        });
+        let Some(to) = to else { break };
+        at = to;
     }
     // A page that refuses it (gone, out of time) is read as it is.
-    let _ = page.act(Action::Resize(pageon::Viewport {
-        height: pageon::Viewport::MAX_SIDE,
-        ..window
-    }));
+    let height = f64::from(window.height);
+    for by in std::iter::once(at - 2.0 * height).chain([height / 2.0; 4]) {
+        if by > 0.0 && at > 0.0 {
+            let _ = page.act(scroll(pageon::ScrollBy::Pixels(0.0, -by)));
+            at -= by;
+        }
+    }
+    if !late() {
+        let _ = page.act(Action::Resize(pageon::Viewport {
+            height: pageon::Viewport::MAX_SIDE,
+            ..window
+        }));
+    }
 }
 
 /// What plugins say about the document that was opened.

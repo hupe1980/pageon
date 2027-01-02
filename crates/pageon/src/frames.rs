@@ -294,8 +294,9 @@ impl Page {
                     .is_some_and(|e| e.owner.is_none())
             };
             let shown = doc.frames.iter();
-            let shown = shown.filter(|f| out(f.context) || !doc.dom.is_connected(f.owner));
-            let mut gone: Vec<u32> = shown.map(|f| f.context).collect();
+            let shown =
+                shown.filter(|f| f.context.is_some_and(out) || !doc.dom.is_connected(f.owner));
+            let mut gone: Vec<u32> = shown.filter_map(|f| f.context).collect();
             let made = (0..).zip(&tree.entries);
             let made = made.filter(|(_, e)| e.parent == Some(doc.context) && e.owner.is_none());
             gone.extend(made.map(|(c, _)| c));
@@ -303,7 +304,11 @@ impl Page {
             gone.dedup();
             gone
         };
-        doc.frames.retain(|f| !gone.contains(&f.context));
+        let dom = &doc.dom;
+        doc.frames.retain(|f| match &f.context {
+            Some(c) => !gone.contains(c),
+            None => dom.is_connected(f.owner),
+        });
         for context in gone {
             self.each(context, |e, realm| e.refuse_history(realm, None));
             self.leave(context, env);
@@ -333,7 +338,7 @@ impl Page {
                     .filter(|(c, e)| {
                         e.parent == Some(doc.context)
                             && e.engine == number
-                            && doc.frames.iter().all(|f| f.context != *c)
+                            && doc.frames.iter().all(|f| f.context != Some(*c))
                     })
                     .filter_map(|(c, e)| Some((c, e.owner?, e.realm?)))
                     .collect()
@@ -437,7 +442,7 @@ impl Page {
             let context = doc.context;
             for (i, f) in doc.frames.iter_mut().enumerate() {
                 path.push(i);
-                let sent = tree.going.iter().position(|g| g.to == f.context);
+                let sent = tree.going.iter().position(|g| Some(g.to) == f.context);
                 let sent = sent.map(|i| tree.going.remove(i));
                 let source = (context, f.owner);
                 let named = tree.sources.iter().position(|s| *s == source);
@@ -608,8 +613,9 @@ pub struct Frame {
     pub(crate) origin: String,
     pub(crate) state: FrameState,
     pub(crate) document: Option<Box<Document>>,
-    /// Its window in the page's tree.
-    pub(crate) context: u32,
+    /// Its window in the page's tree: none for one that was not loaded (past a limit) and on a
+    /// page without scripts.
+    pub(crate) context: Option<u32>,
     /// Which load of the page put the document there.
     pub(crate) load: u32,
     /// Its `<iframe>` got `load`.
@@ -630,7 +636,7 @@ impl Frame {
             url,
             state: FrameState::Failed(why.to_string()),
             document: None,
-            context: 0,
+            context: None,
             load: 0,
             told: false,
             looked: false,
@@ -946,7 +952,7 @@ fn made_frame(
         origin,
         state: FrameState::Loaded,
         document: Some(Box::new(child)),
-        context,
+        context: Some(context),
         load: 0,
         told: true,
         looked: true,
@@ -1090,7 +1096,7 @@ fn load_one(
             };
             Frame {
                 owner,
-                context: child.context,
+                context,
                 load: 0,
                 origin: origin(&url),
                 url,
@@ -1107,7 +1113,7 @@ fn load_one(
             Frame::failed(owner, url, &around.origin, &why)
         }
     };
-    frame.context = context.unwrap_or(0);
+    frame.context = context;
     if let (Some(p), Some(m)) = (page, move_) {
         p.loads.set(p.loads.get() + 1);
         frame.load = p.loads.get();
@@ -1224,7 +1230,7 @@ pub(crate) struct Went {
     /// A frame sends the tab to another address.
     pub(crate) tab: Option<By>,
     /// The frames that went to another address, by their windows.
-    pub(crate) frames: Vec<(u32, crate::MovedFrame)>,
+    pub(crate) frames: Vec<(Option<u32>, crate::MovedFrame)>,
 }
 
 /// Runs a page until its frames are loaded and it settled: loads the frames asked for (new
@@ -1354,7 +1360,8 @@ fn load_again(
         return false;
     };
     // One that went on more than once is told once.
-    if let Some(i) = went.frames.iter().position(|(c, _)| *c == frame.context) {
+    let again = |(c, _): &(Option<u32>, _)| c.is_some() && *c == frame.context;
+    if let Some(i) = went.frames.iter().position(again) {
         from = went.frames.remove(i).1.from;
     }
     let moved = crate::MovedFrame {
@@ -1377,11 +1384,11 @@ fn ask_refresh(doc: &mut Document, page: &Page, options: &LoadOptions) -> bool {
         };
         if !std::mem::replace(&mut f.looked, true)
             && let Some(request) = crate::load::refresh(d, options.settle_ms)
-            && let Some(client) = d.client.clone()
+            && let (Some(client), Some(to)) = (d.client.clone(), f.context)
         {
             let mut tree = page.frames.borrow_mut();
             tree.going.push(pageon_js::frames::Going {
-                to: f.context,
+                to,
                 client,
                 request,
             });

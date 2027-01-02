@@ -42,7 +42,7 @@ pub(crate) struct Changed {
 fn frame_mut<'a>(doc: &'a mut Document, page: &Page, way: &[u32]) -> Option<&'a mut Frame> {
     let mut frames = &mut doc.frames;
     for n in 1..=way.len() {
-        let here = |f: &Frame| page.way(f.context) == way[..n];
+        let here = |f: &Frame| f.context.is_some_and(|c| page.way(c) == way[..n]);
         let f = frames.iter_mut().find(|f| here(f))?;
         if n == way.len() {
             return Some(f);
@@ -228,7 +228,7 @@ impl Page {
         } else {
             frame_mut(root, self, around).and_then(|f| f.document.as_deref()?.client.clone())
         };
-        let to = frame_mut(root, self, way).map(|f| f.context);
+        let to = frame_mut(root, self, way).and_then(|f| f.context);
         if let (Some(client), Some(to)) = (client, to) {
             self.came_from
                 .borrow_mut()

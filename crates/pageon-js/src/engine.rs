@@ -100,7 +100,6 @@ pub struct Settled {
 }
 
 thread_local! {
-    static CURRENT: RefCell<Option<(v8::IsolateHandle, std::rc::Rc<std::cell::Cell<bool>>)>> = const { RefCell::new(None) };
     /// What holds the time of the running task.
     static HOLDER: RefCell<Option<crate::watchdog::Holder>> = const { RefCell::new(None) };
     /// Rejected promises without a handler, reported after the task's microtask checkpoint
@@ -163,19 +162,32 @@ pub(crate) fn hold() -> Option<crate::watchdog::Held> {
     HOLDER.with(|h| h.borrow().as_ref().map(crate::watchdog::Holder::hold))
 }
 
+/// An engine's isolate, and whether it reached its memory limit.
+type Heap = (v8::IsolateHandle, Arc<AtomicBool>);
+
+/// The heaps of the engines there are, by engine number. Engines nest (a page's script opens a
+/// frame of another origin), so the one whose limit V8 reports is not always the last entered.
+static HEAPS: std::sync::Mutex<std::collections::BTreeMap<usize, Heap>> =
+    std::sync::Mutex::new(std::collections::BTreeMap::new());
+
+fn heaps() -> std::sync::MutexGuard<'static, std::collections::BTreeMap<usize, Heap>> {
+    HEAPS
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
 /// Called by V8 near the heap limit: ends the running script and grants headroom so it can
-/// unwind (a safe `extern "C" fn` coerces to V8's callback type).
+/// unwind (a safe `extern "C" fn` coerces to V8's callback type). `engine` is the engine's
+/// number, not an address.
 extern "C" fn near_heap_limit(
-    _data: *mut std::ffi::c_void,
+    engine: *mut std::ffi::c_void,
     current: usize,
     _initial: usize,
 ) -> usize {
-    CURRENT.with(|c| {
-        if let Some((h, hit)) = c.borrow().as_ref() {
-            hit.set(true);
-            h.terminate_execution();
-        }
-    });
+    if let Some((h, hit)) = heaps().get(&engine.addr()) {
+        hit.store(true, SeqCst);
+        h.terminate_execution();
+    }
     current + (64 << 20)
 }
 
@@ -263,7 +275,7 @@ pub struct Engine {
     pub(crate) worlds: Vec<(v8::Global<v8::Context>, Rc<Realm>, u32)>,
     pub(crate) shared: Rc<RefCell<Shared>>,
     limits: Limits,
-    memory_hit: Rc<std::cell::Cell<bool>>,
+    memory_hit: Arc<AtomicBool>,
     pub(crate) tally: crate::dom::reclaim::Tally,
     pub(crate) scripts: usize,
     /// Registry keys of this engine's realms.
@@ -300,6 +312,9 @@ fn share(isolate: v8::OwnedIsolate) -> v8::SharedIsolate {
 
 impl Drop for Engine {
     fn drop(&mut self) {
+        // A heap that fills up from here on has no script to end.
+        let number = self.shared.borrow().engine as usize;
+        heaps().remove(&number);
         for k in self.keys.drain(..) {
             crate::realm::unregister(k);
         }
@@ -352,7 +367,17 @@ impl Engine {
         isolate.set_modify_code_generation_from_strings_callback(crate::policy::strings_hook);
         isolate.set_allow_wasm_code_generation_callback(crate::policy::wasm_hook);
         REJECTED.with(|r| r.borrow_mut().clear());
-        isolate.add_near_heap_limit_callback(near_heap_limit, std::ptr::null_mut());
+        static NEXT_ENGINE: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+        let number = NEXT_ENGINE.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let memory_hit = Arc::new(AtomicBool::new(false));
+        heaps().insert(
+            number as usize,
+            (isolate.thread_safe_handle(), memory_hit.clone()),
+        );
+        isolate.add_near_heap_limit_callback(
+            near_heap_limit,
+            std::ptr::without_provenance_mut(number as usize),
+        );
         let templates = {
             let hs = std::pin::pin!(v8::HandleScope::new(&mut isolate));
             let hs = &mut hs.init();
@@ -368,12 +393,11 @@ impl Engine {
         isolate.set_slot(Overrun::default());
         let handle = isolate.thread_safe_handle();
         let isolate = share(isolate);
-        static NEXT_ENGINE: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
         let shared = Shared {
             now: now_ms as f64,
             origin: now_ms as f64,
             rng: seed | 1,
-            engine: NEXT_ENGINE.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
+            engine: number,
             ..Shared::default()
         };
         Self {
@@ -384,7 +408,7 @@ impl Engine {
             worlds: Vec::new(),
             shared: Rc::new(RefCell::new(shared)),
             limits,
-            memory_hit: Rc::new(std::cell::Cell::new(false)),
+            memory_hit,
             tally: Default::default(),
             scripts: 0,
             keys: Vec::new(),
@@ -602,12 +626,11 @@ impl Engine {
 
     /// Whether the memory limit was hit (no more scripts run on this page).
     pub fn exhausted(&self) -> bool {
-        self.memory_hit.get()
+        self.memory_hit.load(SeqCst)
     }
 
     /// Runs `f` with the time-limit watchdog armed; returns whether it terminated the task.
     pub(crate) fn guarded<T>(&mut self, f: impl FnOnce(&mut Self) -> T) -> (T, bool) {
-        CURRENT.with(|c| *c.borrow_mut() = Some((self.handle.clone(), self.memory_hit.clone())));
         let handle = self.handle.clone();
         let limit = self.limits.task;
         if self.watchdog.as_ref().is_some_and(|w| !w.alive()) {
@@ -647,7 +670,7 @@ impl Engine {
     }
 
     pub(crate) fn terminated(&mut self, fired: bool, source: &str) {
-        if self.memory_hit.get() {
+        if self.exhausted() {
             if !self
                 .shared
                 .borrow()

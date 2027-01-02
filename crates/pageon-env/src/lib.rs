@@ -76,10 +76,7 @@ pub use steps::{Cost, Cursor, Divergence, Kind, Recorder, Step, Target, diff_lin
 
 /// pageon's honest user agent.
 pub fn user_agent() -> String {
-    format!(
-        "pageon/{} (automated agent; +https://github.com/hupe1980/pageon)",
-        env!("CARGO_PKG_VERSION")
-    )
+    Profile::agent().user_agent()
 }
 
 /// The user agent of pageon's crawls (`pageon crawl`): a distinct product token, so a
@@ -574,7 +571,7 @@ pub trait Env {
     /// Who this environment says it is: the network client, headers and script
     /// values all follow it.
     fn profile(&self) -> Profile {
-        self.wraps().map_or(Profile::Agent, Env::profile)
+        self.wraps().map_or(Profile::agent(), Env::profile)
     }
 
     /// The operator's plugins, where they take part in the agent's steps.

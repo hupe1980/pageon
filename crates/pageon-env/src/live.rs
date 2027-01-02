@@ -886,7 +886,7 @@ impl Env for Live {
         match self.chrome {
             Some(p) => Profile::Chrome(p),
             None if self.crawler => Profile::Crawler,
-            None => Profile::Agent,
+            None => Profile::agent(),
         }
     }
 }

@@ -395,20 +395,22 @@ fn veiled(l: &Layout, id: NodeId) -> bool {
 }
 
 /// Whether an element that is not [`shown`] leaves it to its child elements: one hidden by
-/// `visibility`, or a box with no area that clips nothing (`overflow: visible`), where what
-/// overflows it is painted (absolutely positioned children, floats).
+/// `visibility`, a box with no area that clips nothing (`overflow: visible`), where what
+/// overflows it is painted (absolutely positioned children, floats), or one that holds
+/// something its `overflow` does not clip (a fixed header in a collapsed box).
 fn passes(l: &Layout, id: NodeId) -> bool {
     l.visibility(id) != Visibility::NotRendered
         && l.style(id, "opacity")
             .and_then(|o| o.parse::<f32>().ok())
             .unwrap_or(1.0)
             > 0.01
-        && (veiled(l, id)
-            || l.box_of(id).is_some_and(|r| r.area() < 1.0)
-                && ["overflow-x", "overflow-y"]
-                    .iter()
-                    .all(|p| l.style(id, p).as_deref() == Some("visible")))
-        && !l.out_of_sight(id)
+        && (l.lets_out(id)
+            || (veiled(l, id)
+                || l.box_of(id).is_some_and(|r| r.area() < 1.0)
+                    && ["overflow-x", "overflow-y"]
+                        .iter()
+                        .all(|p| l.style(id, p).as_deref() == Some("visible")))
+                && !l.out_of_sight(id))
 }
 
 /// Whether a person sees text `id`, or anything in element `id`, as far as its ancestors let

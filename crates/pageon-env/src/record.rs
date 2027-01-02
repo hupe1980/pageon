@@ -166,11 +166,6 @@ impl Exchange {
     }
 }
 
-#[allow(clippy::trivially_copy_pass_by_ref)] // serde's signature
-fn is_agent(p: &crate::Profile) -> bool {
-    *p == crate::Profile::Agent
-}
-
 /// Final stream lengths at the time the writer completed a snapshot.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Completion {
@@ -187,8 +182,8 @@ pub struct Log {
     pub version: u32,
     /// The user agent the recording was made with.
     pub user_agent: String,
-    /// The identity profile it was made with (absent: `agent`).
-    #[serde(default, skip_serializing_if = "is_agent")]
+    /// The identity profile it was made with (absent: `agent` on this machine).
+    #[serde(default)]
     pub profile: crate::Profile,
     /// Exchanges in order.
     pub exchanges: Vec<Exchange>,
@@ -284,7 +279,7 @@ impl Default for Log {
             version: 1,
             complete: None,
             user_agent: user_agent(),
-            profile: crate::Profile::Agent,
+            profile: crate::Profile::agent(),
             exchanges: Vec::new(),
             clock: Vec::new(),
             random: Vec::new(),

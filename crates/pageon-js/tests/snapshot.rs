@@ -32,7 +32,7 @@ fn config(url: &str) -> RealmConfig {
     RealmConfig {
         url: url.into(),
         origin: parsed.origin().ascii_serialization(),
-        navigator: pageon_env::Profile::Agent.navigator(),
+        navigator: pageon_env::Profile::agent().navigator(),
         viewport: pageon_layout::Viewport::default(),
         stylesheets: Vec::new(),
         client: pageon_net::Client::top(&parsed),

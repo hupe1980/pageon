@@ -673,6 +673,35 @@ fn a_card_link_with_no_area_shows_nothing_hidden() {
     assert!(md.contains("Body text."), "{md}");
 }
 
+/// A fixed header in a collapsed box that clips is on the screen: `overflow` does not clip what
+/// a box further out places. What the box does clip stays out, in whatever it is wrapped.
+#[test]
+fn a_fixed_header_in_a_collapsed_box_is_read() {
+    let doc = pageon::parse(
+        r#"<body style="margin:0"><div style="overflow:hidden">
+        <header style="position:fixed;top:0"><nav><a href="/films">Films</a></nav></header></div>
+        <div style="overflow:hidden;height:0">own words<span style="display:contents">contents words</span>
+        <span style="display:contents"><b>bold words</b></span><p>block words</p>
+        <div><p style="position:absolute;top:60px">Placed by the page</p></div></div>
+        <div style="overflow:hidden;height:0;position:relative"><p style="position:absolute;top:0">placed words</p></div>
+        <div style="overflow:hidden;height:0;opacity:0"><p style="position:fixed;top:90px">faded words</p></div>
+        <div style="overflow:hidden;height:0;clip-path:inset(50%)"><p style="position:fixed;top:90px">cut words</p></div>
+        <p style="margin-top:200px">Body text.</p></body>"#,
+        "https://a.test/",
+    );
+    let md = doc.view(WHOLE, Budget::o200k(4000));
+    for seen in [
+        "[Films](https://a.test/films)",
+        "Placed by the page",
+        "Body text.",
+    ] {
+        assert!(md.contains(seen), "{seen}: {md}");
+    }
+    for hidden in ["own", "contents", "bold", "block", "placed", "faded", "cut"] {
+        assert!(!md.contains(&format!("{hidden} words")), "{hidden}: {md}");
+    }
+}
+
 /// Inline children of an item that also holds a block stay apart, and an image-only card
 /// in an item keeps its target.
 #[test]

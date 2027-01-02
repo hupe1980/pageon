@@ -363,7 +363,7 @@ impl SessionArgs {
             Some(PlatformArg::Linux) => pageon::Platform::Linux,
         };
         match self.profile {
-            ProfileArg::Agent => pageon::Profile::Agent,
+            ProfileArg::Agent => pageon::Profile::agent(),
             ProfileArg::Chrome => pageon::Profile::Chrome(platform),
         }
     }

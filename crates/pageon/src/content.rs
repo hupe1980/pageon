@@ -295,7 +295,7 @@ impl Env for BrokerEnv {
         }
         let p = match self.ask(EnvCall::Profile) {
             Ok(EnvReply::Profile(p)) => p,
-            _ => pageon_env::Profile::Agent,
+            _ => pageon_env::Profile::agent(),
         };
         self.profile.set(Some(p));
         p
@@ -591,7 +591,7 @@ pub fn probe(home: &str) -> String {
         pageon_js::RealmConfig {
             url: "https://probe.test/".into(),
             origin: "https://probe.test".into(),
-            navigator: pageon_env::Profile::Agent.navigator(),
+            navigator: pageon_env::Profile::agent().navigator(),
             viewport: Viewport::default(),
             stylesheets: Vec::new(),
             client: pageon_net::Client::top(

@@ -208,8 +208,12 @@ pub(crate) struct FrameMeta {
     /// Whether it has a document.
     pub(crate) loaded: bool,
     /// Its window, and which load of the page put its document there.
-    pub(crate) shows: (u32, u32),
+    pub(crate) shows: (Window, u32),
 }
+
+/// A frame's window in the page's tree. A frame that could not load has none (number 0, as the
+/// page's own): its element in the window around it tells it apart.
+pub(crate) type Window = (u32, Option<NodeId>);
 
 fn px(layout: &pageon_layout::Layout, id: NodeId, prop: &str) -> f64 {
     layout
@@ -1136,7 +1140,7 @@ impl<'s, E: Env> Tab<'s, E> {
             name: String::new(),
             owner: None,
             loaded: true,
-            shows: (0, 0),
+            shows: ((0, None), 0),
         }];
         let mut docs: Vec<Option<&Document>> = vec![Some(&self.doc)];
         let mut i = 0;
@@ -1154,7 +1158,10 @@ impl<'s, E: Env> Tab<'s, E> {
                         name: name.to_string(),
                         owner: Some(fr.owner),
                         loaded: fr.document().is_some(),
-                        shows: (fr.context, fr.load),
+                        shows: match fr.context {
+                            Some(window) => ((window, None), fr.load),
+                            None => ((d.context, Some(fr.owner)), fr.load),
+                        },
                     });
                     docs.push(fr.document());
                 }
@@ -1305,7 +1312,11 @@ impl<'s, E: Env> Tab<'s, E> {
             .ok_or(ActionError::UnknownRef(format!("F{frame}")))?;
         let around = m.parent.and_then(|p| self.frame_document(p));
         let client = around.and_then(|d| d.client.clone());
-        let to = m.shows.0;
+        let (to, None) = m.shows.0 else {
+            return Err(ActionError::Unsupported(
+                "a frame that could not load".into(),
+            ));
+        };
         let page = self.doc.page.clone();
         let (Some(client), Some(page)) = (client, page) else {
             return Err(ActionError::Unsupported("frames without scripts".into()));

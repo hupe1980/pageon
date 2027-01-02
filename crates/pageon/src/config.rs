@@ -197,7 +197,7 @@ impl Default for Config {
             identity: None,
             passkeys: None,
             signature_tag: None,
-            profile: Profile::Agent,
+            profile: Profile::agent(),
             proxy: None,
             state_dir: None,
             timeout: Duration::from_secs(30),
@@ -815,7 +815,7 @@ impl Config {
             ..Limits::default()
         };
         let mut live = match self.profile {
-            Profile::Agent => Live::new(limits),
+            Profile::Agent(_) => Live::new(limits),
             Profile::Crawler => Live::crawler(limits),
             Profile::Chrome(platform) => {
                 Live::chrome(limits, platform).map_err(|e| ConfigError::Profile(e.to_string()))?
@@ -835,7 +835,7 @@ impl Config {
                         path.display()
                     )));
                 }
-                (Profile::Agent | Profile::Chrome(_), crate::Purpose::Crawler) => {
+                (Profile::Agent(_) | Profile::Chrome(_), crate::Purpose::Crawler) => {
                     return Err(ConfigError::Identity(format!(
                         "{}: this identity is for crawls; make a session identity with `pageon identity new --agent https://…`",
                         path.display()

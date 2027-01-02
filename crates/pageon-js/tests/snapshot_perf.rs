@@ -13,7 +13,7 @@ fn config() -> RealmConfig {
     RealmConfig {
         url: url.to_string(),
         origin: "https://a.test".into(),
-        navigator: pageon_env::Profile::Agent.navigator(),
+        navigator: pageon_env::Profile::agent().navigator(),
         viewport: pageon_layout::Viewport::default(),
         stylesheets: Vec::new(),
         client: pageon_net::Client::top(&url),

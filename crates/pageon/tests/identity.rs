@@ -298,8 +298,8 @@ fn the_identity_commands() {
             .map_err(|e| e.to_string())
     };
     assert!(net(&crawler, Profile::Crawler).is_ok());
-    assert!(net(&key, Profile::Agent).is_ok());
-    let e = net(&crawler, Profile::Agent).err().unwrap_or_default();
+    assert!(net(&key, Profile::agent()).is_ok());
+    let e = net(&crawler, Profile::agent()).err().unwrap_or_default();
     assert!(e.contains("for crawls"), "{e}");
     let e = net(&key, Profile::Crawler).err().unwrap_or_default();
     assert!(e.contains("--crawler"), "{e}");
@@ -587,9 +587,9 @@ fn probe(profile: Profile) -> (serde_json::Value, String, Vec<(String, String)>)
 #[test]
 fn scripts_and_servers_see_one_identity() {
     // The honest agent: pageon's user agent, webdriver true, no client hints.
-    let (v, _, headers) = probe(Profile::Agent);
+    let (v, _, headers) = probe(Profile::agent());
     assert_eq!(v["webdriver"], true);
-    assert_eq!(v["ua"], Profile::Agent.user_agent());
+    assert_eq!(v["ua"], Profile::agent().user_agent());
     assert!(v["data"].is_null(), "{v}");
     assert!(
         !headers.iter().any(|(k, _)| k.starts_with("sec-ch-ua")),

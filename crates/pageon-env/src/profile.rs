@@ -5,12 +5,11 @@
 use serde::{Deserialize, Serialize};
 
 /// Who pageon says it is, at every layer.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Profile {
-    /// pageon, an automated agent: its own user agent, no client hints, `navigator.webdriver`
-    /// true.
-    #[default]
-    Agent,
+    /// pageon, an automated agent: its own user agent, which names the operating system (sites
+    /// choose downloads by it), no client hints, `navigator.webdriver` true.
+    Agent(Platform),
     /// pageon crawling a site: the agent's transport and script values, a crawler user agent
     /// (`pageon-crawler/<version>`) and its own robots.txt token, so sites can tell crawls from
     /// user-directed sessions.
@@ -376,11 +375,17 @@ pub fn brand_header(brands: &[(String, String)]) -> String {
         .join(", ")
 }
 
+impl Default for Profile {
+    fn default() -> Self {
+        Self::agent()
+    }
+}
+
 impl Profile {
-    /// `agent`, or `chrome:<platform>`.
+    /// `agent:<platform>`, `crawler` or `chrome:<platform>`.
     pub fn name(self) -> String {
         match self {
-            Self::Agent => "agent".into(),
+            Self::Agent(p) => format!("agent:{}", p.as_str()),
             Self::Crawler => "crawler".into(),
             Self::Chrome(p) => format!("chrome:{}", p.as_str()),
         }
@@ -391,8 +396,13 @@ impl Profile {
     pub fn robots_tokens(self) -> &'static [&'static str] {
         match self {
             Self::Crawler => &["pageon-crawler", "pageon"],
-            Self::Agent | Self::Chrome(_) => &["pageon"],
+            Self::Agent(_) | Self::Chrome(_) => &["pageon"],
         }
+    }
+
+    /// The agent profile on the machine's own platform.
+    pub fn agent() -> Self {
+        Self::Agent(Platform::host())
     }
 
     /// The Chrome profile on the machine's own platform.
@@ -403,7 +413,11 @@ impl Profile {
     /// The `user-agent` header and `navigator.userAgent`.
     pub fn user_agent(self) -> String {
         match self {
-            Self::Agent => crate::user_agent(),
+            Self::Agent(p) => format!(
+                "pageon/{} ({}; automated agent; +https://github.com/hupe1980/pageon)",
+                env!("CARGO_PKG_VERSION"),
+                p.ua_os(),
+            ),
             Self::Crawler => crate::crawler_user_agent(),
             Self::Chrome(p) => format!(
                 "Mozilla/5.0 ({}) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/{}.0.0.0 Safari/537.36",
@@ -416,7 +430,7 @@ impl Profile {
     /// The low-entropy client hints sent on requests to potentially trustworthy URLs.
     pub fn client_hints(self) -> Vec<(&'static str, String)> {
         match self {
-            Self::Agent | Self::Crawler => Vec::new(),
+            Self::Agent(_) | Self::Crawler => Vec::new(),
             Self::Chrome(p) => vec![
                 (
                     "sec-ch-ua",
@@ -431,7 +445,7 @@ impl Profile {
     /// What scripts read from `navigator`.
     pub fn navigator(self) -> Navigator {
         match self {
-            Self::Agent | Self::Crawler => Navigator {
+            Self::Agent(_) | Self::Crawler => Navigator {
                 user_agent: self.user_agent(),
                 platform: "",
                 vendor: "",
@@ -478,9 +492,10 @@ impl std::str::FromStr for Profile {
 
     fn from_str(s: &str) -> Result<Self, String> {
         match s.split_once(':') {
-            None if s == "agent" => Ok(Self::Agent),
+            None if s == "agent" => Ok(Self::agent()),
             None if s == "crawler" => Ok(Self::Crawler),
             None if s == "chrome" => Ok(Self::chrome()),
+            Some(("agent", p)) => Ok(Self::Agent(p.parse()?)),
             Some(("chrome", p)) => Ok(Self::Chrome(p.parse()?)),
             _ => Err(format!("unknown profile {s:?}: use agent or chrome")),
         }
@@ -623,8 +638,19 @@ mod tests {
             assert!(!n.webdriver);
             assert_eq!(p.name().parse::<Profile>(), Ok(p));
         }
-        let a = Profile::Agent.navigator();
-        assert!(a.webdriver && a.ua_data.is_none() && Profile::Agent.client_hints().is_empty());
+        for (platform, os) in [
+            (Platform::Windows, "Windows NT"),
+            (Platform::Macos, "Macintosh"),
+            (Platform::Linux, "Linux"),
+        ] {
+            let p = Profile::Agent(platform);
+            let ua = p.user_agent();
+            assert!(ua.starts_with("pageon/") && ua.contains(os) && ua.contains("automated agent"));
+            assert_eq!(p.name().parse::<Profile>(), Ok(p));
+        }
+        assert_eq!("agent".parse::<Profile>(), Ok(Profile::agent()));
+        let a = Profile::agent().navigator();
+        assert!(a.webdriver && a.ua_data.is_none() && Profile::agent().client_hints().is_empty());
         assert_eq!("chrome".parse::<Profile>(), Ok(Profile::chrome()));
         assert!("chrome:beos".parse::<Profile>().is_err());
         let c = Profile::Crawler;
