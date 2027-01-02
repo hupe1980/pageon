@@ -34,6 +34,25 @@ pub enum IdentityCommand {
         #[arg(long, value_name = "DAYS", default_value_t = 90)]
         days: u64,
     },
+    /// Check that sites can verify this identity: the hosted directory, its key and a signature.
+    Check {
+        /// The key file.
+        #[arg(
+            long,
+            value_name = "FILE",
+            env = "PAGEON_IDENTITY",
+            default_value = "pageon-identity.json"
+        )]
+        identity: PathBuf,
+    },
+}
+
+/// Seconds since the epoch.
+#[allow(clippy::disallowed_methods)] // the validity of signatures is real time
+fn now() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs())
 }
 
 pub fn run(command: IdentityCommand) -> ExitCode {
@@ -80,7 +99,11 @@ pub fn run(command: IdentityCommand) -> ExitCode {
                 );
             }
             println!(
-                "  3. register {base} with the verifiers you need (Cloudflare: Bot Submission Form)"
+                "  3. check it: pageon identity check --identity {}",
+                out.display()
+            );
+            println!(
+                "  4. register {base} with the verifiers you need (Cloudflare: Bot Submission Form)"
             );
             ExitCode::SUCCESS
         }
@@ -92,25 +115,37 @@ pub fn run(command: IdentityCommand) -> ExitCode {
                     return ExitCode::from(2);
                 }
             };
-            let authority = url::Url::parse(id.agent())
-                .ok()
-                .and_then(|u| {
-                    u.host_str().map(|h| {
-                        u.port()
-                            .map_or_else(|| h.to_string(), |p| format!("{h}:{p}"))
-                    })
-                })
-                .unwrap_or_default();
-            #[allow(clippy::disallowed_methods)] // the directory's validity is real time
-            let now = std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .map_or(0, |d| d.as_secs());
-            let (body, headers) = id.directory(&authority, now, now + days * 86_400);
+            let now = now();
+            let (body, headers) = id.directory(&id.authority(), now, now + days * 86_400);
             println!("{body}");
             for (k, v) in headers {
                 eprintln!("{k}: {v}");
             }
             ExitCode::SUCCESS
+        }
+        IdentityCommand::Check { identity } => {
+            let id = match Identity::load(&identity) {
+                Ok(id) => id,
+                Err(e) => {
+                    eprintln!("error: {e}");
+                    return ExitCode::from(2);
+                }
+            };
+            let all = id.check(&pageon::Live::new(pageon::Limits::default()), now());
+            for c in &all {
+                println!("{} {}", if c.ok { "ok    " } else { "failed" }, c.found);
+                if !c.fix.is_empty() {
+                    println!("       {}", c.fix);
+                }
+            }
+            if all.iter().all(|c| c.ok) {
+                println!(
+                    "Sites can verify requests of {}. Whether they let it in is up to them.",
+                    id.agent()
+                );
+                return ExitCode::SUCCESS;
+            }
+            ExitCode::FAILURE
         }
     }
 }

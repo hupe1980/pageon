@@ -20,6 +20,7 @@ mod options;
 mod output;
 mod page;
 mod plugin;
+mod remember;
 mod replay;
 mod session;
 mod workflow;
@@ -70,6 +71,7 @@ enum Command {
     /// Examples:
     ///   pageon identity new --agent https://bot.example
     ///   pageon identity directory > http-message-signatures-directory
+    ///   pageon identity check
     ///   pageon fetch https://example.com --identity pageon-identity.json
     ///
     /// With --identity (or PAGEON_IDENTITY), every request pageon sends carries a Web Bot Auth
@@ -78,6 +80,12 @@ enum Command {
     Identity {
         #[command(subcommand)]
         command: identity::IdentityCommand,
+    },
+    /// Delete what `--remember NAME` kept; without a name, list what is kept.
+    Forget {
+        /// The name.
+        #[arg(value_parser = remember::name)]
+        name: Option<String>,
     },
     /// Begin a plugin, or check one: a folder of your own that takes part in what pageon does.
     ///
@@ -126,7 +134,7 @@ fn grouped_help(command: &clap::Command) -> String {
             "fetch" | "crawl" | "audit" | "bench" => 1,
             "mcp" | "cdp" => 2,
             "replay" | "workflow" => 3,
-            "identity" | "skill" => 4,
+            "identity" | "forget" | "skill" => 4,
             _ => 0,
         };
         let about = cmd.get_about().map(ToString::to_string).unwrap_or_default();
@@ -281,6 +289,7 @@ fn run(cli: Cli, output: &mut Output, startup: Vec<std::ffi::OsString>) -> ExitC
         Command::Mcp(a) => a.run(output),
         Command::Cdp(a) => a.run(output),
         Command::Identity { command } => identity::run(command),
+        Command::Forget { name } => remember::forget(name.as_deref()),
         Command::Plugin { command } => plugin::run(command),
         Command::Workflow { command } => workflow::run(command),
         Command::Content { probe } => content(probe),

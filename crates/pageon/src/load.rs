@@ -265,6 +265,10 @@ pub(crate) enum Loaded {
 /// Script navigations followed while one page loads (client-side redirects).
 pub(crate) const MAX_SCRIPT_REDIRECTS: usize = 5;
 
+/// Page time a challenge has to clear by itself before it is reported, in ms. Checks that need no
+/// person take 5 to 15 s and then load the page again.
+const CHALLENGE_MS: u64 = 30_000;
+
 /// Loads a top-level page with its frames, following navigations its scripts ask for while
 /// loading (up to [`MAX_SCRIPT_REDIRECTS`]).
 pub(crate) fn open(
@@ -285,11 +289,19 @@ pub(crate) fn open(
         let Loaded::Page(doc) = &mut loaded else {
             return Ok(loaded);
         };
-        let Some((client, nav)) = settle(doc, &page, env, net, &options) else {
+        let mut nav = settle(doc, &page, env, net, &options, options.settle_ms);
+        if nav.is_none() && clears_itself(doc) {
+            nav = settle(doc, &page, env, net, &options, CHALLENGE_MS);
+        }
+        let Some((client, nav)) = nav else {
             break;
         };
         chain.push(nav.url.clone());
         if chain.len() > MAX_SCRIPT_REDIRECTS + 1 {
+            // A check that starts over each time is the site's refusal.
+            if challenged(doc) {
+                break;
+            }
             return Err(LoadError::TooManyRedirects(chain));
         }
         page = crate::frames::Page::new(start.place, start.steps);
@@ -347,14 +359,25 @@ fn autofocus(doc: &mut Document) {
     }
 }
 
-/// Runs a page that was parsed: its frames, its timers for the settle window. Where it goes
-/// instead, if a script or a refresh sends it away.
+/// Whether the site put a challenge in the place of the page.
+fn challenged(doc: &Document) -> bool {
+    (doc.refusal.as_ref()).is_some_and(|r| r.kind == pageon_net::RefusalKind::Challenge)
+}
+
+/// Whether a challenge may end without a person: no widget waits for one.
+fn clears_itself(doc: &Document) -> bool {
+    challenged(doc) && !(crate::challenge::detect(doc).iter()).any(|c| c.person && !c.cleared)
+}
+
+/// Runs a page that was parsed: its frames, its timers for `window` ms. Where it goes instead,
+/// if a script or a refresh sends it away.
 fn settle(
     doc: &mut Document,
     page: &crate::frames::Page,
     env: &dyn Env,
     net: &Rc<RefCell<Net>>,
     options: &LoadOptions,
+    window: u64,
 ) -> Option<(Client, pageon_js::NavRequest)> {
     let client = doc.client.clone()?;
     if let Some(nav) = doc.js.navigation.take() {
@@ -369,7 +392,7 @@ fn settle(
         net,
         options,
         crate::frames::Ends::new(),
-        options.settle_ms as f64,
+        window as f64,
     );
     if let (Some(live), Some(start)) = (doc.live.clone(), start) {
         let mut e = live.engine.borrow_mut();
@@ -390,16 +413,13 @@ fn settle(
     if went.tab.is_some() {
         return went.tab;
     }
-    let nav = doc
-        .js
-        .navigation
-        .take()
-        .or_else(|| refresh(doc, options.settle_ms))?;
+    let nav = doc.js.navigation.take().or_else(|| refresh(doc, window))?;
     Some((client, nav))
 }
 
 /// Where `<meta http-equiv="refresh">` sends a document within `within` ms: an address other
-/// than its own. A sandbox without `allow-scripts` ignores it.
+/// than its own, unless the page is a challenge, which loads itself again when it has ended. A
+/// sandbox without `allow-scripts` ignores it.
 pub(crate) fn refresh(doc: &Document, within: u64) -> Option<pageon_js::NavRequest> {
     if doc
         .client
@@ -420,20 +440,27 @@ pub(crate) fn refresh(doc: &Document, within: u64) -> Option<pageon_js::NavReque
     })?;
     let (seconds, target) = refresh_parts(content)?;
     let own = Url::parse(doc.final_url()).ok()?;
-    let url = doc.base()?.join(target).ok()?;
+    let url = match target {
+        "" => own.clone(),
+        _ => doc.base()?.join(target).ok()?,
+    };
     let same = url[..url::Position::AfterQuery] == own[..url::Position::AfterQuery];
-    (!same && matches!(url.scheme(), "http" | "https") && seconds * 1000.0 <= within as f64)
+    ((!same || challenged(doc))
+        && matches!(url.scheme(), "http" | "https")
+        && seconds * 1000.0 <= within as f64)
         .then(|| pageon_js::NavRequest::get(url.to_string(), true))
 }
 
-/// The seconds and the address of a refresh (HTML's "shared declarative refresh steps"), if it
-/// has an address: `0; url=/next`, `3,'/next'`.
+/// The seconds and the address of a refresh (HTML's "shared declarative refresh steps"):
+/// `0; url=/next`, `3,'/next'`. Without an address (`5`) it is the document's own.
 fn refresh_parts(content: &str) -> Option<(f64, &str)> {
     let s = content.trim_start();
     let digits = s.find(|c: char| !c.is_ascii_digit()).unwrap_or(s.len());
     let seconds = s[..digits].parse().unwrap_or(0.0);
     let rest = s[digits..].trim_start_matches(|c: char| c.is_ascii_digit() || c == '.');
-    if digits == 0 && !s.starts_with('.') || !rest.starts_with([';', ',', ' ', '\t', '\n']) {
+    if digits == 0 && !s.starts_with('.')
+        || !rest.is_empty() && !rest.starts_with([';', ',', ' ', '\t', '\n'])
+    {
         return None;
     }
     let rest = rest.trim_start();
@@ -449,7 +476,7 @@ fn refresh_parts(content: &str) -> Option<(f64, &str)> {
         _ => url,
     };
     let url = url.trim();
-    (!url.is_empty()).then_some((seconds, url))
+    Some((seconds, url))
 }
 
 fn strip(doc: &mut Document) {

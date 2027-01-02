@@ -305,6 +305,8 @@ pageon neither opens nor scans it.
 
 When an agent hands the page to a person (`browser_takeover`), what the person clicks and types reaches the page as trusted input but is not reported to the agent or recorded as a step. The agent sees the page as it is afterwards. The page's own requests are recorded as usual, so `pageon replay` of such a session diverges at the takeover.
 
+What the person sends with a click or a key to the site of the page they see, such as a sign-in form, needs no grant: it is their own decision. Origin sets, guards and approvers still apply, and everything the page sends afterwards on its own is held.
+
 The live view listens on `127.0.0.1` only. Its link holds 128 random bits, works until the takeover ends, and serves the first browser that opens it: that page gets a key, without which nothing is shown or taken. If you [make it reachable](@/docs/handlers.md#reach-the-live-view-from-outside), use HTTPS and send the link to one person: until they open it, whoever has it can.
 
 ## Frames

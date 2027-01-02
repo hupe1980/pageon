@@ -10,13 +10,19 @@ All notable changes to this project are documented here. The format follows
 
 - CDP: every session on a page gets the events of the domains it turned on, as in Chrome: Playwright's `newCDPSession` and Puppeteer's `createCDPSession` can listen to requests, frames and the console.
 - `data:` addresses open as a page for whoever drives the tab: the command line, tools and automation clients. Pages still cannot send the tab to one. Views and replies leave out what the address holds.
+- `--remember NAME`: cookies and storage kept under a name from one session to the next, for `fetch`, `open`, `mcp` and `cdp`, and as `remember` in Python and TypeScript. A person clears a check once, not once a session. `pageon forget` lists the names and deletes one.
+- `fetch` hands a page with a check to a person and goes on with it: in a terminal, or with a plugin that takes handoffs. Rust: `Config::hand_over`.
+- `pageon identity check` says whether the key directory of a signed identity is reachable, holds the key and verifies its signature.
 
 ### Changed
 
+- Checks that end by themselves are waited for, up to 30 s of page time. Before, they were reported as a refusal.
 - The user agent names the operating system: `pageon/0.18.0 (Macintosh; Intel Mac OS X 10_15_7; automated agent; +https://github.com/hupe1980/pageon)`. Without it, sites left out downloads and parts of their navigation. Recordings keep the system they were made on. Rust: `Profile::agent()` in place of `Profile::Agent`.
 
 ### Fixed
 
+- Handoffs: what a person sends with a click in the live view to the site they see, such as a sign-in form, is no longer held as a write of the agent.
+- A `<meta http-equiv=refresh>` without an address is read: a check that loads its own page again is followed.
 - The scripts of a page with more than 16 frames, or with frames nested more than 3 deep, no longer end with the next change to its frames.
 - A frame of another site that fills its memory stops itself, not the page around it. A script call to a page that reached its memory limit says so.
 - CDP: a frame that could not load has an id of its own. Playwright stopped with an assertion on such pages.

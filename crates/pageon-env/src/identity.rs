@@ -95,7 +95,7 @@ pub fn thumbprint(public: &[u8]) -> String {
     URL_SAFE_NO_PAD.encode(sha256(jwk.as_bytes()))
 }
 
-fn sha256(data: &[u8]) -> Vec<u8> {
+pub(crate) fn sha256(data: &[u8]) -> Vec<u8> {
     aws_lc_rs::digest::digest(&aws_lc_rs::digest::SHA256, data)
         .as_ref()
         .to_vec()

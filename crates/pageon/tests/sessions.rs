@@ -1091,7 +1091,10 @@ fn challenge_advice_matches_session_lifetime() {
     let dir = Dir::new("help");
     let (origin, seen) = serve();
     let url = format!("{origin}/challenge");
-    for (command, hint) in [("fetch", "retains no tab"), ("open", "pageon takeover")] {
+    for (command, hint) in [
+        ("fetch", "run it in a terminal"),
+        ("open", "pageon takeover"),
+    ] {
         let v = json_reply(
             &dir,
             &[

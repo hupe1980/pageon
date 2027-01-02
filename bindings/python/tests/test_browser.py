@@ -1374,3 +1374,36 @@ def test_a_download_is_kept(tmp_path: Path) -> None:
         with pytest.raises(pageon.PageonError, match="no download:7"):
             tab.save("download:7", mine)
         assert len(list(mine.iterdir())) == 3
+
+
+def test_a_name_keeps_the_state_for_the_next_browser(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    from http.server import BaseHTTPRequestHandler, HTTPServer
+    from threading import Thread
+
+    page = (
+        b"<p id=out></p><script>out.textContent = localStorage.been ? 'back again' : 'new here';"
+        b"localStorage.been = 1</script>"
+    )
+
+    class Site(BaseHTTPRequestHandler):
+        def do_GET(self) -> None:
+            self.send_response(200)
+            self.send_header("content-type", "text/html")
+            self.end_headers()
+            self.wfile.write(page)
+
+        def log_message(self, *args: object) -> None:
+            pass
+
+    monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path))
+    server = HTTPServer(("127.0.0.1", 0), Site)
+    Thread(target=server.serve_forever, daemon=True).start()
+    site = f"http://127.0.0.1:{server.server_port}"
+    try:
+        for said in ("new here", "back again"):
+            with Browser(local=site, remember="shop", binary=BIN) as browser:
+                assert said in browser.open(site).observe(full=True)
+        with pytest.raises(pageon.PageonError, match="remember"), Browser(remember="../shop", binary=BIN) as browser:
+            browser.open(site)
+    finally:
+        server.shutdown()

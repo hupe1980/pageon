@@ -167,6 +167,24 @@ test("the browser saves its state, and ends once", async () => {
   }
 });
 
+test("a name keeps the state for the next browser", async () => {
+  const before = process.env.XDG_DATA_HOME;
+  process.env.XDG_DATA_HOME = await mkdtemp(join(tmpdir(), "pageon-ts-"));
+  try {
+    for (const said of [/new here/, /back again/]) {
+      await using browser = new Browser({ local: origin, remember: "shop" });
+      assert.match(await (await browser.open(`${origin}/again`)).observe({ full: true }), said);
+    }
+    const wrong = new Browser({ remember: "../shop" });
+    await assert.rejects(wrong.open(origin), /remember/);
+    await wrong.close();
+  } finally {
+    await rm(process.env.XDG_DATA_HOME, { recursive: true });
+    if (before === undefined) delete process.env.XDG_DATA_HOME;
+    else process.env.XDG_DATA_HOME = before;
+  }
+});
+
 test("a wrong option is told by pageon", async () => {
   const browser = new Browser({ budget: -5 });
   await assert.rejects(browser.open(origin), /budget/);

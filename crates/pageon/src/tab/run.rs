@@ -83,7 +83,15 @@ impl<'s, E: Env> Tab<'s, E> {
             self.name_targets(&mut action)?;
             crate::taking_part::ask(hooks.as_ref(), self, &action)?;
         }
-        let mut done = pageon_js::within(env, || self.act_now(action, person))?;
+        let by_hand = person && action.activates();
+        if by_hand {
+            env.note(pageon_env::Note::Person(true));
+        }
+        let done = pageon_js::within(env, || self.act_now(action, person));
+        if by_hand {
+            env.note(pageon_env::Note::Person(false));
+        }
+        let mut done = done?;
         crate::taking_part::note(hooks.as_ref(), self, &mut done);
         self.used = env.uptime_ms();
         Ok(done)

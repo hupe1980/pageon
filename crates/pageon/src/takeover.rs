@@ -11,15 +11,17 @@
 use std::net::{TcpListener, TcpStream};
 use std::time::{Duration, Instant};
 
-use crate::Action;
 use crate::loopback::{Request, plain, respond, token};
+use crate::{Action, Outcome};
 
 /// What a takeover drives: a tab's image and its input.
 pub trait Driver {
     /// The current viewport as PNG.
     fn frame(&mut self) -> Result<Vec<u8>, String>;
     /// Trusted input: `ClickAt` or `Press`.
-    fn input(&mut self, action: Action) -> Result<(), String>;
+    fn input(&mut self, action: Action) -> Result<Outcome, String>;
+    /// Opens the page's address again.
+    fn reload(&mut self) -> Result<Outcome, String>;
     /// Whether who asked for the takeover is gone, so nobody waits for its end.
     fn gone(&mut self) -> bool {
         false
@@ -212,6 +214,177 @@ impl Live {
                 }
                 Err(e) => return Err(format!("the live view failed: {e}")),
             }
+        }
+    }
+}
+
+/// What a takeover left of a challenge.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+#[serde(tag = "state", rename_all = "snake_case")]
+pub enum Recheck {
+    /// Every widget on the page holds a token, or a refused page now loads.
+    Cleared {
+        /// Whose widgets, or `interstitial`.
+        providers: Vec<String>,
+    },
+    /// A widget still waits for a person: the page's form would be rejected.
+    StillPresent {
+        /// Those that wait.
+        challenge: Vec<crate::challenge::Challenge>,
+    },
+    /// The site still refuses the page (after one reload).
+    Refused {
+        /// What it answered.
+        refusal: crate::Refusal,
+    },
+}
+
+impl std::fmt::Display for Recheck {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Cleared { providers } if providers.is_empty() => {
+                f.write_str("challenge cleared: the page loads")
+            }
+            Self::Cleared { providers } => write!(f, "challenge cleared: {}", providers.join(", ")),
+            Self::StillPresent { challenge } => {
+                f.write_str("challenge still present: ")?;
+                let parts: Vec<String> = challenge.iter().map(ToString::to_string).collect();
+                f.write_str(&parts.join(", "))?;
+                f.write_str(". Do not submit; ask the person again")
+            }
+            Self::Refused { refusal } => write!(f, "challenge: the site still refuses: {refusal}"),
+        }
+    }
+}
+
+/// The challenges a person would have to clear on the page now: the vendors of shown widgets,
+/// and `interstitial` for a page refused with a challenge.
+pub(crate) fn challenged(page: &mut dyn Driver) -> Vec<String> {
+    let Ok(o) = page.input(Action::Wait(0)) else {
+        return Vec::new();
+    };
+    let mut v: Vec<String> = o
+        .challenge
+        .iter()
+        .filter(|c| c.person && !c.cleared)
+        .map(|c| c.provider.clone())
+        .collect();
+    if interstitial(&o) {
+        v.push("interstitial".into());
+    }
+    v
+}
+
+fn interstitial(o: &Outcome) -> bool {
+    o.refusal
+        .as_ref()
+        .is_some_and(|r| r.kind == crate::RefusalKind::Challenge)
+}
+
+/// After a takeover: whether the page still shows a challenge. A page still refused with a
+/// challenge is loaded again once (an interstitial that cleared may not reload by itself);
+/// nothing else is sent. `had` is what [`challenged`] found before; `None` when there was no
+/// challenge before and is none now.
+pub(crate) fn recheck(page: &mut dyn Driver, had: Vec<String>) -> Option<Recheck> {
+    let now = page.input(Action::Wait(0)).ok()?;
+    let (now, reloaded) = if interstitial(&now) {
+        match page.reload() {
+            Ok(o) => (o, true),
+            Err(_) => (now, false),
+        }
+    } else {
+        (now, false)
+    };
+    if let Some(r) = now.refusal.as_ref().filter(|_| interstitial(&now)) {
+        return Some(Recheck::Refused { refusal: r.clone() });
+    }
+    let waiting: Vec<_> = now
+        .challenge
+        .iter()
+        .filter(|c| c.person && !c.cleared)
+        .cloned()
+        .collect();
+    if !waiting.is_empty() {
+        return Some(Recheck::StillPresent { challenge: waiting });
+    }
+    let providers: Vec<String> = now
+        .challenge
+        .iter()
+        .filter(|c| c.cleared)
+        .map(|c| c.provider.clone())
+        .collect();
+    let providers = if providers.is_empty() {
+        had.clone()
+    } else {
+        providers
+    };
+    (reloaded || !had.is_empty() || !providers.is_empty()).then_some(Recheck::Cleared { providers })
+}
+
+/// Who is asked, and where the view is reached.
+#[derive(Clone, Copy)]
+pub(crate) struct People<'a> {
+    pub(crate) plugins: Option<&'a crate::hooks::Plugins>,
+    pub(crate) live: &'a LiveOptions,
+}
+
+/// What came of asking.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+pub struct Helped {
+    /// How the takeover ended.
+    pub ended: Ended,
+    /// Inputs relayed to the page.
+    pub inputs: usize,
+    /// What is left of a challenge; `None` when there was none, or the person is not done.
+    pub challenge: Option<Recheck>,
+}
+
+/// Hands `page` to whoever takes handoffs, or to the person `ready` tells, and waits for them.
+/// The flag: whether code of the operator was asked.
+pub(crate) fn hand_over(
+    people: People<'_>,
+    reason: &str,
+    at: String,
+    timeout: Duration,
+    page: &mut dyn Driver,
+    ready: &mut dyn FnMut(&str),
+) -> Result<(Helped, bool), String> {
+    let had = challenged(page);
+    let live = Live::start(reason, people.live)?;
+    let refused = |why| Helped {
+        ended: Ended::Refused { why },
+        inputs: 0,
+        challenge: None,
+    };
+    let told = people
+        .plugins
+        .and_then(|p| p.hand_off(reason, &had, at, live.url()));
+    let waiting = match told {
+        Some(Ok(waiting)) => Some(waiting),
+        Some(Err(why)) => return Ok((refused(why), true)),
+        None => {
+            ready(live.url());
+            None
+        }
+    };
+    let t = live.wait(timeout, page, &mut || {
+        Some(match waiting.as_ref()?.answer()? {
+            Ok(()) => Ended::Done,
+            Err(why) => Ended::Refused { why },
+        })
+    })?;
+    Ok((Helped::after(t, page, had), waiting.is_some()))
+}
+
+impl Helped {
+    /// Looks at the page once the person is done.
+    pub(crate) fn after(t: Takeover, page: &mut dyn Driver, had: Vec<String>) -> Self {
+        Self {
+            challenge: (t.ended == Ended::Done)
+                .then(|| recheck(page, had))
+                .flatten(),
+            ended: t.ended,
+            inputs: t.inputs,
         }
     }
 }

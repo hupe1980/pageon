@@ -417,6 +417,8 @@ pub struct Policy<E: Env> {
     /// Background writes are held: the session carries the user's identity (a vault,
     /// passkeys, imported state), or it is a crawl.
     identity: std::cell::Cell<bool>,
+    /// A person acts on a page now ([`pageon_env::Note::Person`]).
+    person: std::cell::Cell<bool>,
 }
 
 /// Most `read-from:` labels a write carries before `read-from:+N`.
@@ -448,6 +450,7 @@ impl<E: Env> Policy<E> {
             acted: std::cell::Cell::new(false),
             documents: std::cell::RefCell::default(),
             identity: std::cell::Cell::new(false),
+            person: std::cell::Cell::new(false),
         }
     }
 
@@ -707,7 +710,9 @@ impl<E: Env> Policy<E> {
         }
         let background = write && !held && self.background(req, &u);
         let unasked = self.scope.unasked(&u);
-        if write && self.scope.require_write_grant && !background {
+        // What a person sends themselves, to the site whose page they see, needs no grant.
+        let by_hand = self.person.get() && is_own(req, &u);
+        if write && self.scope.require_write_grant && !background && !by_hand {
             if !rw {
                 return Some("policy: writes are held without an explicit --origin".into());
             }
@@ -1068,6 +1073,10 @@ impl<E: Env> Env for Policy<E> {
                     .for_each(|v| *v = true);
             }
             pageon_env::Note::Identity => self.identity.set(true),
+            pageon_env::Note::Person(acts) => {
+                self.person.set(acts);
+                self.identity.set(true);
+            }
         }
         self.inner.note(note);
     }

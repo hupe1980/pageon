@@ -22,12 +22,14 @@ When a site refuses access, the CLI exits with 6 and the kind is in `refusal.kin
 
 | Kind | Next step |
 | --- | --- |
-| `challenge` | Pause. Ask the operator before [takeover](@/docs/mcp.md#handing-over-to-a-person) on a live tab. |
+| `challenge` | The check did not end by itself. Pause. Ask the operator before [takeover](@/docs/mcp.md#handing-over-to-a-person) on a live tab. |
 | `blocked` | Stop and report the refusal. |
 | `rate_limited` | Respect `retry_after` seconds. If `retry_capped` is true, stop. The site requested more than the displayed hour. |
 | `signature_required` | Ask the operator to verify the site and tag before selecting credentials. |
 
-After handoff, observe the page and check the result before continuing. A one-shot fetch retains no tab.
+Many checks need nobody: the page looks at the browser for some seconds and then loads the site. pageon gives such a page up to 30 s of its own time, and reports a challenge only when that did not help or a widget waits for a person.
+
+After handoff, observe the page and check the result before continuing. In a terminal a one-shot `fetch` hands its page over by itself; `--remember NAME` keeps the clearance for the next time.
 
 ## Challenge widgets
 
@@ -39,7 +41,7 @@ A CAPTCHA widget inside an ordinary page is not a refusal. pageon reports it in 
 
 The agent's own clicks and keys never reach a widget: they fail with `challenge_widget`, which names takeover. A person clears it in [takeover](@/docs/mcp.md#handing-over-to-a-person). When they press Done, pageon checks the page again and reports `challenge cleared`, `challenge still present` (do not submit) or the refusal the site still serves. A page still refused with a challenge is loaded once more, because an interstitial that a person cleared may not reload by itself. Nothing else is sent.
 
-Clearance cookies are ordinary cookies: they last for the session and in `--save-state`. The saved state records the profile it was earned under, and loading it under another profile prints a note, because sites bind clearances to the browser that earned them.
+A passed check is a cookie. It lasts for the session; with [`--remember NAME`](@/docs/cli.md#remember-a-site) also for the next ones, so a person is asked once.
 
 To be admitted without a challenge, sign requests with Web Bot Auth (below) and register the key with the site's bot manager, for example as a Cloudflare signed agent. For automated tests of your own site, use the vendors' test keys in a separate environment: Turnstile [`1x00000000000000000000AA`](https://developers.cloudflare.com/turnstile/troubleshooting/testing/) clears by itself, and reCAPTCHA [`6LeIxAcTAAAAAJcZVRqyHh71UMIEGNQ_MXjiZKhI`](https://developers.google.com/recaptcha/docs/faq) and hCaptcha [`10000000-ffff-ffff-ffff-000000000001`](https://docs.hcaptcha.com/#integration-testing-test-keys) show their checkbox to a person.
 
@@ -51,6 +53,7 @@ sites and CDNs can verify against a key directory you host.
 ```sh
 pageon identity new --agent https://bot.example         # writes pageon-identity.json (0600)
 pageon identity directory > http-message-signatures-directory   # host it; headers on stderr
+pageon identity check                                     # does it work? directory, key, signature
 pageon mcp --identity pageon-identity.json                # or PAGEON_IDENTITY=…
 ```
 

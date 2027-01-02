@@ -99,6 +99,8 @@ export interface BrowserOptions {
   /** A Playwright `storageState` file to start with, and one to keep up to date after each action. */
   state?: string;
   saveState?: string;
+  /** Keep what sites leave with the browser (sign-ins, a check a person passed) under this name. */
+  remember?: string;
   /** A directory that keeps the state of this browser between runs. */
   stateDir?: string;
   signIns?: string | string[];
@@ -150,7 +152,7 @@ const KNOWN: Record<keyof BrowserOptions, true> = {
   local: true, origins: true, readOrigins: true, allowWrites: true, privateNetwork: true, allowFiles: true,
   secrets: true, files: true, approve: true, on: true, live: true, ui: true, guard: true, convert: true, crossSiteWrites: true,
   block: true, plugins: true, dialogs: true, viewport: true, budget: true, detail: true, timeout: true,
-  maxBytes: true, state: true, saveState: true, stateDir: true, signIns: true, passkeys: true,
+  maxBytes: true, state: true, saveState: true, remember: true, stateDir: true, signIns: true, passkeys: true,
   record: true, replay: true, profile: true, platform: true, identity: true, signatureTag: true,
   robots: true, proxy: true, downloads: true, crawlDir: true, crawlIdentity: true, maxRequests: true,
   maxPayloadBytes: true, allowJavascriptExec: true, sandbox: true, stderr: true, binary: true,
@@ -221,6 +223,7 @@ export function startWith(options: BrowserOptions): { args: string[]; env: NodeJ
     ["--live-embed", [options.live?.embed ?? []].flat()],
     ["--state", file(options.state)],
     ["--save-state", file(options.saveState)],
+    ["--remember", options.remember],
     ["--replay", file(options.replay)],
     ["--record", file(options.record)],
     ["--state-dir", file(options.stateDir)],

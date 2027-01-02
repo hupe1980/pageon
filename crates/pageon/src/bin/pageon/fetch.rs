@@ -6,6 +6,7 @@ use std::process::ExitCode;
 use std::time::Duration;
 
 use clap::{Args, ValueEnum};
+use pageon::takeover::Ended;
 use pageon::{Action, Dump, Env};
 use serde_json::{Value, json};
 
@@ -288,7 +289,14 @@ impl FetchArgs {
             let mut tab = within(timeout, || session.open(&self.target, options))
                 .map_err(|e| failed(&e, output))?;
             let mut page = InProcess::new(&mut tab, timeout, self.view.tokens());
-            let printed = self.on(&mut page, task, end, env.recorded_steps(), output);
+            let printed = self.on(
+                &mut page,
+                task,
+                &prepared.config,
+                end,
+                env.recorded_steps(),
+                output,
+            );
             tab.leave();
             // Also when a step failed: the ones before it may have signed in.
             self.session.save_state(|| Ok(session.storage_state()))?;
@@ -304,11 +312,55 @@ impl FetchArgs {
             .open(&self.target, options)
             .map_err(|e| failed(&e, output))?;
         noted(tab.opened());
-        let printed = self.on(&mut tab, task, end, env.recorded_steps(), output);
+        let printed = self.on(
+            &mut tab,
+            task,
+            &prepared.config,
+            end,
+            env.recorded_steps(),
+            output,
+        );
         tab.leave();
         self.session
             .save_state(|| sb.storage_state().map_err(broken))?;
         printed
+    }
+
+    /// Hands a page that answers with a challenge to a person, when one is at hand: a handler
+    /// of a plugin, or who reads this terminal. How long that took.
+    #[allow(clippy::disallowed_methods)] // a person works in wall-clock time
+    fn help(&self, page: &mut dyn Page, config: &pageon::Config) -> Result<Duration, ExitCode> {
+        let start = std::time::Instant::now();
+        let asks = |r: &pageon::Refusal| r.kind == pageon::RefusalKind::Challenge;
+        let handler = config.takes_handoffs();
+        let terminal = std::io::IsTerminal::is_terminal(&std::io::stderr());
+        if self.session.replay.is_some()
+            || !(handler || terminal)
+            || !page.status()?.2.as_ref().is_some_and(asks)
+        {
+            return Ok(Duration::ZERO);
+        }
+        let at = page.url().unwrap_or_default();
+        let mut ready = |link: &str| {
+            eprintln!(
+                "{} asks for a person.\n  Open {link}\n  Help on the page there, then press Done. This command waits {} min.",
+                diagnostic(&at),
+                HELP.as_secs() / 60
+            );
+        };
+        let reason = "the site asks for a person";
+        match config.hand_over(page.for_person(), reason, &at, HELP, &mut ready) {
+            Ok(h) => match (h.challenge, h.ended) {
+                (Some(left), _) => eprintln!("{}", diagnostic(&left.to_string())),
+                (None, Ended::Refused { why }) => {
+                    eprintln!("nobody helps: {}", diagnostic(&why));
+                }
+                (None, Ended::TimedOut) => eprintln!("nobody helped in time"),
+                (None, _) => {}
+            },
+            Err(e) => eprintln!("warning: {}", diagnostic(&e)),
+        }
+        Ok(start.elapsed())
     }
 
     /// Runs the actions (outcome lines to stderr), checks the expectations and returns what
@@ -317,10 +369,12 @@ impl FetchArgs {
         &self,
         page: &mut dyn Page,
         task: Task,
-        end: std::time::Instant,
+        config: &pageon::Config,
+        mut end: std::time::Instant,
         steps: Option<&[pageon_env::Step]>,
         output: &mut Output,
     ) -> Result<Printed, ExitCode> {
+        end += self.help(page, config)?;
         let acts = !task.actions.is_empty();
         if acts {
             page.observe()?;
@@ -335,6 +389,7 @@ impl FetchArgs {
         let downloads = crate::mcp::downloads_to(self.downloads.as_deref())?;
         for a in task.actions {
             last = Some(acted(page.act(a), downloads.as_ref(), output)?);
+            end += self.help(page, config)?;
         }
         expected(output, &task.expect, last, &mut Checked(page))?;
         if self.whole_page {
@@ -418,11 +473,16 @@ fn print(
 
 fn fetch_guidance(r: &pageon::Refusal) -> String {
     if r.kind == pageon::RefusalKind::Challenge {
-        "Stop and ask a person. Fetch retains no tab for takeover".into()
+        "A person can help: run it in a terminal, or with a --plugin that takes handoffs. In a \
+         session, `pageon open` and then `pageon takeover`"
+            .into()
     } else {
         r.guidance()
     }
 }
+
+/// How long a person has for a page.
+const HELP: Duration = Duration::from_secs(600);
 
 /// Most pages `--whole-page` scrolls through to load lazy content.
 const SCAN_PAGES: usize = 50;

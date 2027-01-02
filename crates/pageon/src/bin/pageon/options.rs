@@ -114,6 +114,11 @@ pub struct SessionArgs {
     /// file, up to date after each action.
     #[arg(long, value_name = "FILE")]
     pub save_state: Option<PathBuf>,
+    /// Remember what sites leave with the browser (sign-ins, a check that a person passed) under
+    /// this name, and start with it the next time. `pageon forget NAME` deletes it.
+    #[arg(long, value_name = "NAME", value_parser = crate::remember::name,
+          conflicts_with_all = ["state", "save_state", "replay"])]
+    pub remember: Option<String>,
     /// Let sessions, clients, recordings and workflows open local files (file: URLs and paths)
     /// as pages. `fetch` opens the file you name without it; web pages never load local files.
     #[arg(long)]
@@ -412,6 +417,12 @@ impl SessionArgs {
 
     /// The state in `--state`.
     fn starting_state(&self) -> Result<Option<StorageState>, ExitCode> {
+        if let Some(name) = &self.remember {
+            return crate::remember::start(name, &self.profile().name()).map_err(|e| {
+                eprintln!("error: --remember: {e}");
+                ExitCode::from(2)
+            });
+        }
         let Some(path) = &self.state else {
             return Ok(None);
         };
@@ -435,13 +446,14 @@ impl SessionArgs {
         Ok(Some(state))
     }
 
-    /// The file of `--save-state`, with the profile the state is earned under.
+    /// The file of `--remember` or `--save-state`, with the profile the state is earned under.
     pub fn state_file(&self) -> Option<StateFile> {
-        let path = self.save_state.as_ref()?;
+        let remembered = self.remember.as_deref().and_then(crate::remember::file);
+        let path = remembered.or_else(|| self.save_state.clone())?;
         Some(StateFile::new(path, Some(self.profile().name())))
     }
 
-    /// Writes the state to `--save-state`, if given.
+    /// Writes the state to `--remember` or `--save-state`, if given.
     pub fn save_state(
         &self,
         state: impl FnOnce() -> Result<StorageState, ExitCode>,

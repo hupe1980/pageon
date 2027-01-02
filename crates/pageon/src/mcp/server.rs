@@ -214,8 +214,10 @@ impl Server {
     fn people<'a>(&'a self, elicit: Option<&'a str>) -> People<'a> {
         People {
             elicit,
-            plugins: self.permissions.as_ref().map(|p| &*p.plugins),
-            live: &self.live,
+            who: crate::takeover::People {
+                plugins: self.permissions.as_ref().map(|p| &*p.plugins),
+                live: &self.live,
+            },
         }
     }
 
@@ -925,13 +927,15 @@ impl Server {
                 .and_then(Value::as_str)
             {
                 Some("accept") => {
-                    let had = challenged(b);
+                    let had = crate::takeover::challenged(&mut Drive(b));
                     let r = p.live.wait(
                         std::time::Duration::from_secs(p.secs),
                         &mut Drive(b),
                         &mut || None,
                     );
-                    Ok(takeover_done(self.surface, b, r, p.secs, had, false))
+                    let r =
+                        r.map(|t| (crate::takeover::Helped::after(t, &mut Drive(b), had), false));
+                    Ok(takeover_done(self.surface, b, r, p.secs))
                 }
                 Some(_) => Ok(tool_error(
                     "declined",

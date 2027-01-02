@@ -355,6 +355,56 @@ fn what_a_person_does_ends_the_anonymous_session() {
     assert!(!sent.iter().any(|u| u.contains("b.test")), "{sent:?}");
 }
 
+/// What a person sends with a click in a takeover, to the site whose page they see, needs no
+/// grant: a sign-in works. To another site it does, and a grant for reads stays one.
+#[test]
+fn a_persons_click_sends_to_the_site_they_see() {
+    let page = "<form method=post action=/in><button>Sign in</button></form>\
+        <form method=post action=https://b.test/in><button>Elsewhere</button></form>";
+    let run = |config: Config, name: &str, person: bool, caged: bool| {
+        let base = Capture::new(site(vec![
+            html("https://a.test/", page),
+            ex("POST", "https://a.test/in", 200, &[], "in"),
+            ex("POST", "https://b.test/in", 200, &[], "in"),
+        ]));
+        config
+            .run_on(&base, |env| {
+                let click = |view: &str| format!("click {}", find(view, "button", name));
+                if caged {
+                    let options = SandboxOptions {
+                        program: Some(env!("CARGO_BIN_EXE_pageon").into()),
+                        ..SandboxOptions::default()
+                    };
+                    let mut sb = Sandbox::new(env, options).unwrap_or_else(|e| panic!("{e}"));
+                    let mut t = sb
+                        .open("https://a.test/", LoadOptions::default())
+                        .unwrap_or_else(|e| panic!("{e}"));
+                    let a = click(&t.observe().unwrap()).parse().unwrap();
+                    let _ = if person { t.act_as_person(a) } else { t.act(a) };
+                    return;
+                }
+                let s = Session::new(env);
+                let mut t = s
+                    .open("https://a.test/", LoadOptions::default())
+                    .unwrap_or_else(|e| panic!("{e}"));
+                let a = click(&t.observe()).parse().unwrap();
+                let _ = if person { t.act_as_person(a) } else { t.act(a) };
+            })
+            .unwrap();
+        posts(&base)
+    };
+    for caged in [true, false] {
+        assert_eq!(
+            run(Config::new(), "Sign in", true, caged),
+            ["POST https://a.test/in"]
+        );
+        assert!(run(Config::new(), "Sign in", false, caged).is_empty());
+        assert!(run(Config::new(), "Elsewhere", true, caged).is_empty());
+        let reads = Config::new().read_origin("https://a.test");
+        assert!(run(reads, "Sign in", true, caged).is_empty());
+    }
+}
+
 /// A search that answers a click by a GraphQL query is a read, as the user and at an origin
 /// granted for reads too; a mutation is not.
 #[test]

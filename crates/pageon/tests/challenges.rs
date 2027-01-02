@@ -241,9 +241,24 @@ fn a_vendor_the_policy_refuses_is_named_with_its_grant() {
 }
 
 /// A site behind an interstitial: without its clearance cookie every page is a challenge;
-/// a person's answer (`POST /clear`) sets the cookie. Counts the challenges it served.
+/// an answer (`POST /clear`) sets the cookie. Counts the challenges it served.
 struct Gate {
     challenged: std::cell::Cell<u32>,
+    /// What stands on the interstitial.
+    asks: &'static str,
+    /// Its status and its `cf-mitigated`.
+    refuses: (u16, &'static str),
+}
+
+/// An interstitial that wants a person.
+const HUMAN: &str = "<form method=post action=/clear><button>I am human</button></form>";
+
+fn gate(asks: &'static str) -> Gate {
+    Gate {
+        challenged: std::cell::Cell::new(0),
+        asks,
+        refuses: (403, "challenge"),
+    }
 }
 
 impl pageon_env::Env for Gate {
@@ -255,43 +270,44 @@ impl pageon_env::Env for Gate {
             .headers
             .iter()
             .any(|(k, v)| k.eq_ignore_ascii_case("cookie") && v.contains("cf_clearance=ok"));
-        let (status, headers, body): (u16, Vec<(&str, &str)>, String) = if req
-            .url
-            .ends_with("/clear")
-        {
-            (
-                303,
-                vec![
-                    ("location", "/1"),
-                    (
-                        "set-cookie",
-                        "cf_clearance=ok; Path=/; Secure; HttpOnly; Max-Age=3600",
-                    ),
-                ],
-                String::new(),
-            )
-        } else if req.url.ends_with("/robots.txt") {
-            (404, vec![], String::new())
-        } else if cleared {
-            let n: u32 = req
-                .url
-                .rsplit('/')
-                .next()
-                .and_then(|n| n.parse().ok())
-                .unwrap_or(0);
-            (
-                200,
-                vec![("content-type", "text/html")],
-                format!("<h1>Page {n}</h1><a href=/{}>next</a>", n + 1),
-            )
-        } else {
-            self.challenged.set(self.challenged.get() + 1);
-            (
-                403,
-                vec![("content-type", "text/html"), ("cf-mitigated", "challenge")],
-                "<title>Just a moment...</title><form method=post action=/clear><button>I am human</button></form>".into(),
-            )
-        };
+        let (status, headers, body): (u16, Vec<(&str, &str)>, String) =
+            if req.url.ends_with("/clear") {
+                (
+                    303,
+                    vec![
+                        ("location", "/1"),
+                        (
+                            "set-cookie",
+                            "cf_clearance=ok; Path=/; Secure; HttpOnly; Max-Age=3600",
+                        ),
+                    ],
+                    String::new(),
+                )
+            } else if req.url.ends_with("/robots.txt") {
+                (404, vec![], String::new())
+            } else if cleared {
+                let n: u32 = req
+                    .url
+                    .rsplit('/')
+                    .next()
+                    .and_then(|n| n.parse().ok())
+                    .unwrap_or(0);
+                (
+                    200,
+                    vec![("content-type", "text/html")],
+                    format!("<h1>Page {n}</h1><a href=/{}>next</a>", n + 1),
+                )
+            } else {
+                self.challenged.set(self.challenged.get() + 1);
+                (
+                    self.refuses.0,
+                    vec![
+                        ("content-type", "text/html"),
+                        ("cf-mitigated", self.refuses.1),
+                    ],
+                    format!("<title>Just a moment...</title>{}", self.asks),
+                )
+            };
         Ok(pageon_env::Response {
             status,
             headers: headers
@@ -314,9 +330,7 @@ impl pageon_env::Env for Gate {
 
 #[test]
 fn one_clearance_lasts_for_the_session_and_its_saved_state() {
-    let env = Gate {
-        challenged: std::cell::Cell::new(0),
-    };
+    let env = gate(HUMAN);
     let session = Session::new(&env);
     let mut tab = session
         .open("https://gate.test/0", LoadOptions::default())
@@ -350,6 +364,60 @@ fn one_clearance_lasts_for_the_session_and_its_saved_state() {
         .unwrap_or_else(|e| panic!("{e}"));
     assert!(tab.opened().refusal.is_none(), "{}", tab.opened());
     assert_eq!(env.challenged.get(), 1);
+}
+
+/// A check that needs no person gets the time it takes, in the page's own time, and the page
+/// behind it is what the agent sees; one that waits for somebody, never ends or is no challenge
+/// is reported as it is.
+#[test]
+fn a_check_that_ends_by_itself_is_waited_for() {
+    let clears = "fetch('/clear', { method: 'POST' }).then(() => location.reload())";
+    let open = |env: &Gate, url: &str| {
+        let session = Session::new(env);
+        let tab = session
+            .open(url, LoadOptions::default())
+            .unwrap_or_else(|e| panic!("{e}"));
+        let refused = tab.opened().refusal.as_ref().map(|r| r.kind);
+        (refused, tab.document().dump(pageon::Dump::Text))
+    };
+    let timer: &'static str =
+        Box::leak(format!("<script>setTimeout(() => {clears}, 8000)</script>").into());
+    let refresh =
+        "<meta http-equiv=refresh content=6><script>fetch('/clear', { method: 'POST' })</script>";
+    for asks in [timer, refresh] {
+        let env = gate(asks);
+        let (refused, text) = open(&env, "https://gate.test/3");
+        assert_eq!((refused, text.contains("Page 3")), (None, true), "{text}");
+        assert_eq!(env.challenged.get(), 1);
+    }
+    // The same when the agent gets there from another page.
+    let env = gate(timer);
+    let session = Session::new(&env);
+    let mut tab = session
+        .open("about:blank", LoadOptions::default())
+        .unwrap_or_else(|e| panic!("{e}"));
+    let out = tab.act(Action::Goto("https://gate.test/4".into())).unwrap();
+    assert!(out.refusal.is_none(), "{out}");
+
+    let challenge = Some(pageon::RefusalKind::Challenge);
+    // Somebody has to press it: asked for once.
+    let env = gate(HUMAN);
+    assert_eq!(open(&env, "https://gate.test/3").0, challenge);
+    assert_eq!(env.challenged.get(), 1);
+    // It starts over without end: the site's refusal, no error, after a few loads.
+    let env = gate("<script>setTimeout(() => location.reload(), 3000)</script>");
+    assert_eq!(open(&env, "https://gate.test/3").0, challenge);
+    assert!(env.challenged.get() <= 6, "{}", env.challenged.get());
+    // A block and a rate limit get no longer wait and no other try.
+    for refuses in [(403, "block"), (429, "")] {
+        let env = Gate {
+            refuses,
+            ..gate(timer)
+        };
+        let (refused, _) = open(&env, "https://gate.test/3");
+        assert!(refused.is_some_and(|k| Some(k) != challenge), "{refused:?}");
+        assert_eq!(env.challenged.get(), 1);
+    }
 }
 
 /// The vendors' published test keys, live: each widget renders, is reported from its vendor,

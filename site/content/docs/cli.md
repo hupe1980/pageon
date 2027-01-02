@@ -107,7 +107,7 @@ Stdout holds one JSON object and a newline; diagnostics go to stderr. A successf
 
 Check the process exit code even if the response contains page text. A loaded HTTP error page stays available in the session. Its status is in `outcome.http_status` on `open` and `http_status` on `fetch`. A site refusal (exit 6) takes priority over an HTTP error (exit 4). Failed expectations exit 8 and return the evidence.
 
-On exit 6, read `refusal.kind` and `error.guidance` ([refusals](@/docs/identity.md#handling-a-refusal)). If a person can clear a challenge, run `pageon takeover "Review challenge"` in the same session; its `challenge` line says what became of it. A `fetch` has no tab left for that. A [challenge widget](@/docs/identity.md#challenge-widgets) on an ordinary page is in `outcome.challenge`.
+On exit 6, read `refusal.kind` and `error.guidance` ([refusals](@/docs/identity.md#handling-a-refusal)). If a person can clear a challenge, run `pageon takeover "Review challenge"` in the same session; its `challenge` line says what became of it. A `fetch` in a terminal, or with a plugin that [takes handoffs](@/docs/plugins.md), prints or passes on the link itself, waits up to 10 min and goes on with the page. A [challenge widget](@/docs/identity.md#challenge-widgets) on an ordinary page is in `outcome.challenge`.
 
 Help, version and usage errors stay plain text. `audit` and `bench` have JSON reports of their own.
 
@@ -129,6 +129,20 @@ session starts empty, and sessions do not see each other's.
 - **Playwright reads it, and pageon reads Playwright's.** Playwright saves databases with `storageState({ indexedDB: true })`; pageon always does, because many sites, such as those with Firebase, keep the sign-in there.
 - **What is left out** is named in a warning: values that JSON has no place for, such as a key a script may not read, and the storage of a frame below another site.
 - **Private.** It holds sign-ins. Only you can read it, but it is not encrypted.
+
+### Remember a site
+
+`--remember NAME` does both for you: the session starts with what was kept under that name and keeps it
+up to date. A person signs in, or passes a site's check, once.
+
+```sh
+pageon fetch https://shop.example --remember shop
+pageon mcp --remember work
+pageon forget          # lists the names and their sites
+pageon forget shop     # deletes one
+```
+
+The files are in `$XDG_DATA_HOME/pageon/remembered` (`~/.local/share/pageon/remembered`), readable by you only. One session at a time uses a name. A name keeps the profile it was made with (`agent` or `chrome`), because sites bind a passed check to the browser that passed it.
 
 ## Debugging a page
 
@@ -239,6 +253,7 @@ Saves one site as Markdown, within limits (`--limit` 100, `--depth` 3, `--time 1
 | `--plugin DIR` | Add a [plugin](@/docs/plugins.md): a folder of your own that handles requests, pages, actions and secrets, or gives tools. Repeat for more |
 | `--secret NAME@ORIGIN` | A [secret](@/docs/secrets.md) from `PAGEON_SECRET_<NAME>`, bound to an origin; `NAME:totp@ORIGIN` for TOTP |
 | `--file NAME@ORIGIN=PATH` | A file the agent may upload by name, only to that origin |
+| `--remember NAME` | Keep sign-ins and passed checks for the [next session](#remember-a-site) |
 | `--state FILE` · `--save-state FILE` | Start from / save [the state](#saved-state): cookies, localStorage and IndexedDB |
 | `--record FILE` · `--replay FILE` | Record the session; serve it again offline |
 | `--private-network loopback` | Allow localhost and literal loopback IPs. Combine with `--origin` to restrict the port. |

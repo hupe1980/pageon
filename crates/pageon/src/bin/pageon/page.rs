@@ -3,6 +3,7 @@
 use std::process::ExitCode;
 use std::time::Duration;
 
+use pageon::takeover::Driver;
 use pageon::verify::OpenPage;
 use pageon::{
     Action, ActionError, Budget, Dump, Env, Image, Mode, Outcome, PaintError, Read, RemoteTab,
@@ -20,6 +21,8 @@ pub trait Page {
     fn view(&mut self, dump: Dump, budget: Budget) -> Result<String, ExitCode>;
     fn screenshot(&mut self, options: &ScreenshotOptions) -> Result<Image, PaintError>;
     fn crop(&mut self, r: &str, options: &ScreenshotOptions) -> Result<Image, PaintError>;
+    /// The page for a person's live view.
+    fn for_person(&mut self) -> &mut dyn Driver;
     /// The status line, the HTTP status and the site's refusal.
     fn status(&mut self) -> Result<(String, u16, Option<pageon::Refusal>), ExitCode>;
 }
@@ -56,6 +59,10 @@ impl<E: Env> Page for RemoteTab<'_, E> {
 
     fn crop(&mut self, r: &str, options: &ScreenshotOptions) -> Result<Image, PaintError> {
         self.crop(r, MARGIN, options)
+    }
+
+    fn for_person(&mut self) -> &mut dyn Driver {
+        self
     }
 
     fn status(&mut self) -> Result<(String, u16, Option<pageon::Refusal>), ExitCode> {
@@ -110,6 +117,10 @@ impl<E: Env> Page for InProcess<'_, '_, E> {
 
     fn crop(&mut self, r: &str, options: &ScreenshotOptions) -> Result<Image, PaintError> {
         self.tab.crop(r, MARGIN, options)
+    }
+
+    fn for_person(&mut self) -> &mut dyn Driver {
+        self.tab
     }
 
     fn status(&mut self) -> Result<(String, u16, Option<pageon::Refusal>), ExitCode> {

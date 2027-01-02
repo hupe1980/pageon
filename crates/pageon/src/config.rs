@@ -463,6 +463,31 @@ impl Config {
         self.extension(crate::extension::OnHandoff(f))
     }
 
+    /// Hands `page` to a person, and looks afterwards what is left of its challenge. The link
+    /// goes to the handler of [`Config::on_handoff`], an extension or a plugin; `ready` gets it
+    /// when there is none.
+    pub fn hand_over(
+        &self,
+        page: &mut dyn crate::takeover::Driver,
+        reason: &str,
+        at: &str,
+        timeout: std::time::Duration,
+        ready: &mut dyn FnMut(&str),
+    ) -> Result<crate::takeover::Helped, String> {
+        let plugins = self.plugins().map_err(|e| e.to_string())?;
+        let who = crate::takeover::People {
+            plugins: Some(&plugins),
+            live: &crate::takeover::LiveOptions::default(),
+        };
+        crate::takeover::hand_over(who, reason, at.into(), timeout, page, ready).map(|(h, _)| h)
+    }
+
+    /// Whether a handler takes the pages that need a person.
+    pub fn takes_handoffs(&self) -> bool {
+        let handoff = crate::extension::Event::Handoff;
+        self.plugins().is_ok_and(|p| p.has(handoff))
+    }
+
     /// The plugins and extensions together.
     pub(crate) fn plugins(&self) -> Result<Rc<crate::hooks::Plugins>, ConfigError> {
         let all = crate::hooks::Plugins::new(self.plugins.clone(), &self.extensions);

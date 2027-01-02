@@ -98,7 +98,7 @@ The operator sets limits and permissions when starting the server; the agent can
 | Start with a phone's window | `--viewport 390x844`. The agent changes it with the step `resize 1280x720` in `browser_act` |
 | Get downloaded files | `--downloads DIR`: the reply names the [path of each file](@/docs/actions.md#files), which the agent opens with its own tools |
 | Accept page dialogs | `--dialogs accept`. The default dismisses them, and acting tools take a `dialog` answer for one call |
-| Stay signed in across runs | `--save-state state.json`, and `--state state.json` on later runs ([saved state](@/docs/cli.md#saved-state)). Works with `--http` too |
+| Stay signed in across runs | `--remember NAME` ([saved state](@/docs/cli.md#remember-a-site)). Works with `--http` too |
 
 A [sandbox stop](@/docs/security.md#sandbox-limits) returns `isError: true` and
 the error. Check dispatch and any receipt before repeating a write. `browser_open` starts a
@@ -222,7 +222,7 @@ third-party frames and text a person cannot read.
 
 `browser_takeover {"reason": "Please solve the CAPTCHA"}` serves a live view of the tab at a
 loopback URL and returns when the person presses Done. What the person types stays theirs: it
-is not shown to the agent or recorded as a step. After that the session may hold the person's sign-in, so [a page's own writes](@/docs/security.md#page-writes) are held. pageon never solves CAPTCHAs itself, and the
+is not shown to the agent or recorded as a step. After that the session may hold the person's sign-in, so the page's [own writes](@/docs/security.md#page-writes) are held; what the person sends with a click to the site they see goes out. pageon never solves CAPTCHAs itself, and the
 agent's own actions never reach a [challenge widget](@/docs/identity.md#challenge-widgets).
 
 After Done, the reply says what became of a challenge: cleared, still present (do not submit;

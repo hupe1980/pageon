@@ -145,6 +145,7 @@ For an app on this machine, use `Browser(local="localhost:3000")`: the session r
 | `convert` | [Programs](@/docs/documents.md#converters) that read files pageon does not: `{"audio/*": "transcribe"}` |
 | `plugins` | [Plugins](@/docs/plugins.md): the path of a folder or several |
 | `guard` | A [guard](@/docs/security.md#guard) command |
+| `remember` | [A name](@/docs/cli.md#remember-a-site) under which sign-ins and passed checks are kept for the next session |
 | `state`, `save_state` | [Files with the state](@/docs/cli.md#saved-state): cookies, localStorage and IndexedDB |
 | `record`, `replay` | Record the session, or serve one offline |
 | `budget` | [View budget](@/docs/views.md#budgets) in tokens (4,000) |

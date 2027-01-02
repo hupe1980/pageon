@@ -260,8 +260,13 @@ impl crate::takeover::Driver for Drive<'_> {
             .map_err(|e| e.to_string())
     }
 
-    fn input(&mut self, action: Action) -> Result<(), String> {
-        self.0.input(action).map(|_| ()).map_err(|e| e.to_string())
+    fn input(&mut self, action: Action) -> Result<Outcome, String> {
+        self.0.input(action).map_err(|e| e.to_string())
+    }
+
+    fn reload(&mut self) -> Result<Outcome, String> {
+        let url = self.0.current_url().ok_or_else(no_page)?;
+        self.0.open(&url).map_err(|e| e.to_string())
     }
 
     fn gone(&mut self) -> bool {

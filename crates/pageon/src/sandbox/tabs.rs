@@ -180,16 +180,19 @@ impl<E: Env> Sandbox<E> {
         // The broker's own record of the act; which page sends a request is the process's word.
         if action.activates() {
             self.env.note(pageon_env::Note::Acted);
-            // What a person does may sign the session in as them.
-            if person {
-                self.env.note(pageon_env::Note::Identity);
-            }
+        }
+        let by_hand = person && action.activates();
+        if by_hand {
+            self.env.note(pageon_env::Note::Person(true));
         }
         let r: Result<Result<Outcome, ActionError>, SandboxError> = self.call(Op::Act {
             tab: id,
             action,
             person,
         });
+        if by_hand {
+            self.env.note(pageon_env::Note::Person(false));
+        }
         self.last_step = self.serving.recorded.take();
         self.used.extend(self.env.uptime_ms().map(|t| (id, t)));
         let mut result = r.map_err(|e| ActionError::Engine(e.to_string()))?;

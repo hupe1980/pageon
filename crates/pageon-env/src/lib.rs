@@ -24,6 +24,7 @@ pub use deadline::{
     PayloadBudget, command_remaining, give_back, off_the_clock, start_work, take_held,
     with_deadline,
 };
+mod directory;
 mod identity;
 mod import;
 mod live;
@@ -43,6 +44,7 @@ use std::fmt;
 use std::time::Duration;
 
 pub use addr::{Loopback, is_private_host, is_public, private_host_of};
+pub use directory::Check;
 pub use identity::{DEFAULT_TAG, Identity, Purpose, check_tag};
 pub use realtime::{
     EVENTSOURCE, HANDSHAKE, MAX_MESSAGE, MAX_STREAMS, Rt, StreamCall, StreamEvent, StreamKind,
@@ -413,6 +415,9 @@ pub enum Note {
     Acted,
     /// The user's identity entered the session (imported cookies and storage).
     Identity,
+    /// A person's input in the live view of a handoff begins (`true`), or what it did is over.
+    /// They may have signed in: the session is theirs from then on.
+    Person(bool),
 }
 
 /// What the operator's plugins do around the steps of an agent (see [`Env::hooks`]).

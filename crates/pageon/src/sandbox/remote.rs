@@ -101,6 +101,24 @@ impl<E: Env> RemoteTab<'_, E> {
     }
 }
 
+impl<E: Env> crate::takeover::Driver for RemoteTab<'_, E> {
+    fn frame(&mut self) -> Result<Vec<u8>, String> {
+        self.screenshot(&crate::ScreenshotOptions::default())
+            .map(|i| i.bytes)
+            .map_err(|e| e.to_string())
+    }
+
+    fn input(&mut self, action: Action) -> Result<Outcome, String> {
+        self.act_as_person(action).map_err(|e| e.to_string())
+    }
+
+    fn reload(&mut self) -> Result<Outcome, String> {
+        let view = self.observe_full().map_err(|e| e.to_string())?;
+        let url = crate::workflow::view_url(&view).ok_or("the page has no address")?;
+        self.input(Action::Goto(url))
+    }
+}
+
 impl<E: Env> RemoteTab<'_, E> {
     /// Ends the page when its sandbox is about to end (see [`Tab::leave`](crate::Tab::leave)).
     pub fn leave(self) {

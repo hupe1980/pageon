@@ -12,6 +12,7 @@ const PAGES: Record<string, string> = {
     <link rel=alternate hreflang=de href=/de><button onclick="window.open('/lamp/2')">Window</button>
     <a href=/invoice>Invoice</a><button>Nothing</button><button onclick="alert(1);fetch('/save',{method:'POST',body:'x'})">Save</button>`,
   "/lamp/1": "<title>Desk lamp</title><h1>Desk lamp</h1>",
+  "/again": "<p id=out></p><script>out.textContent = localStorage.been ? 'back again' : 'new here'; localStorage.been = 1</script>",
   "/lamp/2": "<title>Floor lamp</title><h1>Floor lamp – ünïcödé 灯</h1>",
 };
 

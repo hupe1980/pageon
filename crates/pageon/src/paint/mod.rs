@@ -918,9 +918,13 @@ impl<E: Env> crate::takeover::Driver for Tab<'_, E> {
             .map_err(|e| e.to_string())
     }
 
-    fn input(&mut self, action: crate::Action) -> Result<(), String> {
-        self.act_as_person(action)
-            .map(|_| ())
+    fn input(&mut self, action: crate::Action) -> Result<crate::Outcome, String> {
+        self.act_as_person(action).map_err(|e| e.to_string())
+    }
+
+    fn reload(&mut self) -> Result<crate::Outcome, String> {
+        let url = self.url().to_string();
+        self.act_as_person(crate::Action::Goto(url))
             .map_err(|e| e.to_string())
     }
 }

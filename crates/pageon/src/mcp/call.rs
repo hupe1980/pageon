@@ -387,33 +387,16 @@ pub(super) fn call_tool(
                     );
                 }
             };
-            let had = challenged(b);
-            let live = match crate::takeover::Live::start(&reason, people.live) {
-                Ok(live) => live,
-                Err(e) => return Ok(takeover_done(surface, b, Err(e), secs, had, false)),
-            };
             let at = b.current_url().unwrap_or_default();
-            let own = people.plugins;
-            let waiting = match own.and_then(|p| p.hand_off(&reason, &had, at, live.url())) {
-                Some(Ok(waiting)) => Some(waiting),
-                Some(Err(why)) => return Ok(nobody(why)),
-                None => {
-                    ready(live.url());
-                    None
-                }
-            };
-            let r = live.wait(
+            let r = crate::takeover::hand_over(
+                people.who,
+                &reason,
+                at,
                 std::time::Duration::from_secs(secs),
                 &mut Drive(b),
-                &mut || {
-                    let answer = waiting.as_ref()?.answer()?;
-                    Some(match answer {
-                        Ok(()) => crate::takeover::Ended::Done,
-                        Err(why) => crate::takeover::Ended::Refused { why },
-                    })
-                },
+                &mut ready,
             );
-            if waiting.is_none()
+            if matches!(r, Ok((_, false)))
                 && let Some(eid) = people.elicit
             {
                 notify(
@@ -421,7 +404,7 @@ pub(super) fn call_tool(
                     "params": {"elicitationId": eid}}),
                 );
             }
-            return Ok(takeover_done(surface, b, r, secs, had, waiting.is_some()));
+            return Ok(takeover_done(surface, b, r, secs));
         }
         "browser_tabs" => return tabs_tool(surface, b, &args),
         "browser_reset" => {
