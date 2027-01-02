@@ -796,6 +796,30 @@ impl Engine {
         out
     }
 
+    /// The words on a canvas now: each with its box as shares of the canvas, and whether it
+    /// runs in another direction than from left to right.
+    pub fn written(&self, realm: usize, canvas: NodeId) -> Vec<(String, [f32; 4], bool)> {
+        let Some(r) = self.realm(realm) else {
+            return Vec::new();
+        };
+        let st = r.st.borrow();
+        let found = st.canvases.elements().find(|(id, _)| *id == canvas);
+        let Some((words, (w, h))) = found.map(|(_, c)| c.written()) else {
+            return Vec::new();
+        };
+        let part = |r: kurbo::Rect| {
+            let share = |v: f64, of: u32| (v / f64::from(of)) as f32;
+            [
+                share(r.x0, w),
+                share(r.y0, h),
+                share(r.width(), w),
+                share(r.height(), h),
+            ]
+        };
+        let words = words.into_iter();
+        words.map(|x| (x.text, part(x.at), x.turned)).collect()
+    }
+
     /// Whether a part of a canvas (`x, y, width, height`, as shares of its size) holds more
     /// than one colour, by at most 16 rows of 128 pixels.
     pub fn is_drawn(&self, realm: usize, canvas: NodeId, part: [f32; 4]) -> bool {

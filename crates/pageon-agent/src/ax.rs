@@ -751,6 +751,9 @@ struct Walker<'a, 'b> {
     table_cells: HashMap<usize, Cell>,
     /// The cell being walked.
     cell: Option<Cell>,
+    /// The canvases with words at or below a node, and those whose words are in the lines.
+    canvases: HashMap<(usize, usize), Vec<usize>>,
+    read: HashSet<(usize, usize)>,
 }
 
 /// The nearest nodes with one of `roles` below `ax`, in order, at most `most`.
@@ -854,6 +857,8 @@ impl<'a, 'b> Walker<'a, 'b> {
             in_lines: false,
             table_cells: HashMap::new(),
             cell: None,
+            canvases: Self::canvases(page),
+            read: HashSet::new(),
         }
     }
 
@@ -930,8 +935,10 @@ impl<'a, 'b> Walker<'a, 'b> {
         };
         // A viewer places each scrap of a line by itself.
         if line.kind == LineKind::DrawnText
+            && line.block.is_some()
             && let Some(last) = target.last_mut()
             && last.kind == LineKind::DrawnText
+            && last.block.is_some()
             && last.depth == line.depth
             && last.landmark == line.landmark
             && last.text.len() + line.text.len() < MAX_TEXT
@@ -983,6 +990,75 @@ impl<'a, 'b> Walker<'a, 'b> {
             off: false,
             spare: self.spare,
             cell: self.cell,
+        }
+    }
+
+    /// Every canvas with words, by itself and by each node around it: one in a box that is a
+    /// single line, as a clickable one, is read with that box.
+    fn canvases(page: &Page) -> HashMap<(usize, usize), Vec<usize>> {
+        let mut out: HashMap<_, Vec<usize>> = HashMap::new();
+        for (f, frame) in page.frames.iter().enumerate() {
+            for (canvas, node) in frame.ax.iter().enumerate() {
+                if prop(node, "written")
+                    .or(prop(node, "writtenUnseen"))
+                    .is_none()
+                {
+                    continue;
+                }
+                let up = |&i: &usize| {
+                    let parent = frame.ax[i].parent_id.as_ref()?;
+                    frame.ax_by_id.get(parent.as_str()).copied()
+                };
+                for at in std::iter::successors(Some(canvas), up).take(MOST_NESTED as usize) {
+                    out.entry((f, at)).or_default().push(canvas);
+                }
+            }
+        }
+        out
+    }
+
+    /// The words that a page wrote on a canvas, below its line. The first rows are worth as
+    /// much as text, the others go first when the view is full.
+    fn written(&mut self, f: usize, ax: usize, ctx: &Ctx, below: bool) {
+        /// Most rows that compete with what else the page shows.
+        const FIRST: usize = 12;
+        let page = self.page;
+        let frame = &page.frames[f];
+        let node = &frame.ax[ax];
+        let rows = |name| prop(node, name).and_then(serde_json::Value::as_array);
+        let (seen, unseen) = (rows("written"), rows("writtenUnseen"));
+        if seen.is_none() && unseen.is_none() {
+            return;
+        }
+        let Some(b) = node.backend_dom_node_id else {
+            return;
+        };
+        let d = frame.by_backend.get(&b).copied();
+        let sight = d.map_or(Visibility::NotRendered, |d| visibility(frame, d));
+        if sight == Visibility::NotRendered {
+            return;
+        }
+        let key = key_str(&page.key(f, b));
+        let in_view = d.is_some_and(|d| in_viewport(page, frame, d));
+        let inner = Ctx {
+            depth: ctx.depth + u16::from(below),
+            behind: ctx.frame_behind || ctx.behind || behind(node),
+            ..ctx.clone()
+        };
+        let all = [(seen, true), (unseen, false)].into_iter();
+        let all = all.flat_map(|(rows, seen)| rows.into_iter().flatten().map(move |r| (r, seen)));
+        for (i, (row, seen)) in all.enumerate() {
+            let Some(text) = row.as_str() else { continue };
+            let (kind, word) = if seen && sight == Visibility::Visible {
+                (LineKind::DrawnText, "drawn-text")
+            } else if tells(text) {
+                (LineKind::HiddenText, "hidden-text")
+            } else {
+                continue;
+            };
+            let text = format!("{word} {}", quote(&clip(&normalize(text), MAX_TEXT)));
+            let l = self.line(format!("t:{key}:{i}"), &inner, kind, word, text, None);
+            self.push(&inner, l, in_view && i < FIRST);
         }
     }
 
@@ -1048,7 +1124,14 @@ impl<'a, 'b> Walker<'a, 'b> {
             self.cell = own.filter(|c| c.row.0 == f);
         }
         self.generated(f, ax, ctx, GENERATED[0]);
+        let before = self.lines.len() + self.modal.len();
         self.walk_node(f, ax, ctx, guard);
+        let shown = self.lines.len() + self.modal.len() > before;
+        for canvas in self.canvases.get(&(f, ax)).cloned().unwrap_or_default() {
+            if self.read.insert((f, canvas)) {
+                self.written(f, canvas, ctx, shown);
+            }
+        }
         self.generated(f, ax, ctx, GENERATED[1]);
         if let Some(around) = grid {
             self.grid = around;

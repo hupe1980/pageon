@@ -4,6 +4,7 @@
 //! - `mod`: the elements, the drawing state and its attributes;
 //! - `raster`: what draws: shapes, strokes, text, clips, compositing, shadows;
 //! - `path`: `Path2D` and path building; `paint`: colours, gradients, patterns;
+//! - `words`: what was written, for who reads the page;
 //! - `image`: `drawImage`, `ImageBitmap`, `ImageData`, PNG, and the memory all of it may hold.
 //!
 //! `filter` is absent.
@@ -25,6 +26,7 @@ mod image;
 mod paint;
 mod path;
 mod raster;
+mod words;
 
 pub use image::{Bitmap, canvas_draw_image, canvas_image_data, image_bitmap, image_data};
 pub(crate) use image::{
@@ -37,6 +39,8 @@ pub use raster::{canvas_draw_path, canvas_rect, canvas_text, text_metrics};
 use image::Budget;
 use paint::Style;
 use raster::Clip;
+pub(crate) use words::Word;
+use words::Words;
 
 /// The deepest `save()`; one past it keeps nothing.
 const MAX_SAVED: usize = 1 << 14;
@@ -110,6 +114,8 @@ pub struct Canvas {
     bitmap: Option<Bitmap>,
     /// The picture found no room in the realm's memory: the context counts as lost.
     lost: bool,
+    /// What was written on it.
+    words: Words,
     path: Path,
     state: State,
     stack: Vec<State>,
@@ -119,6 +125,11 @@ impl Canvas {
     /// The picture: width, height and premultiplied RGBA; `None` until something is drawn.
     pub(crate) fn picture(&self) -> Option<(u32, u32, &[u8])> {
         self.bitmap.as_ref().map(cloned)
+    }
+
+    /// The words on it now, and its size.
+    pub(crate) fn written(&self) -> (Vec<Word>, (u32, u32)) {
+        (self.words.now(), self.size)
     }
 
     /// Whether its picture found no memory.

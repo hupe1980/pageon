@@ -109,6 +109,15 @@ impl From<Color> for Ink {
 }
 
 impl Ink {
+    /// Whether nothing below it can be seen.
+    pub(super) fn hides(&self) -> bool {
+        match &self.paint {
+            PaintType::Solid(c) => c.components[3] >= 1.0,
+            PaintType::Gradient(g) => g.stops.iter().all(|s| s.color.components[3] >= 1.0),
+            PaintType::Image(_) => false,
+        }
+    }
+
     pub(super) fn image(px: Arc<Pixmap>, sampler: ImageSampler, transform: Affine) -> Self {
         let image = ImageSource::Pixmap(px);
         Self {

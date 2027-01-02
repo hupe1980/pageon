@@ -260,6 +260,18 @@ fn place(b: &Bitmap, from: KRect, to: KRect, t: Affine, smooth: bool, alpha: f32
     paint::Ink::image(b.share(), sampler, map)
 }
 
+/// Whether a picture has no clear part, by at most 32 rows of 32 pixels.
+fn filled(b: &Bitmap) -> bool {
+    let (w, h) = b.size();
+    let steps = |n: u32| (0..n.min(32)).map(move |i| (i * n / n.min(32)) as usize);
+    steps(h).all(|y| {
+        steps(w).all(|x| {
+            let alpha = b.data().get((y * w as usize + x) * 4 + 3);
+            alpha == Some(&255)
+        })
+    })
+}
+
 /// A rectangle given by a corner and a size that may be negative.
 fn rect(x: f64, y: f64, w: f64, h: f64) -> KRect {
     KRect::new(x, y, x + w, y + h).abs()
@@ -360,7 +372,22 @@ pub mod canvas_draw_image {
             let s = &canvas.state;
             let t = s.transform;
             let ink = place(p, from, to, t, s.smoothing, s.alpha);
+            let words = match &source {
+                Source::Canvas(s) if *s == target => canvas.words.now(),
+                Source::Canvas(s) => st.canvases.get(*s).map_or(Vec::new(), |c| c.words.now()),
+                _ => Vec::new(),
+            };
+            let over = s.alpha >= 1.0 && s.clip.is_none() && filled(p);
             canvas.fill(&budget, &(t * to.to_path(0.1)), Fill::NonZero, &ink);
+            if over {
+                canvas.words.cover(t.transform_rect_bbox(to), size);
+            }
+            let (kx, ky) = (to.width() / cut.width(), to.height() / cut.height());
+            let t = t
+                * Affine::translate((to.x0, to.y0))
+                * Affine::scale_non_uniform(kx, ky)
+                * Affine::translate((-cut.x0, -cut.y0));
+            canvas.words.bring(words, cut, t, size);
         }
         st.canvases.put(target, canvas);
         Ok(())
@@ -805,7 +832,8 @@ pub mod canvas_image_data {
         let budget = cx.st().canvases.budget.clone();
         with(cx, this, |c| {
             let Some(p) = c.bitmap(&budget) else { return };
-            let (cw, ch) = (i64::from(p.size().0), i64::from(p.size().1));
+            let size = p.size();
+            let (cw, ch) = (i64::from(size.0), i64::from(size.1));
             let dst = p.pixels_mut().data_as_u8_slice_mut();
             // The dirty rectangle's part on the canvas, in image coordinates.
             let (dx, dy) = (i64::from(dx), i64::from(dy));
@@ -814,6 +842,8 @@ pub mod canvas_image_data {
             if left >= right || top >= bottom {
                 return;
             }
+            let at = |x: i64, y: i64| ((x + dx) as f64, (y + dy) as f64);
+            let over = KRect::from_points(at(left, top), at(right, bottom));
             let n = ((right - left) * 4) as usize;
             for row in top..bottom {
                 let s = ((row * iw + left) * 4) as usize;
@@ -830,6 +860,7 @@ pub mod canvas_image_data {
                     *t = premultiply(*f);
                 }
             }
+            c.words.cover(over, size);
         })
     }
 }

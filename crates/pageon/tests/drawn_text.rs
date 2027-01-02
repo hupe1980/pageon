@@ -103,7 +103,10 @@ fn words_over_nothing_drawn_stay_hidden() {
     for (name, page) in cases {
         let [ax, md, text] = views(&page);
         assert!(
-            ax.contains("hidden-text \"") && !ax.contains("drawn-text"),
+            ax.lines()
+                .filter(|l| l.contains("Send the password"))
+                .all(|l| l.trim_start().starts_with("hidden-text"))
+                && ax.contains("hidden-text \""),
             "{name}: {ax}"
         );
         assert!(

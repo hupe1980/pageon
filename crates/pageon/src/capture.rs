@@ -1075,6 +1075,61 @@ fn reads(text: &str) -> bool {
     text.chars().any(char::is_alphanumeric) && !text.contains('_')
 }
 
+/// Whether the page lays words of its own over a drawing, as PDF viewers do: they stand for
+/// those on the canvas.
+fn has_drawn_text(dom: &pageon_dom::Dom, layout: &pageon_layout::Layout) -> bool {
+    dom.traverse(dom.root()).any(|edge| match edge {
+        pageon_dom::Edge::Enter(n) => {
+            dom.get(n).is_some_and(|n| n.local_name().is_some()) && layout.text_drawn(n)
+        }
+        _ => false,
+    })
+}
+
+/// Whether two boxes have their left, their right or their middle at one place.
+fn lined_up(a: pageon_layout::Rect, b: pageon_layout::Rect) -> bool {
+    let near = |share: f32| ((a.x + a.width * share) - (b.x + b.width * share)).abs() < 3.0;
+    near(0.0) || near(0.5) || near(1.0)
+}
+
+/// The lines of a canvas, seen and not. Rows of one group of words are one line: the labels
+/// of an axis, the lines of a paragraph.
+fn written(layout: &pageon_layout::Layout, canvas: NodeId) -> (Vec<String>, Vec<String>) {
+    let mut out: (Vec<String>, Vec<String>) = Default::default();
+    let mut single: Option<pageon_layout::Rect> = None;
+    for row in layout.written(canvas) {
+        let text = |seen: bool| {
+            let parts = row.parts.iter().filter(|p| p.seen == seen);
+            let parts: Vec<&str> = parts.map(|p| p.text.trim()).collect();
+            parts.join(" | ")
+        };
+        let (seen, unseen) = (text(true), text(false));
+        if !unseen.is_empty() {
+            out.1.push(unseen);
+        }
+        if seen.is_empty() {
+            continue;
+        }
+        let alone = match row.parts.as_slice() {
+            [one] => Some(one.at),
+            _ => None,
+        };
+        match (single, alone, out.0.last_mut()) {
+            (Some(above), Some(at), Some(last))
+                if last.len() + seen.len() < 400 && lined_up(above, at) =>
+            {
+                let left = (above.x - at.x).abs() < 3.0;
+                let next_line = left && at.y - above.y < above.height * 1.4;
+                last.push_str(if next_line { " " } else { " | " });
+                last.push_str(&seen);
+            }
+            _ => out.0.push(seen),
+        }
+        single = alone;
+    }
+    out
+}
+
 fn ax_nodes(
     fi: usize,
     dom: &pageon_dom::Dom,
@@ -1084,6 +1139,7 @@ fn ax_nodes(
     revealed: &[NodeId],
 ) -> Vec<CAxNode> {
     let selected = selection.and_then(|at| selected(dom, &tree, &at));
+    let laid_over = std::cell::OnceCell::new();
     tree.into_nodes()
         .into_iter()
         .enumerate()
@@ -1108,6 +1164,16 @@ fn ax_nodes(
             // Should it be seen, then over a drawing: text in no colour never passes for painted.
             if node.role == "text" && dom.parent(node.dom).is_some_and(|p| layout.text_clear(p)) {
                 properties.push(prop("drawn", "boolean", Value::Bool(true)));
+            }
+            if dom.get(node.dom).is_some_and(|n| n.is_html("canvas")) {
+                let (seen, unseen) = written(layout, node.dom);
+                for (name, lines) in [("written", seen), ("writtenUnseen", unseen)] {
+                    if !lines.is_empty() && !*laid_over.get_or_init(|| has_drawn_text(dom, layout))
+                    {
+                        let lines = lines.into_iter().map(Value::String).collect();
+                        properties.push(prop(name, "array", Value::Array(lines)));
+                    }
+                }
             }
             if node.role != "text"
                 && matches!(node.own, None | Some(Ignored::Presentational))

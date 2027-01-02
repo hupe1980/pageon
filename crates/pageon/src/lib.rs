@@ -226,6 +226,10 @@ impl pageon_layout::Drawings for LiveDrawings {
     fn drawn(&self, canvas: NodeId, part: [f32; 4]) -> bool {
         self.ask(|e| e.is_drawn(self.realm, canvas, part))
     }
+
+    fn written(&self, canvas: NodeId) -> Vec<(String, [f32; 4], bool)> {
+        self.ask(|e| e.written(self.realm, canvas))
+    }
 }
 
 impl std::fmt::Debug for LiveDoc {
