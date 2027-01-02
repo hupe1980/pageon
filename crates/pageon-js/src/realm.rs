@@ -886,6 +886,10 @@ pub struct State {
     pub news: Option<Value>,
     /// Its place at the databases of its site, once it used IndexedDB.
     pub idb: Option<Rc<crate::indexeddb::Seat>>,
+    /// The version of a service worker that runs here.
+    pub service: Option<Rc<pageon_net::service_workers::Version>>,
+    /// The function that takes news of service workers (`dom/service_workers`).
+    pub service_news: Option<Value>,
     /// The session's network state (cookies, storage).
     pub net: Rc<RefCell<pageon_net::Net>>,
     /// The navigation the document asked for, if any.
@@ -1148,6 +1152,8 @@ pub enum Done {
         /// Which of its requests (`open()` and `abort()` start a new count).
         generation: u32,
     },
+    /// A script of a service worker that is installed: of which, and the import asked for.
+    Service(u64, Option<String>),
 }
 
 /// A script request waiting to be sent.
@@ -1204,6 +1210,8 @@ pub struct Shared {
     pub clipboard_changed: bool,
     /// The page asked for what it did not copy, and did not get it.
     pub clipboard_kept: bool,
+    /// The service workers that run here, and what they are asked.
+    pub service: crate::dom::service_workers::Service,
     /// Passkey calls waiting for the environment.
     pub passkey_calls: std::collections::VecDeque<crate::dom::credentials::Waiting>,
     /// Inserted scripts and dynamic imports, run before other tasks.
@@ -1334,6 +1342,11 @@ impl Shared {
         (((self.now + delay.max(0.0)) * 1000.0) as u64, self.seq)
     }
 
+    /// Whether the page waits for nothing that this work does ([`Service::behind`]).
+    pub(crate) fn behind(&self, j: &Parked) -> bool {
+        matches!(j, Parked::Request(p) if self.service.behind(p))
+    }
+
     /// Queues a message as a task due now.
     pub fn post(&mut self, m: Mail) {
         let due = self.stamp(0.0);
@@ -1364,6 +1377,26 @@ impl Shared {
             .values()
             .filter(|m| matches!(m, Mail::Answer(_)))
             .count()
+    }
+
+    /// The next task of one realm, and whether it is in `mail`.
+    pub fn next_task_of(&self, realm: usize) -> Option<(Due, bool)> {
+        let of = |m: &Mail| match m {
+            Mail::Worker(crate::dom::workers::Mail::ToWorker { realm: r, .. })
+            | Mail::Port { realm: r, .. }
+            | Mail::Cast { realm: r, .. }
+            | Mail::Idb { realm: r, .. }
+            | Mail::News { realm: r, .. } => *r == realm,
+            Mail::Answer(p) => p.realm == realm,
+            Mail::Worker(_) | Mail::Frame(_) => false,
+        };
+        let mail = self.mail.iter().find(|(_, m)| of(m));
+        let timer = self.timers.iter().find(|(_, t)| t.realm == realm);
+        let (mail, timer) = (
+            mail.map(|(k, _)| (*k, true)),
+            timer.map(|(k, _)| (*k, false)),
+        );
+        mail.into_iter().chain(timer).min()
     }
 
     /// The next task, and whether it is in `mail`. An idle callback lets the other tasks due

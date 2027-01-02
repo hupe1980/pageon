@@ -316,3 +316,46 @@ fn parsed_scripts_say_how_they_loaded() {
     ])));
     assert_eq!(out(&open(&s)), "load;error;deferred;");
 }
+
+/// `sandbox` in a response's policy holds as it does on an `<iframe>`.
+#[test]
+fn a_response_may_sandbox_its_page() {
+    let body = format!(
+        "{LOG}<script nonce=n>log(origin); try {{ localStorage.x = 1 }} catch (e) {{ log(e.name) }}
+         try {{ navigator.serviceWorker }} catch (e) {{ log(e.name) }}</script>"
+    );
+    let s = session("sandbox allow-scripts", &body, vec![]);
+    assert_eq!(out(&open(&s)), "null;SecurityError;SecurityError;");
+    let s = session("sandbox", &body, vec![]);
+    let tab = open(&s);
+    assert_eq!(out(&tab), "");
+    // Two policies: only what both allow. A `<meta>` has no say.
+    let both = "sandbox allow-scripts allow-same-origin, sandbox allow-scripts";
+    let s = session(both, &body, vec![]);
+    assert!(out(&open(&s)).starts_with("null;"));
+    let meta = format!(
+        "<meta http-equiv=content-security-policy content='sandbox'>{LOG}<script nonce=n>log(origin)</script>"
+    );
+    let s = session("img-src *", &meta, vec![]);
+    assert_eq!(out(&open(&s)), "https://a.test;");
+}
+
+#[test]
+fn a_dedicated_worker_has_the_policies_its_script_came_with() {
+    let body = format!(
+        "{LOG}<script nonce=n>for (const type of ['classic', 'module'])
+         new Worker('/w.js', {{type}}).onmessage = e => log(e.data);</script>"
+    );
+    let strict = page(
+        "https://a.test/w.js",
+        200,
+        &[
+            ("content-type", "text/javascript"),
+            ("content-security-policy", "connect-src 'none'"),
+        ],
+        "fetch('/data').then(() => postMessage('SENT'), () => postMessage('held'))",
+    );
+    let s = session("img-src *", &body, vec![strict.clone(), strict]);
+    assert_eq!(out(&open(&s)), "held;held;");
+    assert!(!s.env().urls().iter().any(|u| u.contains("/data")));
+}

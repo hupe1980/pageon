@@ -221,17 +221,40 @@ fn context_of(cx: &Cx<'_, '_, '_>, realm: usize, own: u32) -> u32 {
         .unwrap_or(own)
 }
 
-/// Takes the `MessagePort`s out of a transfer list (all checked before any moves): each
-/// leaves its document, its object there closed, and travels as a page-wide id. A port may
-/// come from a same-origin frame's realm. Returns the ids and the rest of the list. `sender`
-/// is the port posting, which cannot carry itself.
-pub(crate) fn take_ports(
+/// Writes a message for another document, a worker or a port: a structured clone of `value`
+/// with what `transfer` moves, and the page-wide ids of the `MessagePort`s among it. `sender`
+/// is the port posting, which cannot carry itself. [`receive`] reads it.
+pub(crate) fn send(
     cx: &mut Cx<'_, '_, '_>,
+    value: &Value,
     transfer: Vec<Value>,
     sender: Option<u32>,
-) -> R<(Vec<u64>, Vec<Value>)> {
+) -> R<(Vec<u8>, Vec<u64>)> {
+    let (found, ports, rest) = ports_of(cx, transfer, sender)?;
+    let data = crate::dom::session::serialize_transfer(cx, value, &rest, ports)?;
+    Ok((data, take_ports(cx, found)?))
+}
+
+/// Reads a message that [`send`] wrote: its value and its ports, now this document's.
+pub(crate) fn receive(cx: &mut Cx<'_, '_, '_>, data: &[u8], ports: &[u64]) -> R<(Value, Vec<u32>)> {
+    let ports = adopt_ports(cx, ports);
+    let objects = ports.iter().map(|p| {
+        let o = cx.wrap(Obj::Slab(*p));
+        v8::Global::new(cx.scope, o)
+    });
+    let objects = objects.collect();
+    let value = crate::dom::session::deserialize_with(cx, data, objects)?;
+    Ok((value, ports))
+}
+
+/// Ports by realm and slab id, their objects, and the other things of a transfer list.
+type Listed = (Vec<(usize, u32)>, Vec<Value>, Vec<Value>);
+
+/// The `MessagePort`s of a transfer list, each free to move. A port may come from a
+/// same-origin frame's realm.
+fn ports_of(cx: &mut Cx<'_, '_, '_>, transfer: Vec<Value>, sender: Option<u32>) -> R<Listed> {
     let mut found: Vec<(usize, u32)> = Vec::new();
-    let mut rest = Vec::new();
+    let (mut objects, mut rest) = (Vec::new(), Vec::new());
     for t in transfer {
         let v = cx.local(&t);
         let at = match crate::cv::foreign_slab(cx, v, Iface::MessagePort) {
@@ -261,11 +284,12 @@ pub(crate) fn take_ports(
             ));
         }
         found.push(at);
+        objects.push(t);
     }
     if found.is_empty() {
-        return Ok((Vec::new(), rest));
+        return Ok((found, objects, rest));
     }
-    let (frames, own) = crate::frames::frame_of(cx);
+    let (frames, _) = crate::frames::frame_of(cx);
     let mut fresh = 0;
     for &(r, id) in &found {
         if port_at(cx, r, id, |p| p.global.is_none())? {
@@ -281,6 +305,16 @@ pub(crate) fn take_ports(
             ),
         ));
     }
+    Ok((found, objects, rest))
+}
+
+/// Moves ports out of their documents: their objects there are closed, and each travels as a
+/// page-wide id.
+fn take_ports(cx: &mut Cx<'_, '_, '_>, found: Vec<(usize, u32)>) -> R<Vec<u64>> {
+    if found.is_empty() {
+        return Ok(Vec::new());
+    }
+    let (frames, own) = crate::frames::frame_of(cx);
     let mut ids = Vec::with_capacity(found.len());
     for (realm, id) in found {
         let (peer, global, waiting) = port_at(cx, realm, id, |p| {
@@ -317,8 +351,13 @@ pub(crate) fn take_ports(
         };
         // What waited at the port travels with it (serialized here; same engine).
         let mut moved = Vec::with_capacity(waiting.len());
-        for (v, _) in waiting {
-            moved.push((crate::dom::session::serialize(cx, &v)?, Vec::new()));
+        for (v, inner) in waiting {
+            let inner = inner.iter().map(|p| {
+                let o: v8::Local<'_, v8::Value> = cx.wrap(Obj::Slab(*p)).into();
+                cx.keep(o)
+            });
+            let inner = inner.collect();
+            moved.push(send(cx, &v, inner, None)?);
         }
         let mut f = frames.borrow_mut();
         if let Some(link) = f.ports.get_mut(g as usize) {
@@ -327,12 +366,12 @@ pub(crate) fn take_ports(
         }
         ids.push(g);
     }
-    Ok((ids, rest))
+    Ok(ids)
 }
 
 /// Makes the ports a message carried into this document's objects: each takes over what
 /// arrived for it on the way.
-pub(crate) fn adopt_ports(cx: &mut Cx<'_, '_, '_>, ids: &[u64]) -> Vec<u32> {
+fn adopt_ports(cx: &mut Cx<'_, '_, '_>, ids: &[u64]) -> Vec<u32> {
     let (frames, own) = crate::frames::frame_of(cx);
     let mut out = Vec::with_capacity(ids.len());
     for &g in ids {
@@ -352,8 +391,7 @@ pub(crate) fn adopt_ports(cx: &mut Cx<'_, '_, '_>, ids: &[u64]) -> Vec<u32> {
             std::mem::take(&mut link.pending)
         };
         for (bytes, inner) in pending {
-            if let Ok(v) = crate::dom::session::deserialize(cx, &bytes) {
-                let inner = adopt_ports(cx, &inner);
+            if let Ok((v, inner)) = receive(cx, &bytes, &inner) {
                 let _ = port(cx, slab, |p| p.waiting.push((v, inner)));
             }
         }
@@ -406,10 +444,9 @@ pub(crate) fn port_arrived(cx: &mut Cx<'_, '_, '_>, g: u64, data: Vec<u8>, ports
     let home = frames.borrow().ports.get(g as usize).and_then(|l| l.home);
     match home {
         Some((ctx, realm, slab)) if ctx == own && realm == cx.realm.id => {
-            let Ok(v) = crate::dom::session::deserialize(cx, &data) else {
+            let Ok((v, inner)) = receive(cx, &data, &ports) else {
                 return;
             };
-            let inner = adopt_ports(cx, &ports);
             let _ = arrive(cx, slab, v, inner);
         }
         _ => {
@@ -513,19 +550,19 @@ pub mod message_port {
                     == Some(peer)
             })
         });
-        let (ports, rest) = take_ports(cx, transfer, Some(id))?;
+        let (data, ports) = send(cx, &message, transfer, Some(id))?;
         if closed || doomed {
             return Ok(());
         }
         if let Some(g) = global {
-            let data = crate::dom::session::serialize_transfer(cx, &message, &rest)?;
             send_remote(cx, g, data, ports);
             return Ok(());
         }
-        let data = crate::dom::session::structured_clone(cx, &message, &rest)?;
-        let ports = adopt_ports(cx, &ports);
         match peer {
-            Some(peer) => arrive(cx, peer, data, ports),
+            Some(peer) => {
+                let (data, ports) = receive(cx, &data, &ports)?;
+                arrive(cx, peer, data, ports)
+            }
             None => Ok(()),
         }
     }

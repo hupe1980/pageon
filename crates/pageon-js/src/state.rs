@@ -237,7 +237,7 @@ fn record_out<'s>(
             (k, false) => r.key = Some(k),
         }
     }
-    let v = deserialize_in(scope, value).ok()?;
+    let v = deserialize_in(scope, value, Vec::new()).ok()?;
     let v = v8::Local::new(scope, &v);
     match pack(scope, tools, v)? {
         (v, true) => r.value_encoded = Some(v),
@@ -346,7 +346,7 @@ fn record_in<'s>(
             _ => keys.extend(encode(scope, found).map(|k| (*index, k))),
         }
     }
-    let bytes = serialize_in(scope, value).ok()?;
+    let bytes = serialize_in(scope, value, Vec::new()).ok()?;
     Some((key, bytes.into(), keys))
 }
 

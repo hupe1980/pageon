@@ -120,7 +120,7 @@ pub use pageon_js::{DragKind, Dragged};
 pub use pageon_js::{PageError, PageErrorKind};
 pub use pageon_layout::{Layout, Pixmap, Rect, Viewport, Visibility};
 pub use pageon_net::{
-    Cookie, Dest, Outcome as RequestOutcome, RequestEntry, SameSite, StorageState,
+    Cookie, Dest, Outcome as RequestOutcome, RequestEntry, SameSite, ServiceWorkers, StorageState,
 };
 pub use pageon_net::{Refusal, RefusalKind};
 pub use paint::{Area, Format, Image, PaintError, Provenance, ScreenshotOptions, image_tokens};
@@ -180,6 +180,8 @@ pub struct Document {
     pub(crate) source: Option<&'static str>,
     /// The site's AI usage preferences (`Content-Usage`, from the response or robots.txt).
     pub(crate) usage: Option<String>,
+    /// How old the copy is that a service worker of the site gave for the document (ms).
+    pub(crate) kept: Option<u64>,
     /// The response's `Link` header (empty: none).
     pub(crate) link: String,
     /// The sites whose requests by the page the policy refused.
@@ -575,6 +577,7 @@ pub(crate) fn parse_without_frames(html: &str, base_url: &str) -> Document {
         context: 0,
         source: None,
         usage: None,
+        kept: None,
         link: String::new(),
         held: Vec::new(),
         laid_out: std::cell::RefCell::default(),
@@ -741,6 +744,16 @@ impl Document {
         self.refusal.as_ref()
     }
 
+    /// How old the page is, when the site's service worker gave a copy it had kept.
+    pub(crate) fn copy_age(&self) -> Option<String> {
+        let s = self.kept? / 1000;
+        Some(match s {
+            0..60 => format!("{s} s old"),
+            60..3600 => format!("{} min old", s / 60),
+            _ => format!("{} h old", s / 3600),
+        })
+    }
+
     /// The page's status line.
     pub fn status_line(&self) -> String {
         let s = self.summary;
@@ -749,6 +762,7 @@ impl Document {
             self.source.map(|src| format!(" · read as {src}")),
             (s.pages > 0).then(|| format!(" · {} page(s)", s.pages)),
             self.usage.as_ref().map(|u| format!(" · usage {u}")),
+            self.copy_age().map(|age| format!(" · offline copy, {age}")),
             (s.redirects > 0).then(|| format!(" · {} redirect(s)", s.redirects)),
             (s.stylesheets + s.stylesheets_failed > 0)
                 .then(|| format!(" · {} stylesheet(s)", s.stylesheets)),

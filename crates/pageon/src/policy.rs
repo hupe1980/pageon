@@ -939,6 +939,7 @@ fn matters(dest: pageon_net::Dest) -> bool {
             | Dest::WebSocket
             | Dest::EventSource
             | Dest::Worker
+            | Dest::ServiceWorker
     )
 }
 
@@ -1027,6 +1028,7 @@ pub(crate) fn note_withheld(sites: &mut Vec<String>, requests: &[crate::RequestE
                 | Dest::WebSocket
                 | Dest::EventSource
                 | Dest::Worker
+                | Dest::ServiceWorker
         );
         // What the page before sent at last says nothing about this one.
         if !content

@@ -393,7 +393,7 @@ host! {
         let handler = args.get(3).is_true();
         // `handleEvent` is for listeners only.
         let f = if handler && !args.get(0).is_function() { None } else { cx.invoke(&f, this, &[event])? };
-        cv::clean_up_after_listener(cx);
+        cv::clean_up(cx);
         settle(cx);
         Ok(Out::Num(match f {
             None if !handler || args.get(0).is_function() => 1.0,

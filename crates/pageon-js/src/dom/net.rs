@@ -5,9 +5,11 @@
 //! order, through the session's `pageon-net` state (cookies, CORS, the egress policy); see
 //! `Engine::settle`. Responses arrive as tasks on the virtual clock.
 
+use pageon_net::caches::Kept;
 use pageon_net::csp::Pass;
 use pageon_net::{
-    Credentials, Dest, FetchError, FetchRequest, Fetched, Mode, Redirect, ReferrerPolicy,
+    CacheMode, Credentials, Dest, FetchError, FetchRequest, Fetched, Kind, Mode, Redirect,
+    ReferrerPolicy,
 };
 use url::Url;
 
@@ -53,9 +55,14 @@ pub struct RequestData {
     redirect: Redirect,
     referrer: Referrer,
     referrer_policy: Option<ReferrerPolicy>,
+    cache: CacheMode,
+    integrity: String,
+    keepalive: bool,
     signal: u32,
     /// The promise of the `fetch()` this request belongs to.
     pub(super) resolver: Option<v8::Global<v8::PromiseResolver>>,
+    /// The request of a page that a service worker was asked for (its body is `body`).
+    original: Option<Box<FetchRequest>>,
 }
 
 /// Whose address a request gives.
@@ -80,6 +87,10 @@ pub struct ResponseData {
     status_text: String,
     pub(super) headers: u32,
     pub(super) body: Body,
+    /// What no script sees of an opaque one.
+    hidden: Option<std::rc::Rc<pageon_net::Hidden>>,
+    /// It was kept since then in a cache of the site.
+    kept: Option<u64>,
 }
 
 /// An `AbortSignal`.
@@ -131,6 +142,10 @@ pub struct XhrData {
     generation: u32,
     /// When the request in flight was sent, and the timer of its `timeout`.
     in_flight: Option<(f64, u32)>,
+    /// `upload`, once asked for.
+    upload: Option<u32>,
+    /// The size of a body whose sending `upload` was not told the end of.
+    uploading: Option<f64>,
 }
 
 fn illegal() -> Error {
@@ -336,14 +351,37 @@ fn null_body(status: u16) -> bool {
     matches!(status, 101 | 103 | 204 | 205 | 304)
 }
 
+/// A `Request` that a same-origin frame made: its data, headers and body, which is used from
+/// now on.
+fn foreign_request(
+    cx: &mut Cx<'_, '_, '_>,
+    v: v8::Local<'_, v8::Value>,
+) -> Option<(RequestData, Vec<(String, String)>)> {
+    let (realm, id) = cv::foreign_slab(cx, v, Iface::Request)?;
+    let of = cx.realm.shared.borrow().realms.get(realm)?.upgrade()?;
+    let mut st = of.st.borrow_mut();
+    let Some(Slot::Request(r)) = st.slot_mut(id) else {
+        return None;
+    };
+    let mut data = (**r).clone();
+    data.body = r.body.take();
+    // Its signal is the frame's.
+    data.original = None;
+    let Some(Slot::Headers(h)) = st.slot(data.headers) else {
+        return None;
+    };
+    Some((data, h.list.clone()))
+}
+
 fn request_data(cx: &mut Cx<'_, '_, '_>, input: &Value, init: RequestInit) -> R<RequestData> {
     let iv = cx.local(input);
+    let foreign = foreign_request(cx, iv);
     let base = match cv::unwrap_any(cx, iv) {
         Some((Obj::Slab(id), Iface::Request)) => Some(slot(cx, id, |s| match s {
             Slot::Request(r) => Some((**r).clone()),
             _ => None,
         })?),
-        _ => None,
+        _ => foreign.as_ref().map(|(data, _)| data.clone()),
     };
     let url = match &base {
         Some(b) => b.url.clone(),
@@ -360,16 +398,35 @@ fn request_data(cx: &mut Cx<'_, '_, '_>, input: &Value, init: RequestInit) -> R<
     let mut method = base
         .as_ref()
         .map_or_else(|| "GET".to_string(), |b| b.method.clone());
-    let mut headers = base
-        .as_ref()
-        .map(|b| header_list(cx, b.headers))
-        .unwrap_or_default();
+    let mut headers = match &foreign {
+        Some((_, list)) => list.clone(),
+        None => base
+            .as_ref()
+            .map(|b| header_list(cx, b.headers))
+            .unwrap_or_default(),
+    };
     let mut mode = base.as_ref().map_or(Mode::Cors, |b| b.mode);
     let mut credentials = base
         .as_ref()
         .map_or(Credentials::SameOrigin, |b| b.credentials);
+    // What a worker passes on as it is stays the page's request.
+    let original = base.as_ref().and_then(|b| b.original.clone()).filter(|_| {
+        init.method.is_none()
+            && init.mode.is_none()
+            && init.headers.is_none()
+            && init.redirect.is_none()
+            && init.referrer.is_none()
+            && init.referrer_policy.is_none()
+            && init.cache.is_none()
+            && init.integrity.is_none()
+            && !matches!(init.body, Some(Some(_)))
+    });
+    if original.is_none() && mode == Mode::Navigate {
+        mode = Mode::SameOrigin;
+    }
     let mut redirect = base.as_ref().map_or(Redirect::Follow, |b| b.redirect);
-    let mut signal = base.as_ref().map(|b| b.signal);
+    let own = base.as_ref().filter(|_| foreign.is_none());
+    let mut signal = own.map(|b| b.signal);
     if let Some(m) = &init.method {
         method = normalize_method(m)?;
     }
@@ -429,6 +486,20 @@ fn request_data(cx: &mut Cx<'_, '_, '_>, input: &Value, init: RequestInit) -> R<
             )));
         }
     }
+    let mut cache = base.as_ref().map_or(CacheMode::Default, |b| b.cache);
+    if let Some(c) = &init.cache {
+        cache = CacheMode::parse(c).unwrap_or_default();
+    }
+    if cache == CacheMode::OnlyIfCached && mode != Mode::SameOrigin {
+        return Err(Error::Type(
+            "'only-if-cached' can be set only with 'same-origin' mode".into(),
+        ));
+    }
+    let integrity = init.integrity.clone().unwrap_or_else(|| {
+        let own = base.as_ref().map(|b| b.integrity.clone());
+        own.unwrap_or_default()
+    });
+    let keepalive = base.as_ref().is_some_and(|b| b.keepalive);
     let guard = if mode == Mode::NoCors {
         Guard::RequestNoCors
     } else {
@@ -472,7 +543,15 @@ fn request_data(cx: &mut Cx<'_, '_, '_>, input: &Value, init: RequestInit) -> R<
         Some(s) => s,
         None => new_signal(cx),
     };
-    if inherited && let Some((from, _)) = cv::unwrap_any(cx, iv) {
+    if inherited && let Some((data, _)) = foreign {
+        if matches!(data.body, Body::Used) {
+            return Err(Error::Type(
+                "Cannot construct a Request with a Request object that has already been used."
+                    .into(),
+            ));
+        }
+        body = data.body;
+    } else if inherited && let Some((from, _)) = cv::unwrap_any(cx, iv) {
         body = bodies::hand_over(cx, from)?;
     }
     let headers = new_headers(cx, headers, guard);
@@ -486,8 +565,12 @@ fn request_data(cx: &mut Cx<'_, '_, '_>, input: &Value, init: RequestInit) -> R<
         redirect,
         referrer,
         referrer_policy,
+        cache,
+        integrity,
+        keepalive: init.keepalive.unwrap_or(keepalive),
         signal,
         resolver: None,
+        original,
     })
 }
 
@@ -514,6 +597,120 @@ fn response_obj(cx: &mut Cx<'_, '_, '_>, f: Fetched) -> Obj {
             } else {
                 Body::bytes(f.body)
             },
+            hidden: f.hidden,
+            kept: f.kept,
+        })),
+    )
+}
+
+/// Whether the body of the `Response` `id` is at hand, or a stream that has to be read.
+pub(super) fn whole(cx: &Cx<'_, '_, '_>, id: u32) -> R<bool> {
+    slot(cx, id, |s| match s {
+        Slot::Response(r) => Some(!matches!(r.body, Body::Stream(_))),
+        _ => None,
+    })
+}
+
+/// The `Response` `id` as a cache keeps it, or a service worker answers with it: its body is
+/// used then. `bytes`: what its stream gave. `at`: now, for a cache.
+pub(super) fn keep(
+    cx: &mut Cx<'_, '_, '_>,
+    id: u32,
+    bytes: Option<Vec<u8>>,
+    at: Option<u64>,
+) -> R<Kept> {
+    let (body, r) = slot_mut(cx, id, |s| match s {
+        Slot::Response(r) => {
+            let body = r.body.take();
+            let mut copy = (**r).clone();
+            copy.body = Body::Null;
+            Some((body, copy))
+        }
+        _ => None,
+    })?;
+    let body = match (bytes, body) {
+        (Some(b), _) => Some(std::rc::Rc::new(b)),
+        (None, Body::Bytes(b)) => Some(b),
+        _ => None,
+    };
+    let kinds = [Kind::Basic, Kind::Cors, Kind::Opaque, Kind::OpaqueRedirect];
+    Ok(Kept {
+        kind: kinds
+            .into_iter()
+            .find(|k| k.as_str() == r.kind)
+            .unwrap_or(Kind::Made),
+        url: r.url,
+        redirected: r.redirected,
+        status: r.status,
+        status_text: r.status_text,
+        headers: header_list(cx, r.headers),
+        body,
+        hidden: r.hidden,
+        at: r.kept.or(at).unwrap_or(0),
+    })
+}
+
+/// The `Response` of an answer in a cache.
+pub(super) fn kept_response(cx: &mut Cx<'_, '_, '_>, k: &Kept) -> Obj {
+    let headers = new_headers(cx, k.headers.clone(), Guard::Immutable);
+    let made = k.kind == Kind::Made && k.status == 0;
+    cx.alloc(
+        Iface::Response,
+        Slot::Response(Box::new(ResponseData {
+            kind: if made { "error" } else { k.kind.as_str() },
+            url: k.url.clone(),
+            redirected: k.redirected,
+            status: k.status,
+            status_text: k.status_text.clone(),
+            headers,
+            body: k.body.clone().map_or(Body::Null, Body::Bytes),
+            hidden: k.hidden.clone(),
+            kept: (k.at > 0).then_some(k.at),
+        })),
+    )
+}
+
+/// The `Request` of a `fetch` event: what the page asks for.
+pub(super) fn asked_request(cx: &mut Cx<'_, '_, '_>, req: &FetchRequest) -> Obj {
+    let mut list = req.headers.clone();
+    if !list.iter().any(|(k, _)| k == "accept") {
+        list.push(("accept".into(), pageon_net::accept(req.dest).into()));
+    }
+    let headers = new_headers(cx, list, Guard::Immutable);
+    let signal = new_signal(cx);
+    let mut original = req.clone();
+    let body = std::mem::take(&mut original.body);
+    let navigates = req.mode == Mode::Navigate;
+    cx.alloc(
+        Iface::Request,
+        Slot::Request(Box::new(RequestData {
+            method: req.method.clone(),
+            url: req.url.clone(),
+            headers,
+            body: if body.is_empty() {
+                Body::Null
+            } else {
+                Body::bytes(body)
+            },
+            mode: req.mode,
+            credentials: req.credentials,
+            redirect: if navigates {
+                Redirect::Manual
+            } else {
+                req.redirect
+            },
+            referrer: match (&req.referrer, &req.client) {
+                (Some(u), _) => Referrer::Url(u.clone()),
+                (None, Some(c)) => Referrer::Url(c.url.clone()),
+                _ => Referrer::Nobody,
+            },
+            referrer_policy: req.pass.referrer,
+            cache: req.cache,
+            integrity: req.pass.integrity.clone().unwrap_or_default(),
+            keepalive: req.dest == Dest::Beacon,
+            signal,
+            resolver: None,
+            original: Some(Box::new(original)),
         })),
     )
 }
@@ -529,6 +726,7 @@ pub(crate) fn dropped(realm: &Realm, done: &Done) -> bool {
         Done::Xhr { id, generation } => {
             !matches!(st.slot(*id), Some(Slot::Xhr(x)) if x.generation == *generation)
         }
+        Done::Service(..) => false,
     }
 }
 
@@ -611,6 +809,10 @@ pub(crate) fn complete(
             Ok(())
         }
         Done::Xhr { id, generation } => xml_http_request::finish(cx, id, generation, result),
+        Done::Service(id, import) => {
+            super::service_workers::arrived(cx, id, import, result);
+            Ok(())
+        }
     }
 }
 
@@ -708,6 +910,23 @@ pub(super) fn send(
         Body::Bytes(b) => std::rc::Rc::try_unwrap(b).unwrap_or_else(|b| (*b).clone()),
         _ => Vec::new(),
     };
+    let signal = data.signal;
+    if let Some(mut req) = data.original {
+        // The worker's own policies hold for what it sends on, too.
+        let own = cx.st().client.policies.clone();
+        let refused = own.request(req.dest, &req.url, &req.url, &req.pass);
+        if !refused.is_empty() {
+            refused.into_iter().for_each(|v| own.refuse(v));
+            let e = type_error(cx, "Failed to fetch");
+            settle_promise(cx, &resolver, Err(e));
+            return Ok(());
+        }
+        req.body = body;
+        req.credentials = data.credentials;
+        req.again = true;
+        queue(cx, *req, Done::Fetch { resolver, signal });
+        return Ok(());
+    }
     let client = cx.realm.st.borrow().client.clone();
     let dest = if cx.st().beacon {
         Dest::Beacon
@@ -730,6 +949,7 @@ pub(super) fn send(
                 Referrer::Nobody => Some(ReferrerPolicy::NoReferrer),
                 _ => data.referrer_policy,
             },
+            integrity: (!data.integrity.is_empty()).then_some(data.integrity),
             ..Pass::default()
         },
         form: None,
@@ -738,8 +958,9 @@ pub(super) fn send(
             _ => None,
         },
         by_user: false,
+        again: false,
+        cache: data.cache,
     };
-    let signal = data.signal;
     queue(cx, req, Done::Fetch { resolver, signal });
     Ok(())
 }
@@ -901,8 +1122,17 @@ pub mod request {
         get(cx, this, |r| Obj::Slab(r.headers))
     }
 
-    pub fn get_destination(_cx: &mut Cx<'_, '_, '_>, _this: Obj) -> R<String> {
-        Ok(String::new())
+    pub fn get_destination(cx: &mut Cx<'_, '_, '_>, this: Obj) -> R<String> {
+        get(cx, this, |r| {
+            match r.original.as_ref().map(|o| o.dest) {
+                Some(Dest::Frame) => "iframe",
+                Some(
+                    d @ (Dest::Document | Dest::Script | Dest::Style | Dest::Image | Dest::Worker),
+                ) => d.as_str(),
+                _ => "",
+            }
+            .into()
+        })
     }
 
     pub fn get_referrer(cx: &mut Cx<'_, '_, '_>, this: Obj) -> R<String> {
@@ -940,6 +1170,27 @@ pub mod request {
             }
             .into()
         })
+    }
+
+    pub fn get_cache(cx: &mut Cx<'_, '_, '_>, this: Obj) -> R<String> {
+        get(cx, this, |r| r.cache.as_str().into())
+    }
+
+    pub fn get_integrity(cx: &mut Cx<'_, '_, '_>, this: Obj) -> R<String> {
+        get(cx, this, |r| r.integrity.clone())
+    }
+
+    pub fn get_keepalive(cx: &mut Cx<'_, '_, '_>, this: Obj) -> R<bool> {
+        get(cx, this, |r| r.keepalive)
+    }
+
+    /// A page that is loaded again is asked of its site, not of its worker.
+    pub fn get_is_reload_navigation(cx: &mut Cx<'_, '_, '_>, this: Obj) -> R<bool> {
+        get(cx, this, |_| false)
+    }
+
+    pub fn get_is_history_navigation(cx: &mut Cx<'_, '_, '_>, this: Obj) -> R<bool> {
+        get(cx, this, |_| false)
     }
 
     pub fn get_redirect(cx: &mut Cx<'_, '_, '_>, this: Obj) -> R<String> {
@@ -1015,6 +1266,8 @@ pub mod response {
                 status_text: init.status_text.clone(),
                 headers,
                 body,
+                hidden: None,
+                kept: None,
             })),
         ))
     }
@@ -1042,6 +1295,8 @@ pub mod response {
                 status_text: String::new(),
                 headers,
                 body: Body::Null,
+                hidden: None,
+                kept: None,
             })),
         ))
     }
@@ -1067,6 +1322,8 @@ pub mod response {
                 status_text: String::new(),
                 headers,
                 body: Body::Null,
+                hidden: None,
+                kept: None,
             })),
         ))
     }
@@ -1506,6 +1763,24 @@ pub mod xml_http_request {
         });
     }
 
+    /// `upload` and the size of the body, if it waits for the end of its sending.
+    fn sending(cx: &Cx<'_, '_, '_>, id: u32) -> R<Option<(u32, f64)>> {
+        with_id(cx, id, |x| Ok(x.upload.zip(x.uploading.take())))
+    }
+
+    /// `upload`: who listens there hears how the body is sent.
+    pub fn get_upload(cx: &mut Cx<'_, '_, '_>, this: Obj) -> R<Obj> {
+        if let Some(id) = with(cx, this, |x| Ok(x.upload))? {
+            return Ok(Obj::Slab(id));
+        }
+        let made = cx.alloc(Iface::XMLHttpRequestUpload, Slot::Target);
+        let id = made.slab()?;
+        with(cx, this, |x| {
+            x.upload = Some(id);
+            Ok(made)
+        })
+    }
+
     /// The request ends without a response: `readystatechange`, `event`, `loadend`.
     fn fail(cx: &mut Cx<'_, '_, '_>, id: u32, event: &str) -> R<()> {
         with_id(cx, id, |x| {
@@ -1515,6 +1790,10 @@ pub mod xml_http_request {
             Ok(())
         })?;
         state_change(cx, id, 4)?;
+        if let Some((upload, _)) = sending(cx, id)? {
+            progress(cx, upload, event, 0.0, 0.0)?;
+            progress(cx, upload, "loadend", 0.0, 0.0)?;
+        }
         progress(cx, id, event, 0.0, 0.0)?;
         progress(cx, id, "loadend", 0.0, 0.0)
     }
@@ -1571,6 +1850,7 @@ pub mod xml_http_request {
                 mime: keep.3,
                 generation: x.generation,
                 sync,
+                upload: x.upload,
                 ..XhrData::default()
             };
             Ok(())
@@ -1682,6 +1962,7 @@ pub mod xml_http_request {
                 headers.push(("content-type".into(), ct));
             }
         }
+        let size = bytes.len() as f64;
         let client = cx.realm.st.borrow().client.clone();
         let req = FetchRequest {
             method,
@@ -1702,6 +1983,8 @@ pub mod xml_http_request {
             form: None,
             referrer: None,
             by_user: false,
+            again: false,
+            cache: CacheMode::Default,
         };
         let now = cx.realm.shared.borrow().now;
         let generation = with(cx, this, |x| {
@@ -1725,7 +2008,21 @@ pub mod xml_http_request {
         }
         queue(cx, req, Done::Xhr { id, generation });
         start_timer(cx, id)?;
-        progress(cx, id, "loadstart", 0.0, 0.0)
+        // Only who listens by now hears of the sending.
+        let upload = with(cx, this, |x| Ok(x.upload))?.filter(|u| {
+            let st = cx.st();
+            let of = st.listeners.get(&Target::Object(*u));
+            size > 0.0 && of.is_some_and(|l| !l.is_empty())
+        });
+        with(cx, this, |x| {
+            x.uploading = upload.map(|_| size);
+            Ok(())
+        })?;
+        progress(cx, id, "loadstart", 0.0, 0.0)?;
+        match upload {
+            Some(upload) => progress(cx, upload, "loadstart", 0.0, size),
+            None => Ok(()),
+        }
     }
 
     /// The completion task: `readystatechange` 2, 3 and 4, `progress`, `load`/`error`,
@@ -1744,6 +2041,14 @@ pub mod xml_http_request {
             stop(cx, id)?;
             return fail(cx, id, "error");
         };
+        if let Some((upload, size)) = sending(cx, id)? {
+            for e in ["progress", "load", "loadend"] {
+                progress(cx, upload, e, size, size)?;
+            }
+            if !current(cx)? {
+                return Ok(());
+            }
+        }
         let len = f.body.len() as f64;
         with_id(cx, id, |x| {
             x.response = Some(f);

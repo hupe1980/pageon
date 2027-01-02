@@ -18,7 +18,6 @@ const HARMLESS: &[&str] = &[
     "Page.setInterceptFileChooserDialog",
     "Page.setAdBlockingEnabled",
     "Network.setCacheDisabled",
-    "Network.setBypassServiceWorker",
     "Emulation.setTouchEmulationEnabled",
     "Emulation.setFocusEmulationEnabled",
     "Emulation.setDefaultBackgroundColorOverride",
@@ -177,7 +176,7 @@ impl<E: Env> Session<'_, E> {
             };
             let ty = match e.dest {
                 Dest::Document | Dest::Frame => "Document",
-                Dest::Script | Dest::Worker => "Script",
+                Dest::Script | Dest::Worker | Dest::ServiceWorker => "Script",
                 Dest::Style => "Stylesheet",
                 Dest::Image => "Image",
                 Dest::Fetch => "Fetch",
@@ -582,6 +581,11 @@ impl<E: Env> Session<'_, E> {
             "Page.setBypassCSP" => {
                 let on = params.get("enabled").and_then(Json::as_bool) == Some(true);
                 self.targets[ti].tab.set_bypass_csp(on);
+                Ok(json!({}))
+            }
+            "Network.setBypassServiceWorker" => {
+                let on = params.get("bypass").and_then(Json::as_bool) == Some(true);
+                self.targets[ti].tab.set_bypass_service_workers(on);
                 Ok(json!({}))
             }
             "Network.setExtraHTTPHeaders" => {

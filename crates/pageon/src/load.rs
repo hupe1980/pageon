@@ -5,7 +5,8 @@ use std::rc::Rc;
 
 use pageon_dom::{ParseOptions, encoding};
 use pageon_env::Env;
-use pageon_net::{Client, Dest, FetchRequest, Net};
+use pageon_net::service_workers::{Registration, Version};
+use pageon_net::{Client, Dest, FetchRequest, Net, ServiceWorkers};
 use url::Url;
 
 use crate::{Document, Encoding, LoadError, Summary, Visibility};
@@ -54,6 +55,9 @@ pub struct LoadOptions {
     /// `Page.setBypassCSP`). Off by default; a page cannot ask for it.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub bypass_csp: bool,
+    /// What service workers do. On by default, as in a browser; a load that is not kept
+    /// ([`load`], [`crate::crawl`], `pageon fetch`) installs none.
+    pub service_workers: ServiceWorkers,
 }
 
 fn is_default(v: &crate::Viewport) -> bool {
@@ -101,6 +105,7 @@ impl Default for LoadOptions {
             init_scripts: Vec::new(),
             bindings: Vec::new(),
             bypass_csp: false,
+            service_workers: ServiceWorkers::On,
         }
     }
 }
@@ -223,6 +228,32 @@ fn to_url(input: &str) -> Result<Url, LoadError> {
 /// stylesheets, scripts and frames (see [`crate::Frame`]), in a fresh [`crate::Session`].
 pub fn load(input: &str, env: &dyn Env, options: LoadOptions) -> Result<Document, LoadError> {
     crate::Session::new(env).load(input, options)
+}
+
+/// Prepares `net` for what a page does next.
+pub(crate) fn prepare(net: &mut Net, options: &LoadOptions) {
+    net.allow_private = options.allow_private_network;
+    net.loopback.clone_from(&options.loopback);
+    net.robots = options.robots;
+    net.prefer_markdown = options.prefer_markdown;
+    net.service_workers = options.service_workers;
+    net.take_log();
+}
+
+/// The registration whose service worker the document of `client` at `url` goes through.
+pub(crate) fn served_by(
+    net: &RefCell<Net>,
+    client: &Client,
+    url: &Url,
+) -> Option<Rc<Registration>> {
+    if net.borrow().service_workers != ServiceWorkers::On
+        || client.opaque()
+        || !matches!(url.scheme(), "http" | "https")
+    {
+        return None;
+    }
+    let key = client.storage_key(&url.origin().ascii_serialization());
+    net.borrow_mut().workers.matching(&key, url)
 }
 
 /// How a document is requested.
@@ -488,6 +519,15 @@ fn strip(doc: &mut Document) {
     }
 }
 
+/// A document without an address of its own (`srcdoc`, `blob:`) goes through the service worker
+/// of the one that made it.
+fn inherit(page: &crate::frames::Page, origin: &str, from: &Client, client: &Client) {
+    if let Some(e) = page.engine(origin).filter(|_| !client.opaque()) {
+        let to = client.generation;
+        e.borrow_mut().inherit(from.generation, to);
+    }
+}
+
 /// A frame document given inline (`srcdoc`, `about:blank`): no request; its scripts run with
 /// its parent's origin, as one more realm of that origin's engine when the page runs one.
 #[allow(clippy::too_many_arguments)]
@@ -507,6 +547,9 @@ pub(crate) fn inline(
     client.referrer = around.map(String::from).unwrap_or_default().into();
     net.borrow_mut()
         .bind_document(&mut client, start.page.map_or(0, |(_, c)| c));
+    if let Some((page, _)) = start.page {
+        inherit(page, origin, parent, &client);
+    }
     let ran = crate::scripts::run(
         html,
         &client,
@@ -768,7 +811,14 @@ fn fetch_now(
         redirected: false,
         chain: vec![req.url.to_string()],
         referrer: String::new(),
+        hidden: None,
+        kept: None,
     };
+    let around = |url: &Url| match start.parent {
+        None => Client::top(url),
+        Some(p) => p.frame(url).sandboxed(start.sandbox),
+    };
+    let page = start.page.map(|(p, _)| p).filter(|_| options.scripts);
     let response = if let Some(d) = start.preloaded {
         here(&d.content_type, d.bytes.clone())
     } else if let Some(o) = made {
@@ -783,7 +833,62 @@ fn fetch_now(
         })?;
         here(&content_type, body)
     } else {
-        net.borrow_mut().fetch(env, req, started)?
+        let (mut req, mut before) = (req, Vec::new());
+        loop {
+            let worker = served_by(net, &around(&req.url), &req.url).zip(page);
+            let ask = |req: &FetchRequest| {
+                let (reg, page) = worker.as_ref()?;
+                let client = around(&req.url);
+                let origin = client.url.origin().ascii_serialization();
+                let engine = crate::scripts::engine(Some(page), &origin, env, started)
+                    .ok()?
+                    .0;
+                let next = net.borrow().next_generation();
+                let cfg = |v: &Version| crate::scripts::worker(&client, v, env, net, &options).ok();
+                engine.borrow_mut().document(reg, cfg, req, next, env)
+            };
+            // Who loads a page again wants it as it is now: the worker answers when the site
+            // does not.
+            let again = start.history.and_then(|(_, by)| by).is_some_and(|by| {
+                by.kind == "reload" || (by.kind != "traverse" && by.from.url == req.url.as_str())
+            });
+            let first = if again { None } else { ask(&req) };
+            let mut given = match first {
+                Some(given) => given,
+                None => {
+                    let answer = net.borrow_mut().fetch(env, req.clone(), started);
+                    match answer {
+                        Err(e) if again && worker.is_some() && !e.by_policy() => {
+                            ask(&req).ok_or(e)?
+                        }
+                        answer => answer?,
+                    }
+                }
+            };
+            // A worker may send a visitor elsewhere, as a server does.
+            let Some(to) = given
+                .sends_to()
+                .filter(|_| before.len() < options.max_redirects)
+            else {
+                before.append(&mut given.chain);
+                given.chain = before;
+                break given;
+            };
+            if !matches!(to.scheme(), "http" | "https") {
+                return Err(LoadError::InvalidUrl {
+                    input: to.to_string(),
+                    reason: "a service worker may send a page to http(s) addresses only".into(),
+                });
+            }
+            before.append(&mut given.chain);
+            if given.status == 303 || (given.status < 303 && req.method == "POST") {
+                req.method = "GET".into();
+                req.body = Vec::new();
+                req.headers
+                    .retain(|(k, _)| !k.eq_ignore_ascii_case("content-type"));
+            }
+            req.url = to;
+        }
     };
     let url = response.url.clone();
     let chain = response.chain.clone();
@@ -792,7 +897,7 @@ fn fetch_now(
         None if start.preloaded.is_some() => Client::top(&url).sandboxed(Some("")),
         None => Client::top(&url),
         Some(p) => {
-            let mut c = p.frame(&url).sandboxed(start.sandbox);
+            let mut c = around(&url);
             c.tools |= p.tools && start.delegate_tools && !c.opaque();
             c
         }
@@ -817,6 +922,7 @@ fn fetch_now(
     client
         .policies
         .add_headers(&response.headers, &url, response.status);
+    client = client.confined();
     net.borrow_mut()
         .bind_document(&mut client, start.page.map_or(0, |(_, c)| c));
     let content_type = response
@@ -940,6 +1046,25 @@ fn fetch_now(
         .collect();
     let link = link.join(", ");
     let (source, pages) = converted.as_ref().map_or((None, 0), |c| (c.1, c.2));
+    // A worker has every document of its scope, also one that is no HTML.
+    let served = served_by(net, &client, &url).filter(|r| r.active().is_some());
+    let engine = match (page, served) {
+        (Some(page), Some(reg)) => {
+            let origin = url.origin().ascii_serialization();
+            let (engine, _) = crate::scripts::engine(Some(page), &origin, env, started)?;
+            let cfg = |v: &Version| crate::scripts::worker(&client, v, env, net, &options).ok();
+            let of = client.generation;
+            engine.borrow_mut().control(&reg, cfg, of, env);
+            Some(engine)
+        }
+        (Some(page), None) if !matches!(url.scheme(), "http" | "https") => {
+            if let Some(p) = start.parent {
+                inherit(page, &p.url.origin().ascii_serialization(), p, &client);
+            }
+            None
+        }
+        _ => None,
+    };
     if html {
         // Connections to the other origins the document names open while it is parsed.
         let hints = pageon_net::hints::hints(&text, Some(&link), &url);
@@ -958,6 +1083,10 @@ fn fetch_now(
                 req
             })
             .collect();
+        let early = match engine {
+            Some(e) => e.borrow_mut().ahead(early, env),
+            None => early,
+        };
         net.borrow_mut().preload(env, early, started);
     }
     let window = options.viewport;
@@ -1041,6 +1170,7 @@ fn fetch_now(
         context: start.page.map_or(0, |(_, c)| c),
         source,
         usage,
+        kept: response.kept.map(|at| end.saturating_sub(at)),
         link,
         held: Vec::new(),
         laid_out: std::cell::RefCell::default(),
@@ -1096,12 +1226,17 @@ pub(crate) fn fetch_stylesheets(
             _ => failed += 1,
         }
     }
-    fetch_imports(dom, &styles, &sheets, client, env, net, now);
+    fetch_imports(dom, &styles, &sheets, client, env, net, now, None);
     (sheets, failed)
 }
 
 /// Loads what `styles` (`<style>` elements) and `sheets` import, and what that imports, each
-/// level at the same time. Whether anything was asked for.
+/// level at the same time. Whether anything was asked for. `engine`: where a service worker of
+/// the document runs.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "a document's parts and where it asks"
+)]
 pub(crate) fn fetch_imports(
     dom: &mut pageon_dom::Dom,
     styles: &[pageon_dom::NodeId],
@@ -1110,6 +1245,7 @@ pub(crate) fn fetch_imports(
     env: &dyn Env,
     net: &Rc<RefCell<Net>>,
     now: u64,
+    engine: Option<&RefCell<pageon_js::Engine>>,
 ) -> bool {
     use pageon_layout::imports::{imported, placed};
     let document = client.url.as_str();
@@ -1142,9 +1278,17 @@ pub(crate) fn fetch_imports(
         }
         any = true;
         let ahead = level.iter().map(|(_, r)| r.clone()).collect();
+        let ahead = match engine {
+            Some(e) => e.borrow_mut().ahead(ahead, env),
+            None => ahead,
+        };
         net.borrow_mut().preload(env, ahead, now);
         for (url, req) in level {
-            let css = match net.borrow_mut().fetch(env, req, now) {
+            let answer = match engine {
+                Some(e) => e.borrow_mut().get(net, req, env, now),
+                None => net.borrow_mut().fetch(env, req, now),
+            };
+            let css = match answer {
                 Ok(r) if (200..300).contains(&r.status) => {
                     let charset = r
                         .header("content-type")

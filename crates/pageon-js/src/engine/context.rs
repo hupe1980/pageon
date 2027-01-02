@@ -301,10 +301,19 @@ pub(crate) fn build_context(
         };
         hide(scope, global, navigator, "locks");
         hide(scope, global, navigator, "storage");
+        if !worker {
+            hide(scope, global, navigator, "serviceWorker");
+        }
         for name in [
             "caches",
             "Cache",
             "CacheStorage",
+            "ServiceWorker",
+            "ServiceWorkerContainer",
+            "ServiceWorkerRegistration",
+            "PushManager",
+            "SyncManager",
+            "PeriodicSyncManager",
             "ClipboardItem",
             "Lock",
             "LockManager",
@@ -372,6 +381,10 @@ pub(crate) fn fill_seam(scope: &mut v8::PinScope<'_, '_>, global: v8::Local<'_, 
             v8::Function::new(scope, crate::dom::services::load),
         ),
         (
+            "workers",
+            v8::Function::new(scope, crate::dom::service_workers::load),
+        ),
+        (
             "animated",
             v8::Function::new(scope, crate::dom::animations::animated),
         ),
@@ -436,6 +449,9 @@ pub(crate) fn seam_refs(out: &mut Vec<v8::ExternalReference>) {
         },
         R {
             function: crate::dom::services::load.map_fn_to(),
+        },
+        R {
+            function: crate::dom::service_workers::load.map_fn_to(),
         },
         R {
             function: crate::dom::animations::animated.map_fn_to(),
@@ -555,6 +571,8 @@ pub(crate) fn new_realm(
             popups_more: 0,
             requests_made: 0,
             idb: None,
+            service: None,
+            service_news: None,
             modules_loaded: 0,
             pressed: None,
             mods: Default::default(),

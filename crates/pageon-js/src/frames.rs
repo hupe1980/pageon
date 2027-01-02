@@ -489,6 +489,20 @@ pub(crate) fn frame_of(cx: &Cx<'_, '_, '_>) -> (Rc<RefCell<Frames>>, u32) {
     // A worker belongs to its document's tree (through nested workers too).
     let mut link = cx.realm.worker;
     while let Some(l) = link {
+        if l.owner == crate::dom::workers::NOBODY {
+            // A service worker: to the page whose engine runs it.
+            let sh = cx.realm.shared.borrow();
+            let all = sh.realms.iter().filter_map(std::rc::Weak::upgrade);
+            let of = |r: Rc<Realm>| {
+                let st = r.st.borrow();
+                st.frame
+                    .clone()
+                    .filter(|_| !st.closed && r.worker.is_none())
+            };
+            if let Some(f) = all.into_iter().find_map(of) {
+                return f;
+            }
+        }
         let owner = cx
             .realm
             .shared
@@ -763,6 +777,9 @@ pub(crate) fn active(realm: &Realm) -> bool {
         r.and_then(|r| r.upgrade())
     };
     if let Some(link) = realm.worker {
+        if link.owner == crate::dom::workers::NOBODY {
+            return !realm.st.borrow().closed;
+        }
         return !realm.st.borrow().closed && of(link.owner).is_some_and(|r| active(&r));
     }
     let st = realm.st.borrow();

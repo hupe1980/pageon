@@ -1260,6 +1260,7 @@ impl Crawl<'_> {
             scripts,
             robots: self.o.robots,
             prefer_markdown: true,
+            service_workers: crate::ServiceWorkers::Off,
             ..self.o.load.clone()
         };
         let first = self.o.scripts == Scripts::On;

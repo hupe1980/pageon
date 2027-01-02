@@ -116,6 +116,7 @@ pub(crate) enum Op {
     /// The CDP client has been idle this long (real ms); the answer is the messages to send.
     CdpIdle {
         elapsed_ms: u64,
+        options: LoadOptions,
     },
     /// One WebDriver BiDi client message; the answer is the messages to send back.
     Bidi {
@@ -125,6 +126,7 @@ pub(crate) enum Op {
     /// The BiDi client has been idle this long (real ms); the answer is the messages to send.
     BidiIdle {
         elapsed_ms: u64,
+        options: LoadOptions,
     },
     /// Fork, run `actions` on the copy of `tab`, observe, and end the copy.
     Lookahead {

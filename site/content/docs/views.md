@@ -47,6 +47,8 @@ take a [screenshot](@/docs/screenshots.md) to see it (a game, a map, a chart, a 
 
 `held:algolia.net` says that the [policy](@/docs/security.md#held) refused requests to that site (up to three, then `+2`). Their content is missing, so "0 results" on the page may be false. Markdown and outcomes name these sites too.
 
+`offline-copy:"3 min old, reload asks the site"` says that the site's service worker gave a copy of the page it had kept. Prices or states on it may have changed. Opening the same address again asks the site first; the copy comes back only when the site does not answer.
+
 `missing:"/app.js HTTP 404"+2` names a script of the page's own site that did not load, and counts the others. The page may be empty or lack parts, and a button may do nothing. After a server error or a broken connection, `reload` can help; a 404 stays. Markdown says it too.
 
 `empty:"TypeError: x is null"` stands on a page that shows nothing and says why: a script of another site that did not load, an error the page threw, or `scripts are off`.

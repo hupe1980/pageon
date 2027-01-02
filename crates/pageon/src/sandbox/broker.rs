@@ -170,6 +170,11 @@ impl Serving {
                     .collect(),
                 ..Self::default()
             },
+            // What the pages do meanwhile, and nothing of the client's.
+            Op::CdpIdle { options, .. } | Op::BidiIdle { options, .. } => Self {
+                grant: Grant::of(options),
+                ..Self::default()
+            },
             Op::Observe { tab: t, .. }
             | Op::Popup { tab: t, .. }
             | Op::View { tab: t, .. }

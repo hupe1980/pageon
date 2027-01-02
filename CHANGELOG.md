@@ -13,10 +13,14 @@ All notable changes to this project are documented here. The format follows
 - `--remember NAME`: cookies and storage kept under a name from one session to the next, for `fetch`, `open`, `mcp` and `cdp`, and as `remember` in Python and TypeScript. A person clears a check once, not once a session. `pageon forget` lists the names and deletes one.
 - `fetch` hands a page with a check to a person and goes on with it: in a terminal, or with a plugin that takes handoffs. Rust: `Config::hand_over`.
 - Words that a page writes on a canvas are in the view as `drawn-text`, row by row: the axes and labels of charts, the cells of sheets. `find` searches them, and `click "Revenue"` goes to the word. Words nobody can make out are `hidden-text`.
+- Service workers, as in a person's browser: pages that install one work, and a site shows what it kept when the network is gone. They install behind the page and never hold a view. A kept page is marked `offline-copy`, and opening it again asks the site first. `caches` last as long as the session. `fetch` and crawls install none. Rust: `LoadOptions::service_workers`; CDP: `Network.setBypassServiceWorker`.
 - Undo and redo in fields and editors: `press ctrl+z`, `press ctrl+shift+z`, and `execCommand`. One `type` is one step.
 - Bold, italic and underline in editors without a script of their own: `press ctrl+b`, `ctrl+i`, `ctrl+u`, `execCommand` and `queryCommandState`.
 - The view names the links, checkboxes and buttons in an editor below the paragraph that holds them.
 - `pageon identity check` says whether the key directory of a signed identity is reachable, holds the key and verifies its signature.
+
+- `Content-Security-Policy: sandbox` holds a page as `<iframe sandbox>` holds a frame.
+- `XMLHttpRequest.upload` and its events, and `cache`, `integrity` and `keepalive` of `fetch` and `Request`.
 
 ### Changed
 
@@ -25,6 +29,10 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
+- A request still on its way when the next action starts is sent once. Before, one click could send a form or an order twice.
+- CDP and BiDi: a page on a local address may load more while the client waits, as during its commands.
+- Workers from an address follow the policy their script came with, not the page's.
+- `postMessage` and `structuredClone` carry a port that lies inside the message.
 - Handoffs: what a person sends with a click in the live view to the site they see, such as a sign-in form, is no longer held as a write of the agent.
 - Editors: the first character typed after Enter replaces the placeholder `<br>` of the new paragraph, as in Chrome.
 - A `<meta http-equiv=refresh>` without an address is read: a check that loads its own page again is followed.

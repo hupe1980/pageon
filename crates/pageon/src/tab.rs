@@ -403,11 +403,7 @@ impl<'s, E: Env> Tab<'s, E> {
         let net = session.net();
         {
             let mut n = net.borrow_mut();
-            n.allow_private = options.allow_private_network;
-            n.loopback.clone_from(&options.loopback);
-            n.robots = options.robots;
-            n.prefer_markdown = options.prefer_markdown;
-            n.take_log();
+            crate::load::prepare(&mut n, &options);
         }
         let steps = Steps::new(input.to_string());
         let at = steps.at(&[]);
@@ -1031,6 +1027,15 @@ impl<'s, E: Env> Tab<'s, E> {
         &mut self.options.bindings
     }
 
+    /// Whether the requests of later documents go past service workers.
+    pub(crate) fn set_bypass_service_workers(&mut self, on: bool) {
+        self.options.service_workers = if on {
+            pageon_net::ServiceWorkers::Bypassed
+        } else {
+            pageon_net::ServiceWorkers::On
+        };
+    }
+
     /// Whether later documents load without their content security policies.
     pub(crate) fn set_bypass_csp(&mut self, on: bool) {
         self.options.bypass_csp = on;
@@ -1280,11 +1285,7 @@ impl<'s, E: Env> Tab<'s, E> {
         let net = self.session.net().clone();
         {
             let mut n = net.borrow_mut();
-            n.allow_private = self.options.allow_private_network;
-            n.loopback.clone_from(&self.options.loopback);
-            n.robots = self.options.robots;
-            n.prefer_markdown = self.options.prefer_markdown;
-            n.take_log();
+            crate::load::prepare(&mut n, &self.options);
         }
         let mut out = Outcome {
             action: label.to_string(),

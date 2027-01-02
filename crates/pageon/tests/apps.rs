@@ -208,6 +208,33 @@ fn caches_keep_what_a_page_puts_in() {
     );
 }
 
+#[test]
+fn wrong_calls_on_a_cache_say_so() {
+    let got = shown(vec![
+        html(
+            "https://a.test/",
+            &format!(
+                "{SAY}<script>(async () => {{
+                 const c = await caches.open('v1'), no = p => p.then(() => 'no error', e => e.name);
+                 say(await no(c.put('/a'))); say(await no(c.match())); say(await no(caches.open()));
+                 say(await no(c.addAll(['/data.txt', '/data.txt']))); say((await c.keys()).length);
+                 say(await no(c.addAll(['/data.txt', '/missing']))); say((await c.keys()).length);
+                 say(await no(c.put('/a', new Response('x', {{headers: {{vary: '*'}}}}))));
+                 const used = new Response('x'); await used.text(); say(await no(c.put('/a', used)));
+                 }})();</script>"
+            ),
+        ),
+        page("https://a.test/data.txt", 200, &[], "fetched"),
+        page("https://a.test/data.txt", 200, &[], "fetched"),
+        page("https://a.test/data.txt", 200, &[], "fetched"),
+        page("https://a.test/missing", 404, &[], "no"),
+    ]);
+    assert_eq!(
+        got,
+        "TypeError TypeError TypeError InvalidStateError 0 TypeError 0 TypeError TypeError"
+    );
+}
+
 /// [SR-002]
 #[test]
 fn caches_hold_a_bounded_number_of_bytes() {

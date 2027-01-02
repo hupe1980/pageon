@@ -555,7 +555,7 @@ pub mod window_or_worker_global_scope {
         value: Value,
         options: crate::generated::StructuredSerializeOptions,
     ) -> R<Value> {
-        crate::dom::session::structured_clone(cx, &value, &options.transfer)
+        crate::dom::session::structured_clone(cx, &value, options.transfer)
     }
 
     pub fn fetch(

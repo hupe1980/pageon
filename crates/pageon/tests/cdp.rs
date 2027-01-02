@@ -1653,3 +1653,47 @@ fn a_second_session_gets_handles_in_place_of_secrets() {
     assert!(!json!(told).to_string().contains("hunter2"), "{told:#?}");
     assert!(json!(told).to_string().matches("secret://pw").count() == 2);
 }
+
+/// A page on a local address may ask its server while the client sends nothing, too.
+#[test]
+fn a_local_page_loads_more_while_the_client_waits() {
+    let env = Capture::new(site(vec![
+        html(
+            "http://127.0.0.1:8123/",
+            "<script>setTimeout(() => fetch('/later').then(r => r.text()).then(t => document.title = t), 30000)</script>",
+        ),
+        page(
+            "http://127.0.0.1:8123/later",
+            200,
+            &[("content-type", "text/plain")],
+            "came",
+        ),
+    ]));
+    let session = Session::new(&env);
+    let mut c = Cdp::new(&session);
+    let options = LoadOptions {
+        loopback: pageon_env::Loopback::Any,
+        ..LoadOptions::default()
+    };
+    c.cdp = pageon::cdp::Session::new(&session, options);
+    c.browser("Target.setDiscoverTargets", json!({"discover": true}));
+    c.events.clear();
+    c.browser(
+        "Target.setAutoAttach",
+        json!({"autoAttach": true, "flatten": true, "waitForDebuggerOnStart": false}),
+    );
+    c.sid = (c.events.iter())
+        .find_map(|e| e["params"]["sessionId"].as_str())
+        .unwrap()
+        .to_string();
+    c.page("Page.navigate", json!({"url": "http://127.0.0.1:8123/"}));
+    assert_eq!(env.urls().len(), 1, "{:?}", env.urls());
+    for _ in 0..350 {
+        c.cdp.idle(100);
+    }
+    let seen = env.seen.borrow();
+    let later = (seen.iter())
+        .find(|r| r.url.ends_with("/later"))
+        .unwrap_or_else(|| panic!("{:?}", env.urls()));
+    assert!(later.loopback_only, "{later:?}");
+}

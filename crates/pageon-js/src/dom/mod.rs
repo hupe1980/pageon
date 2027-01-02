@@ -45,6 +45,7 @@ pub mod realtime;
 pub(crate) mod reclaim;
 pub(crate) mod scroll;
 pub(crate) mod selecting;
+pub mod service_workers;
 pub(crate) mod services;
 pub(crate) mod session;
 pub(crate) mod shadow;

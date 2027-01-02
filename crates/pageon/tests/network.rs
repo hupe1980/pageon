@@ -1002,3 +1002,105 @@ fn loopback_grants_are_rechecked_on_redirects() {
         assert_eq!(env.urls(), [format!("GET {start}")]);
     }
 }
+
+/// `xhr.upload` tells who listens there how the body is sent, and is there for who does not.
+#[test]
+fn an_upload_tells_of_its_progress() {
+    let env = Capture::new(site(vec![
+        html(
+            "https://a.test/",
+            "<div id=out></div><script>const say = t => out.textContent += t + ' ';\
+             const send = (url, body) => new Promise(done => { const x = new XMLHttpRequest();\
+               for (const [n, t] of [['x', x], ['up', x.upload]]) for (const e of ['loadstart', 'progress', 'load', 'error', 'loadend'])\
+                 t.addEventListener(e, v => say(n + '.' + e + (n === 'up' ? ':' + v.loaded + '/' + v.total : '')));\
+               x.addEventListener('loadend', done); x.open('POST', url); x.send(body); });\
+             (async () => { const x = new XMLHttpRequest(); say(x.upload === x.upload && x.upload instanceof XMLHttpRequestUpload);\
+               await send('/in', 'hello'); say('|'); await send('/in'); say('|'); await send('https://b.test/in', 'hello'); })();</script>",
+        ),
+        ex("POST", "https://a.test/in", 200, &[], "ok"),
+        ex("POST", "https://a.test/in", 200, &[], "ok"),
+        ex("POST", "https://b.test/in", 200, &[], "ok"),
+    ]));
+    let s = pageon::Session::new(env);
+    let tab = s
+        .open("https://a.test/", LoadOptions::default())
+        .unwrap_or_else(|e| panic!("{e}"));
+    assert_eq!(
+        text_of(tab.document(), "out").trim(),
+        "true x.loadstart up.loadstart:0/5 up.progress:5/5 up.load:5/5 up.loadend:5/5 \
+         x.progress x.load x.loadend | x.loadstart x.progress x.load x.loadend | \
+         x.loadstart up.loadstart:0/5 up.error:0/0 up.loadend:0/0 x.error x.loadend"
+    );
+}
+
+/// What `fetch` is told of caches and hashes it does, and a `Request` tells.
+#[test]
+fn a_request_has_its_cache_mode_and_its_hash() {
+    let kept = [
+        ("content-type", "text/plain"),
+        ("cache-control", "max-age=600"),
+        ("etag", "\"1\""),
+    ];
+    // sha256 of "data".
+    let hash = "sha256-Om6weQ85rIfJTzhWst0sXREOaBFgImGpqSPTuyOtyLc=";
+    let env = Capture::new(site(vec![
+        html(
+            "https://a.test/",
+            &format!(
+                "<div id=out></div><script>const say = t => out.textContent += t + ' ';\
+                 const get = (o) => fetch('/d', o).then(r => r.text()).then(say, e => say(e.name));\
+                 (async () => {{ await get(); await get(); await get({{cache: 'no-store'}}); await get({{cache: 'reload'}});\
+                   await get({{integrity: '{hash}'}}); await get({{integrity: 'sha256-AAAA'}});\
+                   const r = new Request('/d', {{cache: 'no-cache', integrity: 'x', keepalive: true}});\
+                   say([new Request('/d').cache, r.cache, r.clone().cache, r.integrity, r.keepalive, r.isReloadNavigation]);\
+                   try {{ new Request('/d', {{cache: 'only-if-cached'}}) }} catch (e) {{ say(e.name) }} }})();</script>"
+            ),
+        ),
+        page("https://a.test/d", 200, &kept, "data"),
+        page("https://a.test/d", 200, &kept, "data"),
+        page("https://a.test/d", 200, &kept, "data"),
+    ]));
+    let s = pageon::Session::new(env);
+    let tab = s
+        .open("https://a.test/", LoadOptions::default())
+        .unwrap_or_else(|e| panic!("{e}"));
+    assert_eq!(
+        text_of(tab.document(), "out").trim(),
+        "data data data data data TypeError default,no-cache,no-cache,x,true,false TypeError"
+    );
+    let sent = s.env().urls();
+    // The second, the fifth and the sixth came from the cache.
+    assert_eq!(
+        sent.iter().filter(|u| u.ends_with("/d")).count(),
+        3,
+        "{sent:?}"
+    );
+}
+
+/// A port inside a message is the port the other side gets, and one that is not handed over
+/// cannot be sent.
+#[test]
+fn a_port_may_be_anywhere_in_a_message() {
+    let env = Capture::new(site(vec![html(
+        "https://a.test/",
+        "<div id=out></div><script>const say = t => out.textContent += t + ' ';\
+         const c = new MessageChannel();\
+         onmessage = e => { say(e.data.in[0] === e.ports[0]); e.data.in[0].postMessage('window'); };\
+         c.port1.onmessage = e => { say(e.data);\
+           const d = new MessageChannel(); d.port1.onmessage = e => { say(e.data);\
+             const s = new MessageChannel(); s.port1.onmessage = e => say(e.data);\
+             structuredClone({p: s.port2}, {transfer: [s.port2]}).p.postMessage('clone'); };\
+           c.port1.onmessage = 0; c2(d.port2); };\
+         const c2 = p => { const w = new Worker(URL.createObjectURL(new Blob(['onmessage = e => e.data.p.postMessage(\"worker\")']))); w.postMessage({p}, [p]); };\
+         postMessage({in: [c.port2]}, '*', [c.port2]);\
+         try { postMessage({p: new MessageChannel().port1}, '*') } catch (e) { say(e.name) }</script>",
+    )]));
+    let s = pageon::Session::new(env);
+    let tab = s
+        .open("https://a.test/", LoadOptions::default())
+        .unwrap_or_else(|e| panic!("{e}"));
+    assert_eq!(
+        text_of(tab.document(), "out").trim(),
+        "DataCloneError true window worker clone"
+    );
+}

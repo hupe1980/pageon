@@ -18,6 +18,9 @@ pub const MAX_WORKERS: usize = 16;
 /// Messages waiting between workers and their owners; beyond this, messages are dropped.
 pub(crate) const MAX_MAIL: usize = 4096;
 
+/// The owner of a worker that no document made: a service worker.
+pub const NOBODY: usize = usize::MAX;
+
 /// A worker realm's link to its `Worker` object.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Link {
@@ -111,6 +114,8 @@ pub(crate) fn end(shared: &RefCell<crate::realm::Shared>, realm: usize) {
         .as_ref()
         .and_then(|r| r.st.borrow().frame.as_ref().map(|(_, own)| *own));
     let mut seat = None;
+    let document = r.as_ref().filter(|_| !worker);
+    let generation = document.map(|r| r.st.borrow().client.generation);
     if let Some(r) = r {
         let mut st = r.st.borrow_mut();
         if st.closed {
@@ -142,6 +147,9 @@ pub(crate) fn end(shared: &RefCell<crate::realm::Shared>, realm: usize) {
     sh.channels.retain(|c| c.realm != realm);
     sh.cookie_watch.retain(|(r, _)| *r != realm);
     super::services::end(&mut sh, realm);
+    if let Some(generation) = generation {
+        sh.leave_service(generation);
+    }
 }
 
 /// `postMessage(message, transfer)` or `postMessage(message, {transfer})`: the message and
@@ -183,8 +191,7 @@ pub(crate) fn worker_post_message(
         let this = cx.this(args, Iface::Worker)?;
         let id = this.slab()?;
         let (message, transfer) = message_args(cx, args, "Worker.postMessage")?;
-        let (ports, transfer) = crate::dom::basics::take_ports(cx, transfer, None)?;
-        let data = crate::dom::session::serialize_transfer(cx, &message, &transfer)?;
+        let (data, ports) = crate::dom::basics::send(cx, &message, transfer, None)?;
         let (realm, ended) = handle(cx, id, |h| (h.realm, h.ended))?;
         if !ended {
             match realm {
@@ -204,8 +211,7 @@ pub(crate) fn global_post_message(
 ) {
     crate::cv::call(scope, &args, &mut rv, |cx, args| {
         let (message, transfer) = message_args(cx, args, "DedicatedWorkerGlobalScope.postMessage")?;
-        let (ports, transfer) = crate::dom::basics::take_ports(cx, transfer, None)?;
-        let data = crate::dom::session::serialize_transfer(cx, &message, &transfer)?;
+        let (data, ports) = crate::dom::basics::send(cx, &message, transfer, None)?;
         if let Some(link) = cx.realm.worker {
             send(&cx.realm.shared, Mail::ToOwner { link, data, ports });
         }
@@ -334,12 +340,29 @@ pub mod worker_global_scope {
                     })
             })
             .collect::<R<_>>()?;
+        let service = cx.st().service.clone();
         for url in urls {
+            if let Some((from, text)) = service.as_ref().and_then(|v| v.kept(&url)) {
+                sources.push((from.to_string(), text));
+                continue;
+            }
             let client = cx.st().client.clone();
             let req = FetchRequest::subresource(url.clone(), Dest::Script, client);
-            match crate::waited::fetch(cx, req) {
-                Ok(f) if (200..300).contains(&f.status) => {
+            // A service worker that was installed has all its scripts.
+            let installed = service
+                .as_ref()
+                .is_some_and(|v| v.state.get() != pageon_net::service_workers::State::Installing);
+            let typed = |f: &pageon_net::Fetched| {
+                !matches!(f.url.scheme(), "http" | "https")
+                    || crate::modules::is_js_mime(f.header("content-type").unwrap_or_default())
+            };
+            let loaded = (!installed).then(|| crate::waited::fetch(cx, req));
+            match loaded {
+                Some(Ok(f)) if (200..300).contains(&f.status) && typed(&f) => {
                     let text = String::from_utf8_lossy(&f.body).into_owned();
+                    if let Some(v) = &service {
+                        v.keep(&url, &f.url, &text);
+                    }
                     sources.push((url.to_string(), text));
                 }
                 _ => {
@@ -515,8 +538,7 @@ pub(crate) fn deliver(cx: &mut Cx<'_, '_, '_>, mail: Mail) -> R<()> {
     };
     let (target, ev, iface) = match mail {
         Mail::ToWorker { data, ports, .. } => {
-            let data = crate::dom::session::deserialize(cx, &data)?;
-            let ports = crate::dom::basics::adopt_ports(cx, &ports);
+            let (data, ports) = crate::dom::basics::receive(cx, &data, &ports)?;
             (
                 Target::Window,
                 message_event(data, time, ports),
@@ -527,8 +549,7 @@ pub(crate) fn deliver(cx: &mut Cx<'_, '_, '_>, mail: Mail) -> R<()> {
             if handle(cx, link.handle, |h| h.ended)? {
                 return Ok(());
             }
-            let data = crate::dom::session::deserialize(cx, &data)?;
-            let ports = crate::dom::basics::adopt_ports(cx, &ports);
+            let (data, ports) = crate::dom::basics::receive(cx, &data, &ports)?;
             (
                 Target::Object(link.handle),
                 message_event(data, time, ports),
@@ -662,12 +683,16 @@ impl crate::Engine {
         let cfg = {
             let st = o.st.borrow();
             let mut client = st.client.clone();
-            // Made without a request, it has its maker's policies; what a worker's own response
-            // says is not read.
+            // Made without a request, it has its maker's policies; another has those its
+            // response comes with.
             client.policies = if matches!(parsed.scheme(), "blob" | "data") {
                 client.policies.copy()
             } else {
-                Default::default()
+                let own = Policies::default();
+                if client.policies.bypassed() {
+                    own.bypass();
+                }
+                own
             };
             client.url = parsed.clone();
             client.made_at = None;
@@ -733,11 +758,14 @@ impl crate::Engine {
             let st = r.st.borrow();
             (st.net.clone(), st.client.clone())
         };
-        client.policies = maker.clone();
+        let own = std::mem::replace(&mut client.policies, maker.clone());
         let req = FetchRequest::subresource(url.clone(), Dest::Worker, client);
         let now = self.shared.borrow().now as u64;
-        match net.borrow_mut().fetch(env, req, now) {
+        match self.get(&net, req, env, now) {
             Ok(f) if (200..300).contains(&f.status) => {
+                if matches!(f.url.scheme(), "http" | "https") {
+                    own.add_headers(&f.headers, &f.url, f.status);
+                }
                 Ok(String::from_utf8_lossy(&f.body).into_owned())
             }
             Ok(f) => Err(format!("the worker script {url} answered {}", f.status)),

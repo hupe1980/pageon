@@ -138,9 +138,9 @@ fn serve(port: u16, allow_origins: Vec<String>, discovery: bool, s: &SessionArgs
                     }
                     match (proto, input) {
                         (Proto::Cdp, Input::Message(m)) => sb.cdp(m, options.clone()),
-                        (Proto::Cdp, Input::Idle(ms)) => sb.cdp_idle(ms),
+                        (Proto::Cdp, Input::Idle(ms)) => sb.cdp_idle(ms, options.clone()),
                         (Proto::Bidi, Input::Message(m)) => sb.bidi(m, options.clone()),
-                        (Proto::Bidi, Input::Idle(ms)) => sb.bidi_idle(ms),
+                        (Proto::Bidi, Input::Idle(ms)) => sb.bidi_idle(ms, options.clone()),
                     }
                     .map_err(|e| e.to_string())
                 })

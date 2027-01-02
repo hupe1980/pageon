@@ -193,6 +193,10 @@ fn allow_private_comes_from_the_served_command() {
             ..Grant::default()
         },
     );
+    let open = || LoadOptions {
+        allow_private_network: true,
+        ..LoadOptions::default()
+    };
     for (op, want) in [
         (act(1, "click e1", false), false),
         (act(2, "click e1", false), true),
@@ -208,12 +212,24 @@ fn allow_private_comes_from_the_served_command() {
         (
             Op::Open {
                 url: "http://127.0.0.1/".into(),
-                options: LoadOptions {
-                    allow_private_network: true,
-                    ..LoadOptions::default()
-                },
+                options: open(),
             },
             true,
+        ),
+        // What a page does while its client is quiet.
+        (
+            Op::CdpIdle {
+                elapsed_ms: 100,
+                options: open(),
+            },
+            true,
+        ),
+        (
+            Op::BidiIdle {
+                elapsed_ms: 100,
+                options: LoadOptions::default(),
+            },
+            false,
         ),
     ] {
         let mut serving = Serving::of(&op, &tabs);

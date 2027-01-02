@@ -485,6 +485,9 @@ pub(crate) fn build(doc: &Document) -> Capture {
     if let Some(u) = &doc.usage {
         extras.insert("usage".to_string(), u.clone());
     }
+    if let Some(age) = doc.copy_age() {
+        extras.insert("copy".to_string(), age);
+    }
     if let Some(types) = crate::data::content_types(doc.dom()) {
         extras.insert("data".to_string(), types);
     }

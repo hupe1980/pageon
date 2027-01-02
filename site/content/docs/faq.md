@@ -25,7 +25,7 @@ Run `brew install hupe1980/tap/pageon`, `pip install pageon` or `npm install pag
 
 ## Will my site work?
 
-pageon runs forms, JavaScript apps, web components and WebSockets; sites that rely on service workers, WebGL or video playback can fail. Run `pageon fetch URL --dump errors`, then test the actions your agent needs. [Web platform support](@/docs/platform.md) has the details.
+pageon runs forms, JavaScript apps, web components, WebSockets and service workers; sites that rely on WebGL or video playback can fail. Run `pageon fetch URL --dump errors`, then test the actions your agent needs. [Web platform support](@/docs/platform.md) has the details.
 
 ## Why does a page show no results or miss content?
 
