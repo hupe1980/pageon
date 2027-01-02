@@ -87,6 +87,12 @@ text = "Handle requests, pages, actions and secrets in a folder of JavaScript, o
 link = "@/docs/plugins.md"
 
 [[extra.features]]
+icon = "m8 6-6 6 6 6M16 6l6 6-6 6M14 4l-4 16"
+title = "Your own code"
+text = "Hand CAPTCHAs to your people, approve writes and give secrets with functions in Python, TypeScript or Rust."
+link = "@/docs/handlers.md"
+
+[[extra.features]]
 icon = "M8 5H4v16h16V5h-4M8 3h8v4H8zm0 11 3 3 5-6"
 title = "Site audits"
 text = "Find unnamed controls and covered targets. Set a minimum audit score in CI with `--fail-under`."
@@ -228,7 +234,7 @@ a = "Yes. The login window opens as a tab. The agent fills it in with secret han
 
 [[extra.faq]]
 q = "Can I run Playwright tests with pageon?"
-a = "Playwright can connect to pageon over the Chrome DevTools Protocol (CDP). pageon supports a subset of CDP, so check the methods your tests use before switching. In the other direction, pageon workflow export turns a task an agent solved into a Playwright test."
+a = "Playwright can connect to pageon over the Chrome DevTools Protocol (CDP). pageon supports a subset of CDP, so check the methods your tests use before switching."
 
 [[extra.faq]]
 q = "Can pageon crawl a website into Markdown for an LLM?"
@@ -265,6 +271,10 @@ a = "Linux on x86_64 and arm64, and macOS 13 or later on Apple silicon."
 [[extra.faq]]
 q = "What happens when a site requests a CAPTCHA?"
 a = "The agent can pause and ask a person to take over the live tab. pageon does not solve CAPTCHAs."
+
+[[extra.faq]]
+q = "Can my own app handle CAPTCHAs, approvals and secrets?"
+a = "Yes. Pass functions in Python, TypeScript or Rust. pageon calls them when the agent needs a person, before a write leaves and when a secret is typed. The person gets a link to a live view, which your app can also embed."
 
 [[extra.faq]]
 q = "What does pageon cost?"

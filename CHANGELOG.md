@@ -6,6 +6,16 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.18.0] - 2027-01-02
+
+### Highlights
+
+- **Your own code.** Functions in Python, TypeScript or Rust take handoffs, approve writes, give secrets and change requests. A person can solve a CAPTCHA from a phone or in your app.
+- **Names in place of refs.** `click "Add to cart"` works, and errors name the candidates.
+- **More controls.** Sheets, sliders, dividers, code editors, rich text, dropdowns that a page made itself, and right and double clicks.
+- **The view says more.** Tables are one line a row; what shows only under the pointer, what an icon is called and why a page is empty are in it.
+- **Files.** `--downloads DIR` keeps what pages download, and the reply names each file.
+
 ### Breaking changes
 
 - `browser_lookahead` is no longer in the default tools of `pageon mcp`: add it with `--tools core,lookahead`. Without it the page process cannot fork.
@@ -20,6 +30,7 @@ All notable changes to this project are documented here. The format follows
 - Rust: `Download` has a `path`.
 - Python: `tab.markdown(…)` replaces `tab.view("markdown", …)`, and `tab.view(kind)` needs its kind.
 - TypeScript refuses an option it does not know.
+- Rust: `Outcome::instead` says what would have an effect, in place of `select_instead`.
 - `pageon audit` scores only the page: `robots.txt`, `llms.txt` and Markdown are no longer asked for and no longer count. In Rust, `Report::new` takes the tokens of the view without scripts, and `SiteFacts` is gone.
 - A view describes at most 40 page tools and names others; after the first view of a page it lists only new, changed and withdrawn ones.
 - `find` lists elements that match only some of the words only when nothing matches them all.
@@ -28,8 +39,6 @@ All notable changes to this project are documented here. The format follows
 - `Capture` has no `baselines` (Rust and Python).
 - A table row is one line of the view: `row link e1 "#101" | "Ada" | "open" | button e2 "Edit"`, under `columns "Order" | "Customer" | "State"`.
 - In a diff, an added line that follows the line above it has no `after:` (was `after:·`), and refs that went share a line.
-
-- The error of `select` quotes the options it names, at most 100.
 - A wait and its steps are one line of the reply: `ok wait 4500 · 4 request(s)`. They were one line each.
 - `browser_open`, `pageon open` in a session and `browser.open` load the address in the current tab as its next step: `back` returns to the page before, and refs go on counting instead of starting at `e1`. An address that is a download leaves the page where it is, and a document (CSV, PDF, text) is shown in a tab of its own.
 
@@ -39,6 +48,8 @@ All notable changes to this project are documented here. The format follows
 - The names `TouchEvent`, `Touch`, `TouchList`, `MediaError`, `CSSAnimation` and `CSSTransition`, which scripts use without asking. There is still no touch input.
 - `select` on a radio button clicks the button of its group that has the name: `select e5 Express`.
 - A `confirm` or `prompt` that was dismissed because nobody answered says how the same action agrees.
+- `browser_click`, `pageon click`, Python and TypeScript take other clicks: `right`, `double`, `triple`, `middle` and keys to hold (`how`). The view marks an element that listens for one `right-click` or `double-click`, a plain click without effect names it, and a canvas that takes clicks says `canvas`.
+- An element that takes clicks and has no text is named by its `aria-label`: `clickable e4 "Seats" canvas`.
 - Controls that a page shows only under the pointer (row actions, carousel arrows) are in the view, marked `on-hover`, and an action on one moves the pointer there first. They were left out. What no pointer shows stays hidden.
 - A control with a menu that opens under the pointer names its entries: `link e4 "About" hover:{"Applications"|"Quotes"|+3}`.
 - A rich text editor shows its paragraphs, each with a ref: `line e5 "the key" item`. `click`, `type` and `select` take one.
@@ -113,7 +124,6 @@ All notable changes to this project are documented here. The format follows
 - Text that a page cuts is cut: a box with `-webkit-line-clamp` ends after its lines, scripts that ask whether to show "Show more" see it, and a screenshot ends cut text in "…", also for `text-overflow: ellipsis`. The view keeps the whole text.
 - An observation that names a `detail` shows the page. It said "no change" when the page was as before.
 - The error of `select` on a control without text to select names `type` or `click`.
-- `view` of the text takes `whole_page`, which it is anyway.
 - In an editor the focus stays with the editor, as in Chrome: a click gave it to the paragraph, and buttons such as Bold, which ask who has the focus, did nothing.
 - `type` and `paste` into a part of an editor change that part. They replaced, or went to the end of, the whole text.
 - Up and Down in an editor go to the next line over the gap between paragraphs, and keep their column. They stopped at the gap.
@@ -1053,7 +1063,8 @@ The first release.
   `2026-07-28` and earlier), CDP for Puppeteer and Playwright, WebDriver BiDi, a Python package
   with a BrowserGym backend, and the Rust crates.
 
-[Unreleased]: https://github.com/hupe1980/pageon/compare/v0.17.0...HEAD
+[Unreleased]: https://github.com/hupe1980/pageon/compare/v0.18.0...HEAD
+[0.18.0]: https://github.com/hupe1980/pageon/compare/v0.17.0...v0.18.0
 [0.17.0]: https://github.com/hupe1980/pageon/compare/v0.16.0...v0.17.0
 [0.16.0]: https://github.com/hupe1980/pageon/compare/v0.15.0...v0.16.0
 [0.15.0]: https://github.com/hupe1980/pageon/compare/v0.14.0...v0.15.0

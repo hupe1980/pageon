@@ -55,6 +55,10 @@ Yes. `pageon fetch FILE.pdf --dump markdown` gives headings, lists, tables and l
 
 pageon reports the [kind of refusal](@/docs/identity.md#handling-a-refusal) and does not work around it. For a challenge, ask a person to take over the live tab. robots.txt blocks a page only in a crawl or with `--robots respect`.
 
+## Can my own app handle CAPTCHAs, approvals and secrets?
+
+Yes. Pass [functions of yours](@/docs/handlers.md) in Python, TypeScript or Rust: pageon calls them when the agent needs a person, before a write leaves and when a secret is typed. Your app can also [embed the live view](@/docs/handlers.md#reach-the-live-view-from-outside).
+
 ## Does pageon respect robots.txt?
 
 Yes, in crawls: they follow robots.txt unless you pass `--robots ignore`. Single pages do not check robots.txt, like a browser, unless you pass `--robots respect`. See [identity](@/docs/identity.md).
