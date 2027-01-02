@@ -326,8 +326,10 @@ Only the size changes: the user agent, touch and the pixel ratio (1) stay those 
 `beforeinput` and `input` as a keyboard does, so rich-text editors (ProseMirror, Lexical, Quill)
 update their own documents. `type "text"` types at the caret. The keys edit as in Chrome: the
 arrows (with Shift to select), Home and End, Backspace and Delete (with Ctrl, by word), Enter
-for a new paragraph, Shift+Enter for a line break, `ctrl+a`, and the editor's own shortcuts
-(`press ctrl+b`).
+for a new paragraph, Shift+Enter for a line break, `ctrl+a`, and the editor's own shortcuts.
+
+`press ctrl+z` takes the last edit back, `press ctrl+shift+z` does it again. One `type` is one
+step. What the vault typed is in no step.
 
 The page gets time between the keys, and each key goes to the field that has the focus then, so a
 code typed into the first of six boxes fills all of them. Typing stops at a password field, or
@@ -339,7 +341,7 @@ on it puts the caret there.
 `select e5 quick brown` selects that text inside `e5` (on a `<select>` it chooses options). Write
 it as the view shows it; it may run over several paragraphs. When `e5` holds it more than once, the
 first is taken and the outcome says so: `the first of 2 places`. Name a paragraph to choose. The view then has
-`selected:"quick brown"`. `press ctrl+b` formats it, `type "…"` replaces it, `press ctrl+c` copies it.
+`selected:"quick brown"`. `press ctrl+b`, `ctrl+i` and `ctrl+u` make it bold, italic and underlined, `type "…"` replaces it, `press ctrl+c` copies it.
 
 The clipboard is the session's, shared by its tabs and never the host's. `paste e9 text` puts the
 text on it and pastes; `press ctrl+v` pastes what is there. Pages receive pasted data in their

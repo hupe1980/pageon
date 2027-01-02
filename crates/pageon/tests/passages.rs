@@ -55,6 +55,40 @@ fn an_editor_shows_its_paragraphs() {
     }
 }
 
+const LINKS: &str = r#"<div contenteditable=true aria-label=Post><p>Hello my <a href="/link">own link</a> world</p>
+<ul><li><label contenteditable=false><input type=checkbox aria-label=Done></label><div><p>buy <a href="/milk">milk</a></p></div></li></ul></div>
+<div contenteditable=true aria-label=One><a href="/only">only this</a></div>"#;
+
+#[test]
+fn an_editor_names_its_links_and_boxes() {
+    tab!(session, tab, page(LINKS));
+    let view = tab.observe_full();
+    let want = "\
+textbox e1 \"Post\"
+  line e2 \"Hello my own link world\"
+    link e3 \"own link\"
+  checkbox e4 \"Done\"
+  line e5 \"buy milk\"
+    link e6 \"milk\"
+textbox e7 \"One\" =\"only this\"
+  link e8 \"only this\"";
+    assert!(view.contains(want), "{view}");
+    let inline = pageon::Dump::Markdown(pageon::MarkdownOptions {
+        links: pageon::MarkdownLinks::Inline,
+        ..Default::default()
+    });
+    let text = tab.view(inline, pageon::Budget::o200k(4000));
+    for to in ["/link", "/milk", "/only"] {
+        assert!(text.contains(to), "{to} is not in {text}");
+    }
+    // A click puts the caret there, as in a browser; a box is ticked.
+    act!(tab, "click e3");
+    assert_eq!(tab.url(), "https://a.test/");
+    act!(tab, "click e4");
+    let view = tab.observe_full();
+    assert!(view.contains("checkbox e4 \"Done\" checked"), "{view}");
+}
+
 #[test]
 fn a_passage_is_selected_and_shown() {
     tab!(session, tab, page(LETTER));
@@ -99,7 +133,7 @@ fn a_press_in_an_editor_leaves_the_focus_with_the_editor() {
     let view = tab.observe_full();
     assert!(view.contains("- focusin:ed\""), "{view}");
     assert!(
-        view.contains("line e2 \"Four\"\n  line e3 \"Three\""),
+        view.contains("line e2 \"Four\"\n  link e3 \"Three\""),
         "{view}"
     );
     // What only changes the selection did something.

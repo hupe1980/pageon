@@ -12,6 +12,9 @@ All notable changes to this project are documented here. The format follows
 - `data:` addresses open as a page for whoever drives the tab: the command line, tools and automation clients. Pages still cannot send the tab to one. Views and replies leave out what the address holds.
 - `--remember NAME`: cookies and storage kept under a name from one session to the next, for `fetch`, `open`, `mcp` and `cdp`, and as `remember` in Python and TypeScript. A person clears a check once, not once a session. `pageon forget` lists the names and deletes one.
 - `fetch` hands a page with a check to a person and goes on with it: in a terminal, or with a plugin that takes handoffs. Rust: `Config::hand_over`.
+- Undo and redo in fields and editors: `press ctrl+z`, `press ctrl+shift+z`, and `execCommand`. One `type` is one step.
+- Bold, italic and underline in editors without a script of their own: `press ctrl+b`, `ctrl+i`, `ctrl+u`, `execCommand` and `queryCommandState`.
+- The view names the links, checkboxes and buttons in an editor below the paragraph that holds them.
 - `pageon identity check` says whether the key directory of a signed identity is reachable, holds the key and verifies its signature.
 
 ### Changed
@@ -22,6 +25,7 @@ All notable changes to this project are documented here. The format follows
 ### Fixed
 
 - Handoffs: what a person sends with a click in the live view to the site they see, such as a sign-in form, is no longer held as a write of the agent.
+- Editors: the first character typed after Enter replaces the placeholder `<br>` of the new paragraph, as in Chrome.
 - A `<meta http-equiv=refresh>` without an address is read: a check that loads its own page again is followed.
 - The scripts of a page with more than 16 frames, or with frames nested more than 3 deep, no longer end with the next change to its frames.
 - A frame of another site that fills its memory stops itself, not the page around it. A script call to a page that reached its memory limit says so.

@@ -244,6 +244,8 @@ impl Engine {
         env: &dyn pageon_env::Env,
         refuses: Refuses,
     ) -> Typed {
+        // What is typed now is taken back as one.
+        self.with_cx(realm, |cx| cx.st().edits.close());
         for (i, ch) in text.chars().enumerate() {
             if i > 0 {
                 self.turn(env);

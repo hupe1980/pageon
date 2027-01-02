@@ -1358,26 +1358,24 @@ impl<'a, 'b> Walker<'a, 'b> {
                     false,
                 );
                 self.in_lines = false;
-                if shown && lines.len() > 1 {
-                    let inner = sub(ctx.depth + 1, false, false, ctx.in_modal);
-                    for (ax, text) in lines {
+                if shown && r == "textbox" {
+                    let held = held(frame, r, "", &children);
+                    let lines = if lines.len() > 1 { lines } else { Vec::new() };
+                    for (ax, line, inside) in in_order(frame, &children, &lines, &held) {
+                        let depth = ctx.depth + 1 + u16::from(inside && line.is_none());
+                        let inner = sub(depth, false, false, ctx.in_modal);
+                        let Some(text) = line else {
+                            self.walk(f, ax, &inner, guard + 1);
+                            continue;
+                        };
                         let node = &frame.ax[ax];
                         let Some(b) = node.backend_dom_node_id else {
                             continue;
                         };
                         let (key, d) = (page.key(f, b), frame.by_backend.get(&b).copied());
                         let in_view = d.is_some_and(|d| in_viewport(page, frame, d));
-                        self.element(
-                            f,
-                            node,
-                            "line",
-                            &text,
-                            Some(&key),
-                            d,
-                            &inner,
-                            in_view,
-                            false,
-                        );
+                        let key = Some(&key);
+                        self.element(f, node, "line", text, key, d, &inner, in_view, false);
                     }
                 }
                 if HOLDS.contains(&r) {

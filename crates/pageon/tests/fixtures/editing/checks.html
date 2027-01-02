@@ -163,8 +163,8 @@ async function main() {
   // ----- editing -----
   check('isContentEditable', ed.isContentEditable && e1.isContentEditable && !p.isContentEditable);
   check('contentEditable', ed.contentEditable === 'true' && p.contentEditable === 'inherit');
-  check('queryCommandSupported', document.queryCommandSupported('insertText') && !document.queryCommandSupported('bold'));
-  check('an unsupported command returns false', document.execCommand('bold') === false);
+  check('queryCommandSupported', document.queryCommandSupported('insertText') && document.queryCommandSupported('bold') && !document.queryCommandSupported('foreColor'));
+  check('an unsupported command returns false', document.execCommand('foreColor', false, 'red') === false);
   ed.focus();
   sel.collapse(e1.firstChild, 3);
   const types = [];

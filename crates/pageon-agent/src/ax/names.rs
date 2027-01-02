@@ -310,6 +310,38 @@ pub(super) fn paragraphs(
     (out, loose || !rest.trim().is_empty())
 }
 
+/// The paragraphs of an editor (with their text) and the elements it holds in the order of the
+/// page, and whether each is inside of a paragraph.
+pub(super) fn in_order<'a>(
+    frame: &crate::page::FramePage,
+    children: &[usize],
+    lines: &'a [(usize, String)],
+    held: &[usize],
+) -> Vec<(usize, Option<&'a str>, bool)> {
+    if held.is_empty() {
+        return lines
+            .iter()
+            .map(|(ax, t)| (*ax, Some(&**t), false))
+            .collect();
+    }
+    let mut out = Vec::new();
+    let mut open: Vec<(usize, bool)> = children.iter().rev().map(|&c| (c, false)).collect();
+    while let Some((c, inside)) = open.pop() {
+        if held.contains(&c) {
+            out.push((c, None, inside));
+            continue;
+        }
+        let line = lines.iter().find(|(ax, _)| *ax == c);
+        if let Some((_, text)) = line {
+            out.push((c, Some(text.as_str()), inside));
+        }
+        let kids = frame.ax[c].child_ids.iter().rev();
+        let kids = kids.filter_map(|k| frame.ax_by_id.get(k.as_str()).copied());
+        open.extend(kids.map(|k| (k, inside || line.is_some())));
+    }
+    out
+}
+
 /// Adds the paragraphs at `ax` to `out` and gives the text that is in none.
 fn paragraphs_in(
     frame: &crate::page::FramePage,
