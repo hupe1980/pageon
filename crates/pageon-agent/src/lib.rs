@@ -802,7 +802,7 @@ impl Episode {
                 scored.push(((true, true, false, terms.len(), exact, true), seen, i, l));
             }
             match l.kind {
-                ax::LineKind::Text | ax::LineKind::Heading => {
+                ax::LineKind::Text | ax::LineKind::DrawnText | ax::LineKind::Heading => {
                     let shown = l.text.split_once(' ').map_or("", |(_, q)| q);
                     let text: String = serde_json::from_str(shown).unwrap_or_default();
                     classify(&text.to_lowercase(), &mut previous);
@@ -991,10 +991,10 @@ impl Episode {
             }
             if let Some(&(text, heading)) = said.get(&i) {
                 let word = words.first().copied().unwrap_or_default();
-                let kind = if l.kind == ax::LineKind::Heading {
-                    "heading"
-                } else {
-                    "text"
+                let kind = match l.kind {
+                    ax::LineKind::Heading => "heading",
+                    ax::LineKind::DrawnText => "drawn-text",
+                    _ => "text",
                 };
                 out.push_str(&format!(
                     "{kind} {}",

@@ -22,7 +22,7 @@
 mod canvas_text;
 mod drawings;
 pub use canvas_text::{CanvasFont, CanvasTextMetrics, Segment, canvas_text};
-pub use drawings::Drawings;
+pub use drawings::{Drawings, Written, WrittenRow};
 pub use pageon_style::Revealed;
 mod actionability;
 mod areas;

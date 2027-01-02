@@ -418,6 +418,13 @@ impl Canvas {
             cover(b.pixels_mut(), &path, rule, &ink, mode, clip, budget);
         }
         cover(b.pixels_mut(), path, rule, ink, mode, clip, budget);
+        if ink.hides()
+            && mode == BlendMode::default()
+            && clip.is_none_or(|c| c.is_rect)
+            && let Some(r) = as_rect(path)
+        {
+            self.words.cover(r.intersect(open), self.size);
+        }
     }
 }
 
@@ -652,6 +659,10 @@ pub mod canvas_rect {
                 clip,
                 &budget,
             );
+            if let Some(r) = as_rect(&path).filter(|_| clip.is_none_or(|c| c.is_rect)) {
+                let open = clip.map_or(whole(c.size), |c| c.bounds);
+                c.words.cover(r.intersect(open), c.size);
+            }
         })
     }
 
@@ -847,7 +858,25 @@ pub mod canvas_text {
                 Segment::Close => PathEl::ClosePath,
             })
             .collect();
-        draw(cx, this, Shape::User(path), how)
+        draw(cx, this, Shape::User(path), how)?;
+        let line = kurbo::Rect::new(
+            0.0,
+            -f64::from(m.font_ascent),
+            width,
+            f64::from(m.font_descent),
+        );
+        with(cx, this, |c| {
+            let s = &c.state;
+            let open = s.clip.as_deref().map_or(whole(c.size), |c| c.bounds);
+            let t = s.transform * t;
+            // What is cut off by a clip, drawn with no strength or only erases is not there.
+            if s.alpha > 0.0
+                && !s.composite.1.starts_with("destination")
+                && !t.transform_rect_bbox(line).intersect(open).is_zero_area()
+            {
+                c.words.add(text, line, t, c.size);
+            }
+        })
     }
 
     pub fn fill_text(

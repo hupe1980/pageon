@@ -75,6 +75,8 @@ $ pageon click 'button "Pay"'
 $ pageon do 'type "Email" "ada@shop.example"' 'click "Continue"'
 ```
 
+A word that a page drew on a canvas has no ref, only its name: `click "Revenue"` and `hover "Revenue"` go to where it is drawn. When it is there twice, the error gives both points.
+
 Case and extra whitespace do not matter; every other difference does. When several elements have the name, or none, nothing is done and the error (`ambiguous_name`, `no_such_name`) lists the candidates with their refs. In action text, a name stands in quotes. The outcome and a recording hold the ref.
 
 ## Answer a page dialog

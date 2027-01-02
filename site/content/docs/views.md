@@ -131,7 +131,8 @@ Content an agent should treat with care is marked:
 | Mark | Meaning |
 | --- | --- |
 | `hidden-text` | Present in the DOM but invisible to a person (transparent, in the colour of what lies behind it, smaller than 4 px, clipped or filtered away, or placed where no scrolling reaches): a classic prompt-injection carrier. A heading or status message no one sees is marked the same way. Markdown leaves it out. Accessible names still use visually hidden labels, as screen readers do |
-| `drawn-text` | Transparent text over a drawing on a canvas, as PDF viewers lay it there to be selected. The drawing may show other words: compare with a screenshot before relying on it. Markdown and plain text hold it, and the first line of Markdown counts its words (`drawn-text:1835`). Over a blank canvas such text is `hidden-text` |
+| `drawn-text "Jan \| Feb \| Mar"` | Words that a page wrote on a canvas, below its line: one line a row, ` \| ` between words that stand apart. `find` searches all rows, and [a click by name](@/docs/actions.md) goes to the word. Bars, lines and pictures need a screenshot |
+| `drawn-text` over a canvas | Transparent text over a drawing, as PDF viewers lay it there to be selected. It is read in place of the words on the canvas. The drawing may show other words: compare with a screenshot before relying on it. Markdown and plain text hold it, and the first line of Markdown counts its words (`drawn-text:1835`). Over a blank canvas such text is `hidden-text` |
 | `{"Lamps"\|"Chairs"\|+9}` | After `collapsed`: what [a click would open](#collapsed-content) |
 | `~~$99~~` | A line goes through the text: a price or a task that no longer holds. Markdown has it too |
 | `by:"First name"` | On a field without a name: the text beside or above it on the screen, with a placeholder only beside it. A guess by position, but actions, `find` and workflows take it like a name. A text that two fields could claim stays a line of its own |
@@ -144,7 +145,7 @@ Content an agent should treat with care is marked:
 | `line e7 "let a = 1;" nr:12` | A line of a code editor that draws its own text, and its number: [write to it](@/docs/actions.md#code-editors) |
 | `button e3 "Delete" on-hover` | A person sees it only with the pointer there, like the actions of a row. Act on it as on any other: the pointer goes there first. What the page shows to no pointer stays out |
 | `clickable e4 "Kettle" right-click` | A script listens for a right click there, or for a `double-click`: [`click e4 right`](@/docs/actions.md#the-actions) |
-| `clickable e6 canvas` | A canvas that takes clicks. What it shows is in no view: take a screenshot of the ref and click a point of it |
+| `clickable e6 canvas` | A canvas that takes clicks. Its words follow as `drawn-text`; for the rest take a screenshot of the ref and click a point of it |
 | `flagged hidden-field` | An invisible editable field with no visible label; pageon refuses to act on it |
 | `== frame e3 … third-party` | A cross-origin frame; the indented lines up to `== /frame` are its content |
 | `covered-by:e9` | All of the element that is on screen is under another one, `e9`: a person could not click it either. It reads `covered` when what lies over it has no ref |

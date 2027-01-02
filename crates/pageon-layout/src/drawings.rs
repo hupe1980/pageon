@@ -18,10 +18,34 @@ pub trait Drawings {
     /// Whether a part of a canvas (`x, y, width, height`, as shares of its size) holds more
     /// than one colour. Takes the same time for a part of any size.
     fn drawn(&self, canvas: NodeId, part: [f32; 4]) -> bool;
+    /// The words on a canvas: each with the part it takes, and whether it runs in another
+    /// direction than from left to right.
+    fn written(&self, canvas: NodeId) -> Vec<(String, [f32; 4], bool)>;
+}
+
+/// Words on a canvas that stand together.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Written {
+    /// The words.
+    pub text: String,
+    /// Where they are, in document coordinates.
+    pub at: Rect,
+    /// A person can make them out: they are not in the colour of what is below, nor tiny.
+    pub seen: bool,
+}
+
+/// Words on a canvas that stand side by side, from left to right.
+#[derive(Debug, Clone, PartialEq)]
+pub struct WrittenRow {
+    /// The groups of words, with wide gaps between them.
+    pub parts: Vec<Written>,
 }
 
 /// Most lines of one element that are looked at; more are taken for hidden.
 const MOST_LINES: usize = 64;
+
+/// The lowest line box a person can read, in pixels: letters of 4 px.
+const MIN_LINE: f32 = 4.6;
 
 /// The drawings, with what a view asks for each of its texts.
 pub(crate) struct Looks {
@@ -60,6 +84,32 @@ impl Layout {
             looks.drawn.borrow_mut().insert(id, drawn);
             drawn
         })
+    }
+
+    /// The words that a page wrote on a canvas, in rows from top to bottom.
+    pub fn written(&self, canvas: NodeId) -> Vec<WrittenRow> {
+        let looks = self.drawings.borrow().clone();
+        let (Some(looks), Some(on)) = (looks, self.content_rect(canvas)) else {
+            return Vec::new();
+        };
+        let words = looks.drawings.written(canvas).into_iter();
+        let words = words.map(|(text, part, turned)| {
+            let at = Rect {
+                x: on.x + part[0] * on.width,
+                y: on.y + part[1] * on.height,
+                width: part[2] * on.width,
+                height: part[3] * on.height,
+            };
+            let seen = (turned || at.height >= MIN_LINE) && looks.drawings.drawn(canvas, part);
+            (Written { text, at, seen }, turned)
+        });
+        rows(words.collect())
+    }
+
+    /// Whether nothing but clear boxes lies over a canvas at a document point.
+    pub fn canvas_open_at(&self, canvas: NodeId, at: (f32, f32)) -> bool {
+        let looks = self.drawings.borrow().clone();
+        looks.is_some_and(|looks| self.paints_at(canvas, at, &looks))
     }
 
     fn over_a_drawing(&self, id: NodeId, looks: &Looks) -> bool {
@@ -178,4 +228,113 @@ impl Layout {
 
 fn holds(r: &Rect, (x, y): (f32, f32)) -> bool {
     x >= r.x && y >= r.y && x < r.x + r.width && y < r.y + r.height
+}
+
+/// Words in the order a person reads them. Turned ones, as the labels of an axis, are rows of
+/// their own: what begins at one height.
+fn rows(words: Vec<(Written, bool)>) -> Vec<WrittenRow> {
+    let (turned, level): (Vec<_>, Vec<_>) = words.into_iter().partition(|(_, turned)| *turned);
+    let mut out: Vec<(f32, WrittenRow)> = Vec::new();
+    for (all, turned) in [(level, false), (turned, true)] {
+        let line = |w: &Written| w.at.y + if turned { 0.0 } else { w.at.height / 2.0 };
+        let mut all: Vec<Written> = all.into_iter().map(|(w, _)| w).collect();
+        all.sort_by(|a, b| line(a).total_cmp(&line(b)));
+        let mut rest = all.into_iter().peekable();
+        while let Some(first) = rest.next() {
+            let (at, high) = (line(&first), first.at.height);
+            let mut row = vec![first];
+            while let Some(w) = rest.next_if(|w| {
+                line(w) - at
+                    < if turned {
+                        6.0
+                    } else {
+                        high.min(w.at.height) / 2.0
+                    }
+            }) {
+                row.push(w);
+            }
+            row.sort_by(|a, b| a.at.x.total_cmp(&b.at.x));
+            let parts = if turned { row } else { together(row) };
+            // The title of an axis stands beside all of its labels: it comes first.
+            let title = turned && parts.len() == 1;
+            let y = if title { f32::MIN } else { parts[0].at.y };
+            out.push((y, WrittenRow { parts }));
+        }
+    }
+    out.sort_by(|a, b| a.0.total_cmp(&b.0));
+    out.into_iter().map(|(_, row)| row).collect()
+}
+
+/// Joins the words of a row that follow each other: a page may draw letter by letter.
+fn together(row: Vec<Written>) -> Vec<Written> {
+    let mut out: Vec<Written> = Vec::new();
+    for w in row {
+        if let Some(last) = out.last_mut()
+            && last.seen == w.seen
+        {
+            let gap = (w.at.x - last.at.x - last.at.width) / w.at.height.max(1.0);
+            if (-0.3..0.5).contains(&gap) {
+                let space = last.text.ends_with(' ') || w.text.starts_with(' ');
+                if gap > 0.08 && !space {
+                    last.text.push(' ');
+                }
+                last.text.push_str(&w.text);
+                last.at.width = (w.at.x + w.at.width - last.at.x).max(last.at.width);
+                last.at.height = last.at.height.max(w.at.height);
+                continue;
+            }
+        }
+        out.push(w);
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn word(text: &str, x: f32, y: f32, width: f32, turned: bool) -> (Written, bool) {
+        let at = Rect {
+            x,
+            y,
+            width,
+            height: if turned { 60.0 } else { 12.0 },
+        };
+        let text = text.to_string();
+        (
+            Written {
+                text,
+                at,
+                seen: true,
+            },
+            turned,
+        )
+    }
+
+    #[test]
+    fn words_stand_in_reading_order() {
+        let found = rows(vec![
+            word("Feb", 90.0, 80.0, 20.0, false),
+            word("Jan", 40.0, 81.0, 20.0, false),
+            word("0", 10.0, 60.0, 8.0, false),
+            word("H", 10.0, 0.0, 8.0, false),
+            word("i", 18.2, 0.0, 3.0, false),
+            word("there", 25.0, 0.0, 30.0, false),
+            word("Long", 90.0, 100.0, 40.0, true),
+            word("Longer", 40.0, 101.0, 40.0, true),
+            word("Euros", 0.0, 30.0, 12.0, true),
+        ]);
+        let texts: Vec<Vec<&str>> = found
+            .iter()
+            .map(|r| r.parts.iter().map(|p| p.text.as_str()).collect())
+            .collect();
+        let want: [&[&str]; 5] = [
+            &["Euros"],
+            &["Hi there"],
+            &["0"],
+            &["Jan", "Feb"],
+            &["Longer", "Long"],
+        ];
+        assert_eq!(texts, want);
+    }
 }

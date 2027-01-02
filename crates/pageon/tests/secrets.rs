@@ -504,3 +504,28 @@ fn undo_never_brings_a_secret_back() {
         assert!(!shown.contains(PASSWORD), "{shown}");
     }
 }
+
+/// 256: a page that draws a value of the vault on a canvas does not show it to the agent.
+#[test]
+fn a_secret_drawn_on_a_canvas_is_redacted() {
+    let env = vault(Replay::new(site(vec![html(
+        "https://shop.test/login",
+        "<input id=pw type=password aria-label=Password><canvas id=c width=400 height=200></canvas><script>\
+         const g = c.getContext('2d'); g.font = '16px monospace'; pw.addEventListener('input', () => {\
+         g.clearRect(0, 0, 400, 200); g.fillText('It is ' + pw.value, 10, 40);\
+         [...pw.value].forEach((l, i) => g.fillText(l, 10 + i * 9.6, 120)) })</script>",
+    )])));
+    let session = Session::new(&env);
+    let mut tab = session
+        .open("https://shop.test/login", LoadOptions::default())
+        .unwrap_or_else(|e| panic!("{e}"));
+    tab.observe();
+    let step = "type \"Password\" secret://shop".parse();
+    tab.act(step.unwrap_or_else(|e| panic!("{e}")))
+        .unwrap_or_else(|e| panic!("{e}"));
+    let view = tab.observe_full();
+    assert!(
+        view.contains("drawn-text \"It is ") && !view.contains("hunter2"),
+        "{view}"
+    );
+}

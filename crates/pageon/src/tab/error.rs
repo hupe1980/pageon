@@ -248,6 +248,11 @@ impl ActionError {
             },
             Self::NoSuchName { near, .. } if near.is_empty() => Fix::Observe.render(surface),
             Self::NoSuchName { near, .. } => format!("the nearest:\n{}", near.join("\n")),
+            Self::AmbiguousName { choices, .. }
+                if choices.iter().all(|c| c.starts_with("drawn-text ")) =>
+            {
+                format!("click the point of the one you mean:\n{}", choices.join("\n"))
+            }
             Self::AmbiguousName { choices, .. } => {
                 format!("use the ref of the one you mean:\n{}", choices.join("\n"))
             }

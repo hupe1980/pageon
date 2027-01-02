@@ -353,11 +353,133 @@ impl<'s, E: Env> Tab<'s, E> {
         }
         self.catch_up();
         let capture = self.capture();
+        let mut unnamed = None;
         for (r, roles) in action.refs_with_roles() {
             let roles: Vec<_> = roles.iter().map(ToString::to_string).collect();
-            *r = self.by_name(&capture, r, &roles)?;
+            match self.by_name(&capture, r, &roles) {
+                Ok(found) => *r = found,
+                Err(e @ ActionError::NoSuchName { .. }) => {
+                    unnamed = Some((r.clone(), e));
+                    break;
+                }
+                Err(e) => return Err(e),
+            }
+        }
+        let Some((target, error)) = unnamed else {
+            return Ok(());
+        };
+        // Words on a canvas are no elements: the pointer goes where they are drawn.
+        let at = match action {
+            Action::Click(_) | Action::Hover(_) | Action::ClickWith { .. } => {
+                self.drawn_word(&target)?
+            }
+            _ => None,
+        };
+        let Some((x, y)) = at else { return Err(error) };
+        match action {
+            Action::Click(_) => *action = Action::ClickAt(x, y),
+            Action::Hover(_) => *action = Action::HoverAt(x, y),
+            Action::ClickWith { at, .. } => *at = At::Point(x, y),
+            _ => {}
         }
         Ok(())
+    }
+
+    /// Where the words that `target` gives are drawn on a canvas, in the window: the page is
+    /// scrolled there. None when no canvas has them.
+    fn drawn_word(&mut self, target: &str) -> Result<Option<(f64, f64)>, ActionError> {
+        let Some(Name { role, name }) = Name::of(target) else {
+            return Ok(None);
+        };
+        if role.is_some_and(|r| r != "drawn-text") {
+            return Ok(None);
+        }
+        let wanted = crate::verify::normal(&name);
+        let mut found = Vec::new();
+        for frame in 0..self.frames_meta().len() {
+            let Some(doc) = self.frame_document(frame) else {
+                continue;
+            };
+            let layout = doc.layout();
+            for canvas in doc.dom.traverse(doc.dom.root()).filter_map(|e| match e {
+                pageon_dom::Edge::Enter(n) => Some(n),
+                _ => None,
+            }) {
+                if !doc.dom.get(canvas).is_some_and(|n| n.is_html("canvas"))
+                    || !crate::markdown::shown(&layout, canvas)
+                {
+                    continue;
+                }
+                let rows = layout.written(canvas).into_iter();
+                let parts = rows.flat_map(|r| r.parts).filter(|p| p.seen);
+                let named = parts.filter(|p| crate::verify::normal(&p.text) == wanted);
+                found.extend(named.map(|p| {
+                    let middle = (p.at.x + p.at.width / 2.0, p.at.y + p.at.height / 2.0);
+                    (frame, canvas, middle)
+                }));
+            }
+        }
+        if let [_, _, ..] = found.as_slice() {
+            let choices = found.iter().map(|&(frame, _, at)| {
+                let (x, y) = self.in_the_window(frame, at);
+                format!(
+                    "drawn-text {} at {x:.0},{y:.0}",
+                    pageon_agent::quote::quote(&name)
+                )
+            });
+            return Err(ActionError::AmbiguousName {
+                choices: choices.take(20).collect(),
+                target: name,
+            });
+        }
+        let Some(&(frame, canvas, at)) = found.first() else {
+            return Ok(None);
+        };
+        let env = self.session.env();
+        let window = self.doc.window();
+        let inside = |(x, y): (f64, f64)| {
+            (0.0..f64::from(window.width)).contains(&x)
+                && (0.0..f64::from(window.height)).contains(&y)
+        };
+        let mut point = self.in_the_window(frame, at);
+        if !inside(point) {
+            let mut out = Outcome::default();
+            pageon_js::within(env, || self.scroll_into_view(frame, canvas, &mut out))?;
+            point = self.in_the_window(frame, at);
+        }
+        if !inside(point) {
+            // The canvas is larger than the window.
+            let by = ScrollBy::Pixels(
+                point.0 - f64::from(window.width) / 2.0,
+                point.1 - f64::from(window.height) / 2.0,
+            );
+            let scroll = Action::Scroll {
+                target: None,
+                by,
+                point: None,
+            };
+            pageon_js::within(env, || self.act_now(scroll, false))?;
+            point = self.in_the_window(frame, at);
+        }
+        let doc = self.frame_document(frame);
+        if !doc.is_some_and(|d| d.layout().canvas_open_at(canvas, at)) {
+            return Err(ActionError::NotActionable {
+                target: target.into(),
+                reason: Reason::Covered {
+                    by: None,
+                    choices: Vec::new(),
+                },
+            });
+        }
+        Ok(Some(point))
+    }
+
+    /// A point of a frame's document in the window.
+    fn in_the_window(&self, frame: usize, (x, y): (f32, f32)) -> (f64, f64) {
+        let (ox, oy) = self.frame_offset(frame);
+        let doc = self.frame_document(frame);
+        let (sx, sy) = doc.map_or((0.0, 0.0), |d| d.js.scroll.viewport);
+        (f64::from(x) - sx + ox, f64::from(y) - sy + oy)
     }
 
     /// The frame and node of a ref, which may be covered or out of view.
