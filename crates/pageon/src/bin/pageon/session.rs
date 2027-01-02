@@ -137,6 +137,9 @@ pub enum SessionCommand {
         /// A ref from the view, e.g. e5, or the exact name of an element.
         #[arg(value_name = "REF")]
         r#ref: String,
+        /// Another click: right, double, triple, middle, or keys to hold (ctrl+shift).
+        #[arg(value_name = "HOW")]
+        how: Vec<String>,
         /// Answer dialogs for this action only (accept, dismiss, or plain prompt text).
         #[arg(long)]
         dialog: Option<String>,
@@ -596,7 +599,13 @@ fn tool_call(
         SessionCommand::Open { url, .. } => {
             ("browser_open", json!({"url": pageon::resolve_target(&url)}))
         }
-        SessionCommand::Click { r#ref, .. } => ("browser_click", json!({"ref": r#ref})),
+        SessionCommand::Click { r#ref, how, .. } => {
+            let mut args = json!({"ref": r#ref});
+            if !how.is_empty() {
+                args["how"] = json!(how.join(" "));
+            }
+            ("browser_click", args)
+        }
         SessionCommand::Type {
             r#ref,
             text,

@@ -95,6 +95,10 @@ pub struct DomNode<'a> {
     pub clickable: bool,
     /// Listens for `drop`: something can be dragged or dropped onto it.
     pub drop_target: bool,
+    /// Listens for a right click.
+    pub right_click: bool,
+    /// Listens for a double click.
+    pub double_click: bool,
     /// Nobody sees it until the pointer is there.
     pub on_hover: bool,
     /// A line goes through its text.
@@ -352,6 +356,8 @@ fn decode_document<'a>(doc: &DocumentSnapshot, strings: &'a [String]) -> Vec<Dom
                 input_value: None,
                 clickable: false,
                 drop_target: false,
+                right_click: false,
+                double_click: false,
                 on_hover: false,
                 struck: false,
                 covered_by: None,
@@ -369,6 +375,16 @@ fn decode_document<'a>(doc: &DocumentSnapshot, strings: &'a [String]) -> Vec<Dom
     for &idx in &doc.nodes.is_clickable.index {
         if let Some(node) = usize::try_from(idx).ok().and_then(|i| nodes.get_mut(i)) {
             node.clickable = true;
+        }
+    }
+    for &idx in &doc.nodes.is_right_clickable.index {
+        if let Some(node) = usize::try_from(idx).ok().and_then(|i| nodes.get_mut(i)) {
+            node.right_click = true;
+        }
+    }
+    for &idx in &doc.nodes.is_double_clickable.index {
+        if let Some(node) = usize::try_from(idx).ok().and_then(|i| nodes.get_mut(i)) {
+            node.double_click = true;
         }
     }
     for &idx in &doc.nodes.is_drop_target.index {

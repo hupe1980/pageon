@@ -564,7 +564,19 @@ pub(super) fn call_tool(
                 .map(str::to_string),
             input: args.get("arguments").cloned().unwrap_or_else(|| json!({})),
         }],
-        "browser_click" => vec![Action::click(&s("ref")?)],
+        "browser_click" => {
+            let how = args.get("how").and_then(Value::as_str).unwrap_or_default();
+            match Action::click_how(&s("ref")?, how) {
+                Ok(a) => vec![a],
+                Err(e) => {
+                    return Ok(tool_error(
+                        "invalid_arguments",
+                        format!("browser_click: {e}"),
+                        "nothing ran; correct the arguments and call it again".into(),
+                    ));
+                }
+            }
+        }
         "browser_hover" => vec![Action::hover(&s("ref")?)],
         "browser_drag" => vec![Action::Drag(s("ref")?, s("to")?)],
         "browser_scroll" => {

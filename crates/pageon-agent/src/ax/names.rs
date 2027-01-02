@@ -31,8 +31,8 @@ pub(super) fn media(
     (!name.is_empty() || large || word == "audio").then_some(word)
 }
 
-/// The name of a picture or player. Players and canvases have no role that takes a name, but
-/// pages label them all the same.
+/// The name of a picture, a player or something to click. Players, canvases and plain elements
+/// have no role that takes a name, but pages label them all the same.
 pub(super) fn media_name(
     frame: &crate::page::FramePage,
     dom: Option<usize>,

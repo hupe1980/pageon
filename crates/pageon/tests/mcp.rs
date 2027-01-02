@@ -255,7 +255,7 @@ fn handshake_and_tools() {
             "tools/call",
             json!({"name": "browser_click", "arguments": {}})
         )["result"]["structuredContent"]["error"]["message"],
-        "browser_click: missing argument \"ref\"; it takes dialog, expect, ref"
+        "browser_click: missing argument \"ref\"; it takes dialog, expect, how, ref"
     );
     let r = s.call("browser_click", json!({"ref": "e1"}));
     assert_eq!(r["isError"], true);
@@ -3399,4 +3399,44 @@ fn the_state_file_follows_the_session() {
     let _ = child.wait();
     let text = std::fs::read_to_string(&state).unwrap_or_default();
     assert_eq!(pageon::StorageState::from_json(&text).ok(), Some(saved));
+}
+
+/// Another click goes through the checks of a plain one.
+#[test]
+fn another_click_is_checked_like_a_plain_one() {
+    let rec = file(
+        "mcp-clicks",
+        &site(vec![html(
+            "https://a.test/",
+            "<div style=\"position:relative;height:40px\"><button id=under>Under</button>\
+             <div style=\"position:absolute;top:0;left:0;width:300px;height:40px\">Notice</div></div>\
+             <button id=free>Free</button><p id=out>-</p><script>\
+             for (const e of [under, free]) { e.onclick = () => out.textContent = 'click ' + e.id;\
+             e.oncontextmenu = () => out.textContent = 'menu of ' + e.id }</script>",
+        )]),
+    );
+    let mut s = Server::start(&rec, &[], &[]);
+    s.init("2025-06-18");
+    s.call("browser_open", json!({"url": "https://a.test/"}));
+    let r = s.call(
+        "browser_click",
+        json!({"ref": "button \"Under\"", "how": "right"}),
+    );
+    assert!(text(&r).contains("covered"), "{r}");
+    let r = s.call(
+        "browser_click",
+        json!({"ref": "button \"Free\"", "how": "twice"}),
+    );
+    assert_eq!(kind(&r), "invalid_arguments", "{r}");
+    assert!(text(&r).contains("double"), "{r}");
+    let r = s.call("browser_view", json!({"kind": "markdown"}));
+    assert!(
+        !text(&r).contains("menu of") && !text(&r).contains("click "),
+        "{r}"
+    );
+    let r = s.call(
+        "browser_click",
+        json!({"ref": "button \"Free\"", "how": "right"}),
+    );
+    assert!(text(&r).contains("menu of free"), "{r}");
 }

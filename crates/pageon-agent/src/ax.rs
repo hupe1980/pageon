@@ -1489,7 +1489,7 @@ impl<'a, 'b> Walker<'a, 'b> {
                         f,
                         node,
                         word_of(frame, dom),
-                        &normalize(&text),
+                        &media_name(frame, dom, normalize(&text)),
                         key.as_ref(),
                         dom,
                         ctx,
@@ -1742,6 +1742,19 @@ impl<'a, 'b> Walker<'a, 'b> {
                 .is_some_and(|v| !matches!(v, "" | "false"))
             {
                 text.push_str(" current");
+            }
+            // What it shows is pixels: only a screenshot tells.
+            if role == "clickable" && n.name == "canvas" {
+                text.push_str(" canvas");
+            }
+            for (word, takes) in [
+                ("right-click", n.right_click),
+                ("double-click", n.double_click),
+            ] {
+                if takes {
+                    text.push(' ');
+                    text.push_str(word);
+                }
             }
             // Like the options of a combobox: what a click would show.
             let items = HELD.of(&n.holds, 30);

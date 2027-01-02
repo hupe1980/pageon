@@ -21,6 +21,8 @@ test("open, read, act", async () => {
   assert.match(bought.observation, /In your basket/);
   assert.equal(typeof bought.step, "number");
   assert.equal((await tab.click(ref(view, '"Nothing"'))).noEffect, true);
+  assert.match((await tab.click(ref(view, '"Nothing"'), { how: "right" })).line, /right/);
+  await assert.rejects(tab.click(ref(view, '"Nothing"'), { how: "twice" }), /double/);
   await tab.type(ref(view, '"Name"'), "Ada");
   const sent = await tab.press("Enter");
   assert.match(sent.navigated ?? "", /who=Ada/);

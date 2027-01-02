@@ -110,7 +110,7 @@ const news = await browser.newTab("https://example.com", { signal: AbortSignal.t
 | `markdown({ from, links, wholePage, hidden })` · `view("text", { from })` | The page as Markdown or text, in [parts](@/docs/views.md#long-pages) when it is long; also `"requests"`, `"errors"` and `"console"` |
 | `data()` · `extract(schema)` | [Metadata and structured data](@/docs/extract.md), and records |
 | `act(steps)` | Up to 16 steps [in one call](@/docs/actions.md#several-steps-in-one-call): an `Outcome` with `stopped` and `notRun` |
-| `click` · `type` · `press` · `select` · `paste` · `hover` · `drag` · `scroll` · `upload` · `wait` · `back` · `forward` | An `Outcome`: `line`, `observation`, `navigated`, `noEffect`, `briefly` (messages that came and went), `opened`, `closed`, `downloads`, `step`, `refusal`, `challenge`, `receipt`. A failed `expect` throws an `ExpectationError` with `checks` |
+| `click(ref, { how: "right" })` · `type` · `press` · `select` · `paste` · `hover` · `drag` · `scroll` · `upload` · `wait` · `back` · `forward` | An `Outcome`: `line`, `observation`, `navigated`, `noEffect`, `briefly` (messages that came and went), `opened`, `closed`, `downloads`, `step`, `refusal`, `challenge`, `receipt`. A failed `expect` throws an `ExpectationError` with `checks` |
 | `save("download:1", path)` | Writes a [download](@/docs/actions.md#files) to a folder (the current one by default) or a new file; its path |
 | `resize(width, height)` | Gives the window [another size](@/docs/actions.md#window-size). `viewport: { width, height }` in the options is the size at the start |
 | `screenshot({ marks, fullPage, mask, format, ref, region, scale })` | A [`Screenshot`](@/docs/screenshots.md) with `data` and `save(path)`; `point(x, y)` is what to click |

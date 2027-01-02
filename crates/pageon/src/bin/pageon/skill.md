@@ -55,7 +55,7 @@ A failed first open ends its session. A refused replacement leaves the current t
 | --- | --- |
 | `open URL` | Load a page (starts the session) |
 | `usage` | Check remaining capacity without taking a step |
-| `click REF`, `hover REF`, `drag REF TO` | Pointer actions |
+| `click REF [right\|double\|ctrl]`, `hover REF`, `drag REF TO` | Pointer actions |
 | `type REF TEXT [--submit]`, `paste TEXT [--ref REF]`, `press KEY` | Keyboard (Enter, Tab, Escape, ArrowDown, …) |
 | `select REF VALUE…` | Choose options by label in any dropdown or list |
 | `scroll [down\|up] [--ref REF]`, `wait MS`, `back`, `forward` | Move around |

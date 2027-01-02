@@ -654,11 +654,12 @@ class Tab:
         new page ends the run early: ``outcome.stopped`` says why, ``outcome.not_run`` what is left."""
         return self._act("browser_act", {"steps": _strings(steps)}, expect)
 
-    def click(self, ref: str, expect: str | Sequence[str] = (), dialog: str | None = None) -> Outcome:
+    def click(self, ref: str, expect: str | Sequence[str] = (), dialog: str | None = None, *, how: str = "") -> Outcome:
         """Click the element ``ref`` names in the latest observation (``e7``), or the one with
         that name (``"Add to cart"``, ``button "Pay"``). ``expect`` lists what must be true afterwards
-        (``see "Thanks"``, ``url /done``); ``dialog`` answers a dialog."""
-        return self._act("browser_click", {"ref": ref}, expect, dialog)
+        (``see "Thanks"``, ``url /done``); ``dialog`` answers a dialog; ``how`` is another
+        click: ``"right"``, ``"double"`` or keys to hold (``"ctrl+shift"``)."""
+        return self._act("browser_click", {"ref": ref, **({"how": how} if how else {})}, expect, dialog)
 
     def type(
         self,

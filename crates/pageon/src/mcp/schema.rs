@@ -140,8 +140,8 @@ pub(super) fn tool_list() -> Vec<Value> {
         tool(
             "browser_click",
             "Click",
-            "Click a ref, an exact name (\"Add to cart\") or a screenshot point (120,40). May navigate or submit.",
-            json!({"ref": r}),
+            "Click a ref, an exact name (\"Add to cart\") or a screenshot point (120,40).",
+            json!({"ref": r, "how": {"type": "string", "description": "right, double, ctrl"}}),
             &["ref"],
             act.clone(),
         ),
@@ -220,7 +220,7 @@ pub(super) fn tool_list() -> Vec<Value> {
         tool(
             "browser_back",
             "Go back",
-            "Go back in the tab's history.",
+            "Go back.",
             json!({}),
             &[],
             json!({"readOnlyHint": false, "destructiveHint": false, "idempotentHint": false, "openWorldHint": true}),
@@ -228,7 +228,7 @@ pub(super) fn tool_list() -> Vec<Value> {
         tool(
             "browser_forward",
             "Go forward",
-            "Go forward in the tab's history.",
+            "Go forward.",
             json!({}),
             &[],
             json!({"readOnlyHint": false, "destructiveHint": false, "idempotentHint": false, "openWorldHint": true}),

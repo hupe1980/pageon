@@ -88,10 +88,11 @@ export class Tab {
 
   /**
    * Clicks the element that `ref` names in the last observation (`e7`), or the one with that
-   * name (`"Add to cart"`, `button "Pay"`).
+   * name (`"Add to cart"`, `button "Pay"`). `how` is another click: `"right"`, `"double"` or keys
+   * to hold (`"ctrl+shift"`).
    */
-  click(ref: string, options?: ActionOptions): Promise<Outcome> {
-    return this.#act("browser_click", { ref }, options);
+  click(ref: string, options: ActionOptions & { how?: string } = {}): Promise<Outcome> {
+    return this.#act("browser_click", { ref, how: options.how }, options);
   }
 
   /** Replaces the value of a field. `secret://name` types a secret that the agent never sees. */

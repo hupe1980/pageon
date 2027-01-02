@@ -321,6 +321,10 @@ pub struct Listening {
     pub presses: Vec<NodeId>,
     /// For `drop`.
     pub drops: Vec<NodeId>,
+    /// For a right click.
+    pub rights: Vec<NodeId>,
+    /// For a double click.
+    pub doubles: Vec<NodeId>,
 }
 
 /// Most tasks of its databases that a page runs when it is left.
@@ -1350,10 +1354,18 @@ impl Engine {
                     out.presses.push(*n);
                 }
                 "drop" => out.drops.push(*n),
+                "contextmenu" => out.rights.push(*n),
+                "dblclick" => out.doubles.push(*n),
                 _ => {}
             }
         }
-        for nodes in [&mut out.presses, &mut out.drops] {
+        let all = [
+            &mut out.presses,
+            &mut out.drops,
+            &mut out.rights,
+            &mut out.doubles,
+        ];
+        for nodes in all {
             nodes.sort_unstable_by_key(|n| (n.index(), n.generation()));
             nodes.dedup();
         }

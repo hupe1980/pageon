@@ -204,7 +204,10 @@ impl<'s, E: Env> Tab<'s, E> {
                 let now = self.selection();
                 out.no_effect = !out.unfocused && (now.is_none() || now == selected);
                 out.refocused = self.focus() != focus;
-                out.select_instead = matches!(&action, Action::Click(r) if self.is_a_select(r));
+                out.instead = match &action {
+                    Action::Click(r) if out.no_effect => self.instead(r),
+                    _ => None,
+                };
             }
         }
         self.collect_console(&mut out);
@@ -914,11 +917,27 @@ impl<'s, E: Env> Tab<'s, E> {
         .collect()
     }
 
-    fn is_a_select(&mut self, r: &str) -> bool {
-        self.locate(r).is_ok_and(|(frame, node)| {
-            self.frame_document(frame)
-                .is_some_and(|d| d.dom().get(node).is_some_and(|n| n.is_html("select")))
-        })
+    /// What would have an effect where a click on `r` has none.
+    fn instead(&mut self, r: &str) -> Option<String> {
+        let (frame, node) = self.locate(r).ok()?;
+        let doc = self.frame_document(frame)?;
+        let dom = doc.dom();
+        if dom.get(node)?.is_html("select") {
+            return Some("choose one of its options with select".into());
+        }
+        let others = crate::capture::Others::of(doc);
+        let around = std::iter::successors(Some(node), |&n| dom.flat_parent(n));
+        around
+            .filter_map(|id| Some((id, dom.get(id)?)))
+            .find_map(|(id, n)| {
+                let how = match (others.right(n, id), others.double(n, id)) {
+                    (true, true) => "a right or a double click",
+                    (true, false) => "a right click",
+                    (false, true) => "a double click",
+                    _ => return None,
+                };
+                Some(format!("it takes {how}"))
+            })
     }
 
     /// Whether `r` is a radio button, or a dropdown or a list that a page made itself, not a

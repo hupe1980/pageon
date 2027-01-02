@@ -184,10 +184,10 @@ pub struct Outcome {
     /// With `no_effect`: the focus moved to another element.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub refocused: bool,
-    /// With `no_effect`: a click on a `<select>`, whose list opens on a screen only. An option
-    /// is chosen with [`Action::Select`](crate::Action::Select).
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub select_instead: bool,
+    /// With `no_effect`: what would have one. A `<select>` opens its list on a screen only, and
+    /// some elements take a right or a double click.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub instead: Option<String>,
     /// How long the action waited, on the page's clock, until nothing covered its target.
     #[serde(default, skip_serializing_if = "no_wait")]
     pub uncovered_ms: u64,
@@ -303,7 +303,7 @@ impl Outcome {
         self.refusal = more.refusal.or(self.refusal.take());
         self.no_effect &= more.no_effect;
         self.refocused |= more.refocused;
-        self.select_instead |= more.select_instead;
+        self.instead = more.instead.or(self.instead.take());
         self.uncovered_ms += more.uncovered_ms;
         if !more.no_effect {
             self.status = Status::Ok;
@@ -633,8 +633,8 @@ impl fmt::Display for Outcome {
         if self.status == Status::Unknown {
             return f.write_str(&parts.join(" · "));
         }
-        if self.no_effect && self.select_instead {
-            parts.push("no effect: choose one of its options with select".into());
+        if let Some(instead) = self.instead.as_ref().filter(|_| self.no_effect) {
+            parts.push(format!("no effect: {instead}"));
         } else if self.no_effect {
             parts.push(
                 if self.refocused {

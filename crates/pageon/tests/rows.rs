@@ -209,14 +209,14 @@ fn a_click_on_a_select_says_to_select() {
     let mut tab = s.open(URL, LoadOptions::default()).unwrap();
     tab.observe();
     let out = tab.act(Action::Click("e1".into())).unwrap();
-    assert!(out.no_effect && out.select_instead, "{out}");
+    assert!(out.no_effect && out.instead.is_some(), "{out}");
     assert!(
         out.to_string()
             .contains("no effect: choose one of its options with select"),
         "{out}"
     );
     let out = tab.act(Action::Click("e2".into())).unwrap();
-    assert!(!out.select_instead, "{out}");
+    assert!(out.instead.is_none(), "{out}");
     // A page that does something on the click is told by what it did.
     let page = select(5).replace("<select>", "<select onclick=\"document.title='x'\">");
     let env = Replay::new(site(vec![html(URL, &page)]));
@@ -224,7 +224,7 @@ fn a_click_on_a_select_says_to_select() {
     let mut tab = s.open(URL, LoadOptions::default()).unwrap();
     tab.observe();
     let out = tab.act(Action::Click("e1".into())).unwrap();
-    assert!(!out.no_effect && !out.select_instead, "{out}");
+    assert!(!out.no_effect && out.instead.is_none(), "{out}");
 }
 
 /// Options are page text: quoted, and never more than fits.

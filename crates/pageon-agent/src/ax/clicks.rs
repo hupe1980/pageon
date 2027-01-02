@@ -201,7 +201,7 @@ pub(super) fn signals(frame: &crate::page::FramePage, role: &str, d: usize) -> (
             .parent
             .is_some_and(|p| dragged(&frame.dom[p]) && n.attr("draggable").is_none());
     (
-        n.clickable || drag || takes_focus(n),
+        n.clickable || n.right_click || n.double_click || drag || takes_focus(n),
         drag || (!is_list(n) && hand_starts(frame, d)),
     )
 }

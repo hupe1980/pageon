@@ -550,6 +550,43 @@ impl Action {
         point(target).map_or_else(|| Self::Click(target.into()), |(x, y)| Self::ClickAt(x, y))
     }
 
+    /// A click on a ref or a viewport point, in the way that `how` says: `right`, `double`,
+    /// `triple`, `middle` or keys to hold (`ctrl+shift`), with spaces between. Empty: as
+    /// [`Self::click`].
+    pub fn click_how(target: &str, how: &str) -> Result<Self, String> {
+        let (mut button, mut count, mut mods) =
+            (pageon_js::Button::Left, 1u8, pageon_js::Mods::default());
+        for w in how.split_whitespace() {
+            match w.to_ascii_lowercase().as_str() {
+                "left" => button = pageon_js::Button::Left,
+                "middle" => button = pageon_js::Button::Middle,
+                "right" => button = pageon_js::Button::Right,
+                "double" => count = 2,
+                "triple" => count = 3,
+                m => {
+                    for part in m.split('+') {
+                        mods = mods.with(part).ok_or_else(|| {
+                            format!(
+                                "`click` takes left, middle, right, double, triple and modifiers (ctrl+shift), not {w:?}; a name goes in quotes: click \"Add to cart\""
+                            )
+                        })?;
+                    }
+                }
+            }
+        }
+        if (button, count) == (pageon_js::Button::Left, 1) && mods.none() {
+            return Ok(Self::click(target));
+        }
+        let at = point(target).map_or_else(|| At::Ref(target.into()), |(x, y)| At::Point(x, y));
+        Ok(Self::ClickWith {
+            at,
+            button,
+            count,
+            mods,
+            nth: false,
+        })
+    }
+
     /// The pointer moved onto a ref or a viewport point.
     pub fn hover(target: &str) -> Self {
         point(target).map_or_else(|| Self::Hover(target.into()), |(x, y)| Self::HoverAt(x, y))
@@ -597,41 +634,10 @@ impl FromStr for Action {
         let point = || point(first);
         Ok(match verb.as_str() {
             "click" => {
-                let at = match point() {
-                    Some((x, y)) => At::Point(x, y),
-                    None => At::Ref(need("a ref, e.g. `click e5`")?),
-                };
-                let (mut button, mut count, mut mods) =
-                    (pageon_js::Button::Left, 1u8, pageon_js::Mods::default());
-                for w in tail.split_whitespace() {
-                    match w.to_ascii_lowercase().as_str() {
-                        "left" => button = pageon_js::Button::Left,
-                        "middle" => button = pageon_js::Button::Middle,
-                        "right" => button = pageon_js::Button::Right,
-                        "double" => count = 2,
-                        "triple" => count = 3,
-                        m => {
-                            for part in m.split('+') {
-                                mods = mods.with(part).ok_or_else(|| {
-                                    format!(
-                                        "`click` takes left, middle, right, double, triple and modifiers (ctrl+shift), not {w:?}; a name goes in quotes: click \"Add to cart\""
-                                    )
-                                })?;
-                            }
-                        }
-                    }
+                if first.is_empty() {
+                    need("a ref, e.g. `click e5`")?;
                 }
-                match (at, button, count, mods.none()) {
-                    (At::Ref(r), pageon_js::Button::Left, 1, true) => Self::Click(r),
-                    (At::Point(x, y), pageon_js::Button::Left, 1, true) => Self::ClickAt(x, y),
-                    (at, button, count, _) => Self::ClickWith {
-                        at,
-                        button,
-                        count,
-                        mods,
-                        nth: false,
-                    },
-                }
+                Self::click_how(first, tail)?
             }
             "hover" => match point() {
                 Some((x, y)) => Self::HoverAt(x, y),

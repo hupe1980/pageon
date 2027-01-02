@@ -105,6 +105,10 @@ def test_browse_and_log_in(shop: Path, sandbox: bool, monkeypatch: pytest.Monkey
         assert 'ok select e3 "M"' in str(out)
         assert "Shop" in tab.view("text")
 
+        assert "right" in str(tab.click("e1", how="right"))
+        with pytest.raises(ActionError, match="double"):
+            tab.click("e1", how="twice")
+
         out = tab.click("e1")
         assert out.navigated == "https://shop.test/login"
         assert "@page" in out.observation and "@page" not in str(out)

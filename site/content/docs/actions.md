@@ -35,7 +35,11 @@ toggling labels).
 | Navigate | `goto https://example.com` · `goto download:1` · `back` · `forward` |
 | Call a page tool ([WebMCP](@/docs/webmcp.md)) | `tool searchFlights {"from": "TXL"}` |
 
-`pageon fetch --act` and [lookahead](@/docs/lookahead.md) take these strings. Shell commands, MCP tools and the Python and TypeScript methods take the same as arguments (`pageon paste "text" --ref e9`), on refs; `click` and `hover` also take a point (`pageon click 120,40`). Other mouse buttons, modifiers, `hold` and, in the shell and MCP, `resize` work only as strings, for example in `pageon do "click e5 right"`, and in the [vendor toolsets](@/docs/toolsets.md).
+`pageon fetch --act` and [lookahead](@/docs/lookahead.md) take these strings. Shell commands, MCP tools and the Python and TypeScript methods take the same as arguments (`pageon paste "text" --ref e9`), on refs; `click` and `hover` also take a point (`pageon click 120,40`).
+
+Another click is `pageon click e5 right` in the shell and `how` elsewhere: `browser_click {"ref": "e5", "how": "right"}`, `tab.click("e5", how="double")`, `tab.click("e5", { how: "ctrl" })`. The view says which elements [take one](@/docs/views.md#quoting-and-marks).
+
+`hold` and, in the shell and MCP, `resize` work only as strings, for example in `pageon do "hold shift 2000"`, and in the [vendor toolsets](@/docs/toolsets.md).
 
 ## Several steps in one call
 
@@ -189,6 +193,7 @@ change to the layout, console message or due timer, and focus did not leave the 
 ```text
 ok click e7 · no effect: nothing on the page changed
 ok click e7 · no effect but the focus: nothing else on the page changed
+ok click e7 · no effect: it takes a right click
 ```
 
 Forms validate as in Chrome: a required field left empty, an email without `@` or a number out

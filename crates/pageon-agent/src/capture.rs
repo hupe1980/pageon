@@ -216,6 +216,12 @@ pub struct NodeTreeSnapshot {
     /// Nodes that listen for `drop`: drop targets (pageon's, not CDP's).
     #[serde(skip_serializing_if = "RareBooleanData::is_empty")]
     pub is_drop_target: RareBooleanData,
+    /// Elements that listen for a right click, and for a double click (pageon's, not CDP's).
+    #[serde(skip_serializing_if = "RareBooleanData::is_empty")]
+    pub is_right_clickable: RareBooleanData,
+    /// See [`Self::is_right_clickable`].
+    #[serde(skip_serializing_if = "RareBooleanData::is_empty")]
+    pub is_double_clickable: RareBooleanData,
     /// Elements that draw a line through their text (pageon's, not CDP's).
     #[serde(skip_serializing_if = "RareBooleanData::is_empty")]
     pub is_struck: RareBooleanData,

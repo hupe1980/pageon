@@ -42,7 +42,7 @@ pageon close
 | Command | Does |
 | --- | --- |
 | `open URL` | Load a page; starts the session with the [shared options](#options-shared-by-fetch-open-replay-mcp-cdp-and-workflow-run) given here, plus `--idle` (default 30 minutes, `0` never), `--detail`, `--downloads DIR` to keep [downloaded files](@/docs/actions.md#files), `--ui` or `--approve` for the [viewer](@/docs/viewer.md), and `--sign-in FILE` ([sign-ins that renew](@/docs/workflows.md#sign-ins-that-renew)) |
-| `click`, `type REF TEXT [--submit]`, `press`, `select`, `paste`, `hover`, `drag`, `scroll`, `wait`, `back`, `forward`, `upload` | [Actions](@/docs/actions.md) on refs. `scroll` and `paste` name theirs with `--ref`: `pageon scroll down --pixels 300 --ref e5` |
+| `click REF [right\|double\|ctrl…]`, `type REF TEXT [--submit]`, `press`, `select`, `paste`, `hover`, `drag`, `scroll`, `wait`, `back`, `forward`, `upload` | [Actions](@/docs/actions.md) on refs. `scroll` and `paste` name theirs with `--ref`: `pageon scroll down --pixels 300 --ref e5` |
 | `do STEP…` | [Several steps](@/docs/actions.md#several-steps-in-one-call) in one call: `pageon do 'type e3 "Ada"' 'click e5'` |
 | `observe [REF] [--full]` · `view [ax\|markdown\|text\|data\|requests\|errors\|console] [--from N] [--links] [--whole-page] [--hidden]` · `find WORDS [--under HEADING] [--limit N]` · `extract SCHEMA` | Read the page, [search one section](@/docs/views.md#finding-elements) or [extract records](@/docs/extract.md) |
 | `screenshot FILE [--marks] [--mask] [--full-page] [--ref REF] [--region X0,Y0,X1,Y1] [--scale N]` | Pixels to a file; notes on stdout |

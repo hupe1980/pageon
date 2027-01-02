@@ -222,7 +222,7 @@ send, `run(response_content)` returns the results to send back. See
 | `data()` | [Metadata and structured data](@/docs/extract.md#the-data-view) as a dict, with `prices_not_shown` |
 | `extract(Model, items="article")` · `extract_one(Model)` | [Records](#records-from-a-page): instances of your class |
 | `act(steps)` | Up to 16 steps [in one call](@/docs/actions.md#several-steps-in-one-call), as action text |
-| `click`, `type`, `upload(ref, *names)`, `press`, `select`, `paste(text, ref=None)`, `hover`, `drag(ref, to)`, `wait`, `back`, `forward` | An `Outcome`, or raises `ActionError` |
+| `click(ref, how="right")`, `type`, `upload(ref, *names)`, `press`, `select`, `paste(text, ref=None)`, `hover`, `drag(ref, to)`, `wait`, `back`, `forward` | An `Outcome`, or raises `ActionError` |
 | `save("download:1", path=".")` | Writes a [download](@/docs/actions.md#files) to a folder or a new file; its `Path` |
 | `resize(width, height)` | Give the window [another size](@/docs/actions.md#window-size) |
 | `scroll(direction=None, pixels=None, ref=None)` | Scroll the page (down unless given) or the container `ref`; `scroll(ref="e12")` alone brings e12 into view |

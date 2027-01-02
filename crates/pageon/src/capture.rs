@@ -574,6 +574,7 @@ fn document(
     let set = |nodes: &[NodeId]| nodes.iter().copied().collect::<HashSet<_>>();
     let drops = set(&doc.listening().drops);
     let presses = set(&doc.listening().presses);
+    let others = Others::of(doc);
     let beside = beside(dom, controls.iter().chain(&presses));
     let mut covered = Vec::new();
     let mut items = crate::disclosure::Items::new();
@@ -624,6 +625,12 @@ fn document(
                     if let Some(v) = input_value(dom, id) {
                         nodes.input_value.index.push(idx);
                         nodes.input_value.value.push(s.id(&v));
+                    }
+                    if others.right(n, id) {
+                        nodes.is_right_clickable.index.push(idx);
+                    }
+                    if others.double(n, id) {
+                        nodes.is_double_clickable.index.push(idx);
                     }
                     let clicks = clickable(n) || presses.contains(&id);
                     if clicks {
@@ -955,6 +962,43 @@ fn input_value(dom: &pageon_dom::Dom, id: NodeId) -> Option<String> {
 const CURSOR: usize = 4;
 
 /// Responds to clicks without script: interactive elements and inline `onclick` handlers.
+/// The elements that take a right or a double click.
+pub(crate) struct Others {
+    rights: HashSet<NodeId>,
+    doubles: HashSet<NodeId>,
+}
+
+impl Others {
+    pub(crate) fn of(doc: &Document) -> Self {
+        let l = doc.listening();
+        Self {
+            rights: l.rights.iter().copied().collect(),
+            doubles: l.doubles.iter().copied().collect(),
+        }
+    }
+
+    /// Not where the page only keeps the browser's own menu shut: as a whole, or over a picture.
+    pub(crate) fn right(&self, n: &pageon_dom::Node, id: NodeId) -> bool {
+        let shut = |h: &str| {
+            h.split_whitespace()
+                .collect::<String>()
+                .starts_with("returnfalse")
+        };
+        let whole = ["html", "body", "img", "picture", "video", "audio"];
+        let handler = n.attr("oncontextmenu");
+        (self.rights.contains(&id) || handler.is_some())
+            && !handler.is_some_and(shut)
+            && !whole.iter().any(|t| n.is_html(t))
+    }
+
+    /// Not on a link or button: it acts on the first click, and listens only to swallow a second.
+    pub(crate) fn double(&self, n: &pageon_dom::Node, id: NodeId) -> bool {
+        let acts = ["html", "body", "a", "button"];
+        (self.doubles.contains(&id) || n.attr("ondblclick").is_some())
+            && !acts.iter().any(|t| n.is_html(t))
+    }
+}
+
 fn clickable(n: &pageon_dom::Node) -> bool {
     n.attr("onclick").is_some()
         || n.link().is_some()
