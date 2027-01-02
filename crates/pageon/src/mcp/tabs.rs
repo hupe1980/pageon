@@ -427,7 +427,7 @@ pub(super) fn tab_list(surface: Surface, b: &mut dyn Backend, head: String) -> V
             format!(
                 "t{h} {} {}{mark}",
                 pageon_agent::quote::quote(title),
-                pageon_env::redact_params(url)
+                pageon_env::redact_params(&pageon_agent::quote::address(url))
             )
         })
         .collect();

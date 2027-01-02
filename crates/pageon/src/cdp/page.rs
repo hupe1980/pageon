@@ -13,13 +13,10 @@ const KEY_SETTLE_MS: u64 = 50;
 
 /// Methods that change nothing in pageon (state Chrome keeps for its DevTools front end).
 const HARMLESS: &[&str] = &[
-    "Page.enable",
-    "Page.disable",
     "Page.bringToFront",
     "Page.stopLoading",
     "Page.setInterceptFileChooserDialog",
     "Page.setAdBlockingEnabled",
-    "Network.disable",
     "Network.setCacheDisabled",
     "Network.setBypassServiceWorker",
     "Emulation.setTouchEmulationEnabled",
@@ -29,8 +26,6 @@ const HARMLESS: &[&str] = &[
     "Audits.disable",
     "Performance.enable",
     "Performance.disable",
-    "Log.enable",
-    "Log.disable",
     "Inspector.enable",
     "Page.setFontFamilies",
     "Emulation.setEmulatedMedia",
@@ -94,16 +89,14 @@ impl<E: Env> Session<'_, E> {
     }
 
     fn lifecycle_of(&mut self, ti: usize, fi: usize, name: &str) {
-        if self.targets[ti].lifecycle {
-            let f = &self.targets[ti].frames[fi];
-            let (frame, loader) = (f.id.clone(), f.loader.clone());
-            let ts = self.timestamp();
-            self.target_event(
-                ti,
-                "Page.lifecycleEvent",
-                json!({"frameId": frame, "loaderId": loader, "name": name, "timestamp": ts}),
-            );
-        }
+        let f = &self.targets[ti].frames[fi];
+        let (frame, loader) = (f.id.clone(), f.loader.clone());
+        let ts = self.timestamp();
+        self.target_event(
+            ti,
+            "Page.lifecycleEvent",
+            json!({"frameId": frame, "loaderId": loader, "name": name, "timestamp": ts}),
+        );
     }
 
     /// A new document replaced the old one: its frames, contexts and objects are gone.
@@ -118,26 +111,20 @@ impl<E: Env> Session<'_, E> {
         t.nodes.clear();
         t.backends.clear();
         let frame = t.id.clone();
-        if t.page {
-            self.target_event(ti, "Page.frameStartedLoading", json!({"frameId": frame}));
-        }
+        self.target_event(ti, "Page.frameStartedLoading", json!({"frameId": frame}));
     }
 
     /// The new document's events, in Chrome's order.
     pub(super) fn finish_document(&mut self, ti: usize) {
-        if self.targets[ti].runtime {
-            self.target_event(ti, "Runtime.executionContextsCleared", json!({}));
-        }
+        self.target_event(ti, "Runtime.executionContextsCleared", json!({}));
         self.rebuild_frames(ti);
         self.lifecycle_of(ti, 0, "init");
-        if self.targets[ti].page {
-            let frame = self.frame_json(ti, 0);
-            self.target_event(
-                ti,
-                "Page.frameNavigated",
-                json!({"frame": frame, "type": "Navigation"}),
-            );
-        }
+        let frame = self.frame_json(ti, 0);
+        self.target_event(
+            ti,
+            "Page.frameNavigated",
+            json!({"frame": frame, "type": "Navigation"}),
+        );
         self.attach_frames(ti);
         if self.discover {
             let info = self.target_info(ti);
@@ -151,26 +138,19 @@ impl<E: Env> Session<'_, E> {
         self.announce_contexts(ti);
         let ts = self.timestamp();
         self.lifecycle(ti, "commit");
-        let page = self.targets[ti].page;
-        if page {
-            self.target_event(ti, "Page.domContentEventFired", json!({"timestamp": ts}));
-        }
+        self.target_event(ti, "Page.domContentEventFired", json!({"timestamp": ts}));
         self.lifecycle(ti, "DOMContentLoaded");
-        if page {
-            self.target_event(ti, "Page.loadEventFired", json!({"timestamp": ts}));
-        }
+        self.target_event(ti, "Page.loadEventFired", json!({"timestamp": ts}));
         self.lifecycle(ti, "load");
-        if page {
-            let frame = self.targets[ti].id.clone();
-            self.target_event(ti, "Page.frameStoppedLoading", json!({"frameId": frame}));
-        }
+        let frame = self.targets[ti].id.clone();
+        self.target_event(ti, "Page.frameStoppedLoading", json!({"frameId": frame}));
         self.lifecycle(ti, "networkAlmostIdle");
         self.lifecycle(ti, "networkIdle");
     }
 
     /// `Network.*` events for the requests an action or a load made.
     pub(super) fn network_events(&mut self, ti: usize, out: &Outcome, navigated: bool) {
-        if !self.targets[ti].network {
+        if !self.is_on(ti, "Network") {
             return;
         }
         let ts = self.timestamp();
@@ -323,12 +303,16 @@ impl<E: Env> Session<'_, E> {
         };
         let num = |k: &str| params.get(k).and_then(Json::as_f64).unwrap_or(0.0);
         match method {
-            "Page.enable" => {
-                self.targets[ti].page = true;
+            "Page.enable" | "Page.disable" => {
+                self.switch(ti, "Page", method == "Page.enable");
                 Ok(json!({}))
             }
-            "Network.enable" => {
-                self.targets[ti].network = true;
+            "Network.enable" | "Network.disable" => {
+                self.switch(ti, "Network", method == "Network.enable");
+                Ok(json!({}))
+            }
+            "Log.enable" | "Log.disable" => {
+                self.switch(ti, "Log", method == "Log.enable");
                 Ok(json!({}))
             }
             "Page.setLifecycleEventsEnabled" => {
@@ -336,9 +320,9 @@ impl<E: Env> Session<'_, E> {
                     .get("enabled")
                     .and_then(Json::as_bool)
                     .unwrap_or(false);
-                self.targets[ti].lifecycle = on;
-                if on {
-                    // The current document is loaded: report its lifecycle so far.
+                self.switch(ti, "Page.lifecycleEvent", on);
+                // The current document is loaded: report its lifecycle so far.
+                self.report_to_asking(|s| {
                     for name in [
                         "init",
                         "commit",
@@ -347,9 +331,9 @@ impl<E: Env> Session<'_, E> {
                         "networkAlmostIdle",
                         "networkIdle",
                     ] {
-                        self.lifecycle(ti, name);
+                        s.lifecycle(ti, name);
                     }
-                }
+                });
                 Ok(json!({}))
             }
             "Page.getLayoutMetrics" => {
@@ -552,14 +536,12 @@ impl<E: Env> Session<'_, E> {
                     frame,
                 };
                 self.targets[ti].contexts.push(c.clone());
-                if self.targets[ti].runtime {
-                    let ctx = self.context_json(ti, &c);
-                    self.target_event(
-                        ti,
-                        "Runtime.executionContextCreated",
-                        json!({"context": ctx}),
-                    );
-                }
+                let ctx = self.context_json(ti, &c);
+                self.target_event(
+                    ti,
+                    "Runtime.executionContextCreated",
+                    json!({"context": ctx}),
+                );
                 Ok(json!({"executionContextId": id}))
             }
             "Page.addScriptToEvaluateOnNewDocument" => {
@@ -759,6 +741,8 @@ impl<E: Env> Session<'_, E> {
                     .get("enabled")
                     .and_then(Json::as_bool)
                     .unwrap_or(false);
+                self.switch(ti, "Input.dragIntercepted", on);
+                let on = self.is_on(ti, "Input.dragIntercepted");
                 self.targets[ti].tab.set_intercept_drags(on);
                 Ok(json!({}))
             }

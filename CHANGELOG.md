@@ -6,6 +6,11 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- CDP: every session on a page gets the events of the domains it turned on, as in Chrome: Playwright's `newCDPSession` and Puppeteer's `createCDPSession` can listen to requests, frames and the console.
+- `data:` addresses open as a page for whoever drives the tab: the command line, tools and automation clients. Pages still cannot send the tab to one. Views and replies leave out what the address holds.
+
 ### Changed
 
 - The user agent names the operating system: `pageon/0.18.0 (Macintosh; Intel Mac OS X 10_15_7; automated agent; +https://github.com/hupe1980/pageon)`. Without it, sites left out downloads and parts of their navigation. Recordings keep the system they were made on. Rust: `Profile::agent()` in place of `Profile::Agent`.

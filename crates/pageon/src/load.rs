@@ -203,7 +203,7 @@ fn to_url(input: &str) -> Result<Url, LoadError> {
         // A Windows drive letter or a scheme-looking path is not a URL scheme.
         if u.scheme().len() > 1 {
             return match u.scheme() {
-                "http" | "https" | "file" => Ok(u),
+                "http" | "https" | "file" | "data" => Ok(u),
                 "about" if u.as_str() == "about:blank" => Ok(u),
                 s => Err(LoadError::UnsupportedScheme(s.to_string())),
             };
@@ -673,6 +673,15 @@ fn fetch_now(
         Ok(url) if made.is_some() || start.preloaded.is_some() => url,
         _ => to_url(input)?,
     };
+    // A page would show a document of its own making under no name: as in browsers, only who
+    // drives the tab opens such an address.
+    if url.scheme() == "data"
+        && start.parent.is_none()
+        && start.initiator.is_some()
+        && made.is_none()
+    {
+        return Err(LoadError::UnsupportedScheme("data".into()));
+    }
     if url.scheme() == "file"
         && !options.allow_files
         && start.parent.is_none()
@@ -739,6 +748,13 @@ fn fetch_now(
         here(&o.content_type, o.bytes.to_vec())
     } else if req.url.as_str() == "about:blank" {
         here("text/html", Vec::new())
+    } else if req.url.scheme() == "data" && start.parent.is_none() {
+        let read = pageon_net::data_url(req.url.as_str());
+        let (content_type, body) = read.ok_or_else(|| LoadError::InvalidUrl {
+            input: "data:…".into(),
+            reason: "what follows data: is malformed".into(),
+        })?;
+        here(&content_type, body)
     } else {
         net.borrow_mut().fetch(env, req, started)?
     };

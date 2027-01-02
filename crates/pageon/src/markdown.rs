@@ -250,7 +250,7 @@ pub(crate) fn whole(
     let mut header = format!(
         "@markdown v2 {} {} budget:{budget}",
         pageon_agent::quote::quote(title),
-        destination(doc.final_url())
+        destination(&pageon_agent::quote::address(doc.final_url()))
     );
     if layout.error().is_some() {
         header.push_str(" layout:unavailable");

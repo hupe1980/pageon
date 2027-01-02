@@ -123,7 +123,7 @@ fn exit_codes_and_guidance() {
     }
     let (code, _, err) = run(&["fetch", "ftp://a.test/"]);
     assert_eq!(code, 3);
-    assert!(err.contains("http:, https: and file:"), "{err}");
+    assert!(err.contains("http:, https:, file: and data: URLs"), "{err}");
     let (code, _, err) = run(&["fetch", "/definitely/not/here.html"]);
     assert_eq!(code, 3);
     assert!(

@@ -75,13 +75,37 @@ struct Ctx {
     frame: usize,
 }
 
+/// A session a client attached to a page: it hears the events of what it turned on.
+struct Attached {
+    id: String,
+    /// The browser session it was asked for on, which is told when it ends.
+    via: Option<String>,
+    /// Domains, and events with a switch of their own (`Page.lifecycleEvent`,
+    /// `Input.dragIntercepted`).
+    on: Vec<&'static str>,
+    /// The bindings it added: it hears their calls.
+    bindings: Vec<String>,
+}
+
+impl Attached {
+    fn hears(&self, method: &str, params: &Json) -> bool {
+        match method {
+            "Page.lifecycleEvent" | "Input.dragIntercepted" => self.on.contains(&method),
+            "Runtime.bindingCalled" => {
+                let name = params["name"].as_str();
+                self.bindings.iter().any(|b| Some(b.as_str()) == name)
+            }
+            _ => method
+                .split_once('.')
+                .is_some_and(|(domain, _)| self.on.contains(&domain)),
+        }
+    }
+}
+
 /// A page target.
 struct Target<'s, E: Env> {
     id: String,
-    session_id: Option<String>,
-    /// More sessions on the same page (`createCDPSession`): answered, but events go to the
-    /// first session.
-    extra_sessions: Vec<String>,
+    sessions: Vec<Attached>,
     tab: Tab<'s, E>,
     loader: String,
     /// Bumped per document: object ids of older documents are refused.
@@ -89,10 +113,6 @@ struct Target<'s, E: Env> {
     contexts: Vec<Ctx>,
     frames: Vec<frames::FrameInfo>,
     worlds: Vec<String>,
-    runtime: bool,
-    page: bool,
-    network: bool,
-    lifecycle: bool,
     objects: HashMap<String, (i64, Handle)>,
     groups: HashMap<String, Vec<String>>,
     next_object: u64,
@@ -100,8 +120,7 @@ struct Target<'s, E: Env> {
     backends: HashMap<u64, (usize, NodeId)>,
     /// Where the mouse button went down, and whether it moved since (a drag).
     pressed: Option<((f64, f64), bool)>,
-    /// `WebMCP.enable`d, and the tools last reported: (id, name, frame).
-    webmcp: bool,
+    /// The tools last reported: (id, name, frame).
     tools_seen: Vec<(u64, String, usize)>,
 }
 
@@ -174,6 +193,10 @@ pub struct Session<'s, E: Env> {
     after_reply: Vec<String>,
     pending: Vec<Pending>,
     closed: bool,
+    /// The session whose command runs.
+    asking: Option<String>,
+    /// Events go to that session alone: what a domain reports when it is turned on.
+    to_asking: bool,
 }
 
 /// The session id of `Target.attachToBrowserTarget` (one browser target, one session).
@@ -203,6 +226,8 @@ impl<'s, E: Env> Session<'s, E> {
             after_reply: Vec::new(),
             pending: Vec::new(),
             closed: false,
+            asking: None,
+            to_asking: false,
         };
         let _ = s.create_target("about:blank");
         s.out.clear();
@@ -216,9 +241,7 @@ impl<'s, E: Env> Session<'s, E> {
 
     /// The target attached on CDP session `sid` (for the WebDriver BiDi mapper).
     pub(crate) fn target_of(&self, sid: &str) -> Option<usize> {
-        self.targets.iter().position(|t| {
-            t.session_id.as_deref() == Some(sid) || t.extra_sessions.iter().any(|s| s == sid)
-        })
+        (self.targets.iter()).position(|t| t.sessions.iter().any(|s| s.id == sid))
     }
 
     /// The value behind an object id of target `ti`.
@@ -289,11 +312,12 @@ impl<'s, E: Env> Session<'s, E> {
             Some(sid) if *sid == browser_session() => {
                 self.browser(method, &params, Some(sid.as_str()))
             }
-            Some(sid) => match self.targets.iter().position(|t| {
-                t.session_id.as_deref() == Some(sid) || t.extra_sessions.contains(sid)
-            }) {
+            Some(sid) => match self.target_of(sid) {
                 None => Err(CdpError::new(-32001, "Session with given id not found.")),
-                Some(ti) => self.page_method(ti, &id, method, &params),
+                Some(ti) => {
+                    self.asking.clone_from(&session);
+                    self.page_method(ti, &id, method, &params)
+                }
             },
         };
         // A call waiting on a promise is answered later (see `drive_pending`).
@@ -375,11 +399,48 @@ impl<'s, E: Env> Session<'s, E> {
         self.out.push(m.to_string());
     }
 
-    /// A page target's event, sent on its session (if attached).
+    /// A page's event, sent on each of its sessions that turned it on.
     fn target_event(&mut self, ti: usize, method: &str, params: Json) {
-        if let Some(s) = self.targets[ti].session_id.clone() {
+        let asking = self.asking.as_ref().filter(|_| self.to_asking);
+        let mut to: Vec<String> = (self.targets[ti].sessions.iter())
+            .filter(|s| s.hears(method, &params) && asking.is_none_or(|a| *a == s.id))
+            .map(|s| s.id.clone())
+            .collect();
+        let last = to.pop();
+        for s in to {
+            self.event(method, params.clone(), Some(&s));
+        }
+        if let Some(s) = last {
             self.event(method, params, Some(&s));
         }
+    }
+
+    /// Whether some session of the page turned `what` on.
+    fn is_on(&self, ti: usize, what: &str) -> bool {
+        (self.targets[ti].sessions.iter()).any(|s| s.on.contains(&what))
+    }
+
+    /// Turns a domain (or an event with its own switch) on or off for the session that asks.
+    /// Returns whether that changed anything.
+    fn switch(&mut self, ti: usize, what: &'static str, on: bool) -> bool {
+        let asking = self.asking.as_deref();
+        let sessions = &mut self.targets[ti].sessions;
+        let Some(s) = sessions.iter_mut().find(|s| Some(s.id.as_str()) == asking) else {
+            return false;
+        };
+        let was = s.on.contains(&what);
+        s.on.retain(|o| *o != what);
+        if on {
+            s.on.push(what);
+        }
+        was != on
+    }
+
+    /// Runs `report` with its events sent to the session that asks, and no other.
+    fn report_to_asking(&mut self, report: impl FnOnce(&mut Self)) {
+        self.to_asking = true;
+        report(self);
+        self.to_asking = false;
     }
 
     fn next_id(&mut self) -> u64 {
@@ -398,7 +459,7 @@ impl<'s, E: Env> Session<'s, E> {
             "type": "page",
             "title": t.tab.title(),
             "url": t.tab.url(),
-            "attached": t.session_id.is_some(),
+            "attached": !t.sessions.is_empty(),
             "canAccessOpener": false,
             "browserContextId": CONTEXT,
         })
@@ -418,25 +479,19 @@ impl<'s, E: Env> Session<'s, E> {
         let loader = hex(0x10_AD00, n);
         self.targets.push(Target {
             id: id.clone(),
-            session_id: None,
-            extra_sessions: Vec::new(),
+            sessions: Vec::new(),
             tab,
             loader,
             epoch: n,
             contexts: Vec::new(),
             frames: Vec::new(),
             worlds: Vec::new(),
-            runtime: false,
-            page: false,
-            network: false,
-            lifecycle: false,
             objects: HashMap::new(),
             groups: HashMap::new(),
             next_object: 0,
             nodes: HashMap::new(),
             backends: HashMap::new(),
             pressed: None,
-            webmcp: false,
             tools_seen: Vec::new(),
         });
         let ti = self.targets.len() - 1;
@@ -447,25 +502,39 @@ impl<'s, E: Env> Session<'s, E> {
             self.event("Target.targetCreated", json!({"targetInfo": info}), None);
         }
         if self.auto_attach {
-            self.attach(ti);
+            self.attach(ti, None);
         }
         Ok(json!({"targetId": id}))
     }
 
-    fn attach(&mut self, ti: usize) -> String {
-        if let Some(s) = &self.targets[ti].session_id {
-            return s.clone();
-        }
+    /// One more session on a page, announced on the browser session that asked (`via`).
+    fn attach(&mut self, ti: usize, via: Option<&str>) -> String {
         let n = self.next_id();
         let sid = hex(0x5E_5500, n);
-        self.targets[ti].session_id = Some(sid.clone());
+        self.targets[ti].sessions.push(Attached {
+            id: sid.clone(),
+            via: via.map(str::to_string),
+            on: Vec::new(),
+            bindings: Vec::new(),
+        });
         let info = self.target_info(ti);
         self.event(
             "Target.attachedToTarget",
             json!({"sessionId": sid, "targetInfo": info, "waitingForDebugger": false}),
-            None,
+            via,
         );
         sid
+    }
+
+    /// `Target.detachedFromTarget` for sessions that ended.
+    fn detached(&mut self, target: &str, sessions: Vec<Attached>) {
+        for s in sessions {
+            self.event(
+                "Target.detachedFromTarget",
+                json!({"sessionId": s.id, "targetId": target}),
+                s.via.as_deref(),
+            );
+        }
     }
 
     fn target_by_id(&self, params: &Json) -> Result<usize, CdpError> {
@@ -517,7 +586,9 @@ impl<'s, E: Env> Session<'s, E> {
                     .unwrap_or(false);
                 if self.auto_attach {
                     for ti in 0..self.targets.len() {
-                        self.attach(ti);
+                        if self.targets[ti].sessions.is_empty() {
+                            self.attach(ti, None);
+                        }
                     }
                 }
                 Ok(json!({}))
@@ -532,57 +603,30 @@ impl<'s, E: Env> Session<'s, E> {
             }
             "Target.attachToTarget" => {
                 let ti = self.target_by_id(params)?;
-                if self.targets[ti].session_id.is_none() {
-                    return Ok(json!({"sessionId": self.attach(ti)}));
-                }
-                // Another session on an attached page, announced on the session that asked.
-                let n = self.next_id();
-                let sid = hex(0x5E_5500, n);
-                self.targets[ti].extra_sessions.push(sid.clone());
-                let info = self.target_info(ti);
-                self.event(
-                    "Target.attachedToTarget",
-                    json!({"sessionId": sid, "targetInfo": info, "waitingForDebugger": false}),
-                    via,
-                );
-                Ok(json!({"sessionId": sid}))
+                Ok(json!({"sessionId": self.attach(ti, via)}))
             }
             "Target.detachFromTarget" => {
                 let sid = params
                     .get("sessionId")
                     .and_then(Json::as_str)
                     .unwrap_or_default();
-                let Some(ti) = self.targets.iter().position(|t| {
-                    t.session_id.as_deref() == Some(sid)
-                        || t.extra_sessions.iter().any(|s| s == sid)
-                }) else {
+                let Some(ti) = self.target_of(sid) else {
                     return Err(CdpError::server("No session with given id"));
                 };
                 let t = &mut self.targets[ti];
-                if t.session_id.as_deref() == Some(sid) {
-                    t.session_id = None;
-                    let target = t.id.clone();
-                    self.event(
-                        "Target.detachedFromTarget",
-                        json!({"sessionId": sid, "targetId": target}),
-                        None,
-                    );
-                } else {
-                    t.extra_sessions.retain(|s| s != sid);
-                }
+                let target = t.id.clone();
+                let ended: Vec<Attached> = t.sessions.extract_if(.., |s| s.id == sid).collect();
+                self.pending.retain(|p| p.session_id != sid);
+                let intercepts = self.is_on(ti, "Input.dragIntercepted");
+                self.targets[ti].tab.set_intercept_drags(intercepts);
+                self.detached(&target, ended);
                 Ok(json!({}))
             }
             "Target.closeTarget" => {
                 let ti = self.target_by_id(params)?;
                 let t = self.targets.remove(ti);
                 self.pending.retain(|p| p.target != t.id);
-                if let Some(sid) = &t.session_id {
-                    self.event(
-                        "Target.detachedFromTarget",
-                        json!({"sessionId": sid, "targetId": t.id}),
-                        None,
-                    );
-                }
+                self.detached(&t.id, t.sessions);
                 if self.discover {
                     self.event("Target.targetDestroyed", json!({"targetId": t.id}), None);
                 }
@@ -647,13 +691,11 @@ impl<'s, E: Env> Session<'s, E> {
         } else {
             "historyApi"
         };
-        if self.targets[ti].page {
-            self.target_event(
-                ti,
-                "Page.navigatedWithinDocument",
-                json!({"frameId": id, "url": url, "navigationType": kind}),
-            );
-        }
+        self.target_event(
+            ti,
+            "Page.navigatedWithinDocument",
+            json!({"frameId": id, "url": url, "navigationType": kind}),
+        );
         if self.discover {
             let info = self.target_info(ti);
             self.event(
@@ -706,7 +748,7 @@ impl<'s, E: Env> Session<'s, E> {
                     .map(|(level, text)| (ctx, level, text)),
             );
         }
-        if self.targets[ti].runtime {
+        if self.is_on(ti, "Runtime") || self.is_on(ti, "Log") {
             let ts = self.timestamp() * 1000.0;
             for (ctx, level, text) in console {
                 let ty = match level.as_str() {

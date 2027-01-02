@@ -538,7 +538,9 @@ pub fn header(
     fallback: bool,
     blank: bool,
 ) -> String {
-    let url = capture.url.replace(' ', "%20").replace('"', "%22");
+    let url = crate::quote::address(&capture.url)
+        .replace(' ', "%20")
+        .replace('"', "%22");
     let v = &capture.viewport;
     // Where the viewport is on a page larger than it: top / height (x,y / w,h once sideways).
     let scroll = if v.content_width > v.width + 0.5 && v.x > 0.0 {

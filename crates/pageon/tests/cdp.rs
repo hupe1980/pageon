@@ -12,15 +12,15 @@ use pageon::{LoadOptions, Replay, Session};
 use serde_json::{Value, json};
 
 /// A CDP session over a replayed site, attached to its first page.
-struct Cdp<'s> {
-    cdp: pageon::cdp::Session<'s, Replay>,
+struct Cdp<'s, E: pageon_env::Env = Replay> {
+    cdp: pageon::cdp::Session<'s, E>,
     next: i64,
     sid: String,
     events: Vec<Value>,
 }
 
-impl<'s> Cdp<'s> {
-    fn new(session: &'s Session<Replay>) -> Self {
+impl<'s, E: pageon_env::Env> Cdp<'s, E> {
+    fn new(session: &'s Session<E>) -> Self {
         let mut c = Self {
             cdp: pageon::cdp::Session::new(session, LoadOptions::default()),
             next: 0,
@@ -1547,4 +1547,109 @@ fn an_element_a_client_holds_outlives_the_page_dropping_it() {
             "objectId": oid, "returnByValue": true}),
     );
     assert_eq!(value["result"]["result"]["value"], "q x 1");
+}
+
+/// Each session hears what it turned on: `newCDPSession` of Playwright listens beside the
+/// session that drives the page.
+#[test]
+fn every_session_hears_what_it_turned_on() {
+    let session = Session::new(shop());
+    let mut c = Cdp::new(&session);
+    let first = c.sid.clone();
+    let target = c.browser("Target.getTargets", json!({}))["result"]["targetInfos"][0]["targetId"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let mut attach = || {
+        let r = c.browser(
+            "Target.attachToTarget",
+            json!({"targetId": target, "flatten": true}),
+        );
+        r["result"]["sessionId"].as_str().unwrap().to_string()
+    };
+    let (second, silent) = (attach(), attach());
+    for m in ["Page.enable", "Runtime.enable"] {
+        c.page(m, json!({}));
+    }
+    c.events.clear();
+    for m in ["Page.enable", "Runtime.enable", "Network.enable"] {
+        c.call(m, json!({}), Some(second.clone()));
+    }
+    // The contexts there are, for the one that asked.
+    let heard = |c: &Cdp, sid: &str| -> Vec<String> {
+        (c.events.iter().filter(|e| e["sessionId"] == sid))
+            .map(|e| e["method"].as_str().unwrap().to_string())
+            .collect()
+    };
+    assert_eq!(heard(&c, &second), ["Runtime.executionContextCreated"]);
+    assert!(heard(&c, &first).is_empty(), "{:#?}", c.events);
+
+    c.events.clear();
+    c.page("Page.navigate", json!({"url": "https://shop.test/"}));
+    let (one, two) = (heard(&c, &first), heard(&c, &second));
+    let without: Vec<_> = (two.iter().filter(|m| !m.starts_with("Network."))).collect();
+    assert_eq!(one.iter().collect::<Vec<_>>(), without);
+    assert!(two.contains(&"Network.responseReceived".to_string()));
+    assert!(one.contains(&"Page.loadEventFired".to_string()));
+    assert!(heard(&c, &silent).is_empty(), "{:#?}", c.events);
+
+    // A call that waits answers the one that made it, and a binding calls who added it.
+    let wait = "new Promise(r => setTimeout(() => r(7), 1000))";
+    let params = json!({"expression": wait, "awaitPromise": true, "returnByValue": true});
+    let r = c.call("Runtime.evaluate", params, Some(second.clone()));
+    assert_eq!(r["result"]["result"]["value"], 7, "{r}");
+    assert_eq!(r["sessionId"], json!(second));
+    let name = json!({"name": "tell"});
+    c.call("Runtime.addBinding", name, Some(second.clone()));
+    c.events.clear();
+    c.eval("tell('x')");
+    assert_eq!(heard(&c, &second), ["Runtime.bindingCalled"]);
+    assert!(heard(&c, &first).is_empty(), "{:#?}", c.events);
+
+    // One that goes takes only its own along.
+    c.events.clear();
+    c.browser("Target.detachFromTarget", json!({"sessionId": second}));
+    assert_eq!(c.events[0]["method"], "Target.detachedFromTarget");
+    c.events.clear();
+    c.page("Page.navigate", json!({"url": "https://shop.test/next"}));
+    assert!(heard(&c, &first).contains(&"Page.loadEventFired".to_string()));
+    assert!(heard(&c, &second).is_empty(), "{:#?}", c.events);
+    c.events.clear();
+    c.page("Page.disable", json!({}));
+    c.page("Page.navigate", json!({"url": "https://shop.test/"}));
+    assert!(!heard(&c, &first).iter().any(|m| m.starts_with("Page.")));
+}
+
+/// A secret is a handle for every session that listens.
+#[test]
+fn a_second_session_gets_handles_in_place_of_secrets() {
+    let pw = pageon::Secret::value("hunter2-long").origins(["https://shop.test"]);
+    let env = pageon::Secrets::new(shop()).with("pw", pw);
+    let session = Session::new(env);
+    let mut c = Cdp::new(&session);
+    let target =
+        c.browser("Target.getTargets", json!({}))["result"]["targetInfos"][0]["targetId"].clone();
+    let r = c.browser(
+        "Target.attachToTarget",
+        json!({"targetId": target, "flatten": true}),
+    );
+    let second = r["result"]["sessionId"].as_str().unwrap().to_string();
+    c.page("Runtime.enable", json!({}));
+    c.call("Runtime.enable", json!({}), Some(second.clone()));
+    c.page("Page.navigate", json!({"url": "https://shop.test/"}));
+    let seen = c.page("Pageon.observe", json!({}));
+    let field = refs(seen["result"]["observation"].as_str().unwrap(), "textbox")[0]
+        .0
+        .clone();
+    let act = json!({"action": format!("type {field} secret://pw")});
+    let typed = c.page("Pageon.act", act);
+    assert!(typed["error"].is_null(), "{typed}");
+    c.events.clear();
+    c.eval("console.log(q.value)");
+    let told: Vec<_> = (c.events.iter())
+        .filter(|e| e["method"] == "Runtime.consoleAPICalled")
+        .collect();
+    assert_eq!(told.len(), 2, "{:#?}", c.events);
+    assert!(!json!(told).to_string().contains("hunter2"), "{told:#?}");
+    assert!(json!(told).to_string().matches("secret://pw").count() == 2);
 }

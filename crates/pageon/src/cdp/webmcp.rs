@@ -13,14 +13,16 @@ impl<E: Env> Session<'_, E> {
     pub(super) fn webmcp_method(&mut self, ti: usize, method: &str, params: &Json) -> Reply {
         match method {
             "WebMCP.enable" => {
-                self.targets[ti].webmcp = true;
-                self.targets[ti].tools_seen.clear();
+                // The other sessions first: they know the tools reported so far.
                 self.webmcp_sync(ti);
+                if self.switch(ti, "WebMCP", true) {
+                    self.targets[ti].tools_seen.clear();
+                    self.report_to_asking(|s| s.webmcp_sync(ti));
+                }
                 Ok(json!({}))
             }
             "WebMCP.disable" => {
-                self.targets[ti].webmcp = false;
-                self.targets[ti].tools_seen.clear();
+                self.switch(ti, "WebMCP", false);
                 Ok(json!({}))
             }
             "WebMCP.invokeTool" => self.invoke_tool(ti, params),
@@ -72,7 +74,7 @@ impl<E: Env> Session<'_, E> {
 
     /// Reports tools added and removed since the last report, when the domain is enabled.
     pub(super) fn webmcp_sync(&mut self, ti: usize) {
-        if !self.targets[ti].webmcp {
+        if !self.is_on(ti, "WebMCP") {
             return;
         }
         let now = self.cdp_tools(ti);

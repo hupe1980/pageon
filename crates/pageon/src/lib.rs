@@ -763,7 +763,7 @@ impl Document {
         ];
         format!(
             "{} · {} · {} · {} ({}) · {} B · {} ms{}",
-            self.final_url,
+            pageon_agent::quote::address(&self.final_url),
             self.status,
             self.content_type,
             enc.name,

@@ -3,6 +3,8 @@
 //! Every string that comes from the page is written as a JSON-style double-quoted string, so
 //! page text can never be read as engine vocabulary.
 
+use std::borrow::Cow;
+
 /// Quotes page text: `"` → `\"`, `\` → `\\`, newline → `\n`, other control characters →
 /// `\uXXXX`. Runs of whitespace are kept as they are (callers normalise first if wanted).
 pub fn quote(text: &str) -> String {
@@ -41,6 +43,18 @@ pub fn clip(text: &str, max: usize) -> String {
     let mut s: String = text.chars().take(max.saturating_sub(1)).collect();
     s.push('…');
     s
+}
+
+/// A page's address as an agent reads it. A `data:` address is the document itself: its
+/// content is left out.
+pub fn address(url: &str) -> Cow<'_, str> {
+    let is_data = url
+        .get(..5)
+        .is_some_and(|s| s.eq_ignore_ascii_case("data:"));
+    match url.split_once(',') {
+        Some((kind, _)) if is_data => format!("{},…", clip(kind, 60)).into(),
+        _ => url.into(),
+    }
 }
 
 #[cfg(test)]

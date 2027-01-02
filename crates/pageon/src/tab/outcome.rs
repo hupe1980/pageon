@@ -380,12 +380,19 @@ impl Outcome {
 impl fmt::Display for Outcome {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let q = |s: &str| pageon_agent::quote::quote(&pageon_agent::quote::clip(s, 300));
+        // The step that opened a `data:` page repeats the page.
+        let action = match self.action.split_once(' ') {
+            Some((verb @ ("goto" | "open"), url)) => {
+                format!("{verb} {}", pageon_agent::quote::address(url))
+            }
+            _ => self.action.clone(),
+        };
         let mut parts = vec![match (self.status, self.due_ms) {
             (Status::Unknown, Some(ms)) => format!(
                 "unknown {} · nothing changed yet; the page set a timer due in {ms} ms",
-                self.action
+                action
             ),
-            _ => format!("ok {}", self.action),
+            _ => format!("ok {action}"),
         }];
         if let Some(status @ 400..) = self.http_status {
             parts.push(status.to_string());
@@ -417,10 +424,11 @@ impl fmt::Display for Outcome {
             parts.push(format!("sent with empty {}", names.join(", ")));
         }
         if let Some(u) = &self.navigated {
+            let u = pageon_agent::quote::address(u);
             parts.push(if self.same_document {
-                format!("navigated to {} (same page)", q(u.as_str()))
+                format!("navigated to {} (same page)", q(&u))
             } else {
-                format!("navigated to {}", q(u.as_str()))
+                format!("navigated to {}", q(&u))
             });
         }
         for m in self.frames.iter().take(3) {

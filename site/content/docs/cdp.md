@@ -62,7 +62,8 @@ await page.frameLocator('#payment').getByLabel('Card').fill('4242 4242 4242 4242
 
 | Area | Supported |
 | --- | --- |
-| Pages | Targets, same- and cross-origin frames, navigation (also of one frame) and history |
+| Pages | Targets, same- and cross-origin frames, navigation (also of one frame) and history, `data:` addresses |
+| Sessions | More than one on a page (`newCDPSession`, `createCDPSession`): each gets the events of the domains it turned on |
 | Scripts | Evaluate and handles, init scripts, isolated worlds |
 | Finding | CSS and XPath selectors, locators and auto-waiting |
 | Input | Trusted clicks, typing, drags (with Chrome's drag interception), file inputs |

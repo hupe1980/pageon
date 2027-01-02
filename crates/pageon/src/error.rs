@@ -197,7 +197,7 @@ impl LoadError {
             Self::UnsupportedScheme(s) if s == "secret" => {
                 "a handle is no address: type it into the field that needs it, and pageon puts the value in".into()
             }
-            Self::UnsupportedScheme(_) => "pageon loads http:, https: and file: URLs".into(),
+            Self::UnsupportedScheme(_) => "pageon loads http:, https:, file: and data: URLs".into(),
             Self::LocalFilesOff(u) if u.starts_with("file:") => Fix::Files.render(surface),
             Self::LocalFilesOff(_) => format!(
                 "{}; write a site as https://HOST",
@@ -278,6 +278,9 @@ impl fmt::Display for LoadError {
         match self {
             Self::InvalidUrl { input, reason } => {
                 write!(f, "{input:?} is not a valid URL or path: {reason}")
+            }
+            Self::UnsupportedScheme(s) if s == "data" => {
+                f.write_str("a page may not send its tab to a data: address")
             }
             Self::UnsupportedScheme(s) => write!(f, "the {s}: scheme is not supported"),
             Self::LocalFilesOff(u) if u.starts_with("file:") => {

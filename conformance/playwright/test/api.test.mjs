@@ -15,6 +15,7 @@ const form = `<title>Login</title>
   </form>`;
 
 const pages = () => site([
+  html('https://shop.test/heard', "<title>Heard</title><script>console.log('shop ready')</script>"),
   html('https://shop.test/', `<!doctype html><title>Shop</title>
     <h1>Welcome</h1>
     <nav><a href=/login>Sign in</a> <a href=/about data-testid=about>About</a></nav>
@@ -282,5 +283,25 @@ test('addInitScript runs before the page', async () => {
   await p.addInitScript((v) => { window.stub = v; }, 'stubbed');
   await p.goto('https://shop.test/init');
   assert.equal(await p.locator('#seen').textContent(), 'sees stubbed');
+  await p.close();
+});
+
+test('a second session hears what it turned on; a data: address opens', async () => {
+  const p = await s.context.newPage();
+  const cdp = await s.context.newCDPSession(p);
+  const heard = [];
+  for (const e of ['Network.responseReceived', 'Runtime.consoleAPICalled', 'Page.loadEventFired']) cdp.on(e, () => heard.push(e));
+  for (const d of ['Network', 'Runtime', 'Page']) await cdp.send(`${d}.enable`);
+  const said = [];
+  p.on('console', (m) => said.push(m.text()));
+  const answer = await p.goto('https://shop.test/heard');
+  assert.equal(answer.status(), 200);
+  assert.deepEqual([...new Set(heard)].sort(), ['Network.responseReceived', 'Page.loadEventFired', 'Runtime.consoleAPICalled']);
+  assert.ok(said.includes('shop ready'));
+  await cdp.detach();
+  const url = 'data:text/html,<title>Made</title><button>Go</button>';
+  await p.goto(url);
+  assert.equal(await p.title(), 'Made');
+  assert.equal(await p.getByRole('button', { name: 'Go' }).count(), 1);
   await p.close();
 });

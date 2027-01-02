@@ -6,6 +6,7 @@ import puppeteer from 'puppeteer-core';
 import { start, site, html, cdpOnly, bidi } from '../lib/helper.mjs';
 
 const pages = () => site([
+  html('https://shop.test/heard', "<title>Heard</title><script>console.log('shop ready')</script>"),
   html('https://shop.test/', `<!doctype html><title>Shop</title>
     <h1 id=h>Welcome</h1>
     <a id=login href=/login>Sign in</a>
@@ -326,5 +327,20 @@ test('evaluateOnNewDocument runs before the page, until removed', async () => {
   await p.removeScriptToEvaluateOnNewDocument(identifier);
   await p.goto('https://shop.test/init');
   assert.equal(await p.$eval('#seen', (e) => e.textContent), 'sees undefined');
+  await p.close();
+});
+
+test('a second session hears what it turned on; a data: address opens', { skip: cdpOnly }, async () => {
+  const p = await s.browser.newPage();
+  const cdp = await p.createCDPSession();
+  const heard = [];
+  for (const e of ['Network.responseReceived', 'Page.loadEventFired']) cdp.on(e, () => heard.push(e));
+  for (const d of ['Network', 'Page']) await cdp.send(`${d}.enable`);
+  const answer = await p.goto('https://shop.test/heard');
+  assert.equal(answer.status(), 200);
+  assert.deepEqual([...new Set(heard)].sort(), ['Network.responseReceived', 'Page.loadEventFired']);
+  await cdp.detach();
+  await p.goto('data:text/html,<title>Made</title><button>Go</button>');
+  assert.equal(await p.title(), 'Made');
   await p.close();
 });

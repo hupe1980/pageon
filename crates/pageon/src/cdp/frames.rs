@@ -114,30 +114,24 @@ impl<E: Env> Session<'_, E> {
             .into_iter()
             .filter_map(|(b, (f, n))| Some((b, (kept(f)?, n))))
             .collect();
-        if t.runtime {
-            for c in ended {
-                self.target_event(
-                    ti,
-                    "Runtime.executionContextDestroyed",
-                    json!({"executionContextId": c.id, "executionContextUniqueId": c.unique}),
-                );
-            }
+        for c in ended {
+            self.target_event(
+                ti,
+                "Runtime.executionContextDestroyed",
+                json!({"executionContextId": c.id, "executionContextUniqueId": c.unique}),
+            );
         }
-        if self.targets[ti].page {
-            for id in gone.iter().rev() {
-                let ev = json!({"frameId": id, "reason": "remove"});
-                self.target_event(ti, "Page.frameDetached", ev);
-            }
+        for id in gone.iter().rev() {
+            let ev = json!({"frameId": id, "reason": "remove"});
+            self.target_event(ti, "Page.frameDetached", ev);
         }
         let new: Vec<usize> = (1..changed.len()).filter(|&i| changed[i]).collect();
         for &fi in &new {
             if added[fi] {
                 self.attached(ti, fi);
             }
-            if self.targets[ti].page {
-                let ev = json!({"frameId": self.targets[ti].frames[fi].id});
-                self.target_event(ti, "Page.frameStartedLoading", ev);
-            }
+            let ev = json!({"frameId": self.targets[ti].frames[fi].id});
+            self.target_event(ti, "Page.frameStartedLoading", ev);
             self.lifecycle_in(ti, fi, "init");
             self.navigated(ti, fi);
         }
@@ -153,10 +147,8 @@ impl<E: Env> Session<'_, E> {
             ] {
                 self.lifecycle_in(ti, fi, name);
             }
-            if self.targets[ti].page {
-                let ev = json!({"frameId": self.targets[ti].frames[fi].id});
-                self.target_event(ti, "Page.frameStoppedLoading", ev);
-            }
+            let ev = json!({"frameId": self.targets[ti].frames[fi].id});
+            self.target_event(ti, "Page.frameStoppedLoading", ev);
         }
     }
 
@@ -214,9 +206,6 @@ impl<E: Env> Session<'_, E> {
 
     /// `Page.frameDetached` for every child frame of the current list, deepest first.
     pub(super) fn detach_frames(&mut self, ti: usize) {
-        if !self.targets[ti].page {
-            return;
-        }
         let ids: Vec<String> = self.targets[ti]
             .frames
             .iter()
@@ -241,9 +230,6 @@ impl<E: Env> Session<'_, E> {
     }
 
     fn attached(&mut self, ti: usize, fi: usize) {
-        if !self.targets[ti].page {
-            return;
-        }
         let t = &self.targets[ti];
         let f = &t.frames[fi];
         let parent = f.parent.map(|p| t.frames[p].id.clone());
@@ -252,9 +238,7 @@ impl<E: Env> Session<'_, E> {
     }
 
     fn navigated(&mut self, ti: usize, fi: usize) {
-        if self.targets[ti].page {
-            let ev = json!({"frame": self.frame_json(ti, fi), "type": "Navigation"});
-            self.target_event(ti, "Page.frameNavigated", ev);
-        }
+        let ev = json!({"frame": self.frame_json(ti, fi), "type": "Navigation"});
+        self.target_event(ti, "Page.frameNavigated", ev);
     }
 }

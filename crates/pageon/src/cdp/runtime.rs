@@ -165,16 +165,13 @@ impl<E: Env> Session<'_, E> {
     }
 
     pub(super) fn announce_contexts(&mut self, ti: usize) {
-        if !self.targets[ti].runtime {
-            return;
-        }
         let all: Vec<usize> = (0..self.targets[ti].frames.len()).collect();
         self.announce_contexts_of(ti, &all);
     }
 
     /// `Runtime.executionContextCreated` for every context of `frames`.
     pub(super) fn announce_contexts_of(&mut self, ti: usize, frames: &[usize]) {
-        if !self.targets[ti].runtime {
+        if !self.is_on(ti, "Runtime") {
             return;
         }
         let contexts = self.targets[ti].contexts.clone();
@@ -601,7 +598,7 @@ impl<E: Env> Session<'_, E> {
                 Ok(exception(ex, &t.text, t.line, t.column))
             }
             Done::Waiting(h) => {
-                let session_id = self.targets[ti].session_id.clone().unwrap_or_default();
+                let session_id = self.asking.clone().unwrap_or_default();
                 self.pending.push(Pending {
                     id: id.clone(),
                     session_id,
@@ -635,14 +632,13 @@ impl<E: Env> Session<'_, E> {
             .map(str::to_string);
         match method {
             "Runtime.enable" => {
-                if !self.targets[ti].runtime {
-                    self.targets[ti].runtime = true;
-                    self.announce_contexts(ti);
+                if self.switch(ti, "Runtime", true) {
+                    self.report_to_asking(|s| s.announce_contexts(ti));
                 }
                 Ok(json!({}))
             }
             "Runtime.disable" => {
-                self.targets[ti].runtime = false;
+                self.switch(ti, "Runtime", false);
                 Ok(json!({}))
             }
             "Runtime.runIfWaitingForDebugger" | "DOM.enable" | "DOM.disable" => Ok(json!({})),
@@ -773,6 +769,13 @@ impl<E: Env> Session<'_, E> {
                     .and_then(Json::as_str)
                     .ok_or_else(|| CdpError::params("name: string value expected"))?
                     .to_string();
+                let asking = self.asking.as_deref();
+                if let Some(s) =
+                    (self.targets[ti].sessions.iter_mut()).find(|s| Some(s.id.as_str()) == asking)
+                    && !s.bindings.contains(&name)
+                {
+                    s.bindings.push(name.clone());
+                }
                 if !self.targets[ti].tab.bindings_mut().contains(&name) {
                     self.targets[ti].tab.bindings_mut().push(name.clone());
                     for frame in 0..self.targets[ti].frames.len() {
@@ -791,6 +794,17 @@ impl<E: Env> Session<'_, E> {
                     .and_then(Json::as_str)
                     .unwrap_or_default()
                     .to_string();
+                let asking = self.asking.as_deref();
+                let sessions = &mut self.targets[ti].sessions;
+                for s in sessions
+                    .iter_mut()
+                    .filter(|s| Some(s.id.as_str()) == asking)
+                {
+                    s.bindings.retain(|b| *b != name);
+                }
+                if sessions.iter().any(|s| s.bindings.contains(&name)) {
+                    return Ok(json!({}));
+                }
                 self.targets[ti].tab.bindings_mut().retain(|b| *b != name);
                 for frame in 0..self.targets[ti].frames.len() {
                     if let Some(live) = self.targets[ti].tab.live_if_started(frame) {

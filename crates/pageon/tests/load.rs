@@ -122,8 +122,8 @@ fn bad_inputs_are_typed_errors() {
         matches!(load("ftp://a.test/", &env, LoadOptions::default()), Err(LoadError::UnsupportedScheme(s)) if s == "ftp")
     );
     assert!(matches!(
-        load("data:text/html,hi", &env, LoadOptions::default()),
-        Err(LoadError::UnsupportedScheme(_))
+        load("data:text/html", &env, LoadOptions::default()),
+        Err(LoadError::InvalidUrl { .. })
     ));
     assert!(matches!(
         load("https://a.test/missing", &env, LoadOptions::default()),
@@ -211,4 +211,59 @@ fn recording_a_live_load_replays_identically() {
     let replayed = load(&url, &Replay::new(rec.log()), local).unwrap_or_else(|e| panic!("{e}"));
     assert_eq!(replayed.dump(Dump::Html), live.dump(Dump::Html));
     assert_eq!(replayed.summary(), live.summary());
+}
+
+/// Who drives the tab may open a `data:` address; the page is nobody's, and its address is not
+/// printed with what it holds.
+#[test]
+fn a_data_address_opens_as_a_page_of_no_origin() {
+    let env = Replay::new(site(vec![html("https://a.test/", "<h1>A</h1>")]));
+    let session = pageon::Session::new(env);
+    let options = LoadOptions::default();
+    let page = "data:text/html,<title>Made</title><p id=p>Hi</p><script>\
+        const tried = f => { try { return String(f()) } catch (e) { return e.name } };\
+        p.textContent = [origin, tried(() => localStorage.length), tried(() => document.cookie)].join(' ');\
+        fetch('file:///etc/hosts').catch(e => { p.textContent += ' ' + e.name })</script>\
+        <iframe src='file:///etc/hosts'></iframe>";
+    let mut tab = session.open(page, options).unwrap();
+    assert_eq!(tab.title(), "Made");
+    let view = tab.observe().to_string();
+    assert!(
+        view.contains("null SecurityError SecurityError TypeError"),
+        "{view}"
+    );
+    assert!(!view.contains("localhost"), "{view}");
+    assert!(view.contains("\"Made\" data:text/html,… load:"), "{view}");
+    assert!(!view.contains("tried"), "{view}");
+    let doc = tab.document();
+    let md = doc.markdown(pageon_agent::Budget::o200k(4000));
+    for said in [tab.opened().to_string(), doc.status_line(), md] {
+        assert!(said.contains("data:text/html,…"), "{said}");
+        assert!(!said.contains("tried"), "{said}");
+    }
+    let out = tab.act(pageon::Action::Goto(page.into())).unwrap();
+    assert!(!out.to_string().contains("tried"), "{out}");
+}
+
+/// A link, a script and a redirect bring the tab to no `data:` address.
+#[test]
+fn a_page_opens_no_data_address_itself() {
+    for by in [
+        "<a href='data:text/html,<h1>Bank'>go</a>",
+        "<button onclick=\"location = 'data:text/html,<h1>Bank'\">go</button>",
+        "<form action='data:text/html,<h1>Bank'><button>go</button></form>",
+        "<a href='/away'>go</a>",
+    ] {
+        let env = Replay::new(site(vec![
+            html("https://a.test/", &format!("<title>Own</title>{by}")),
+            redirect("https://a.test/away", "data:text/html,<h1>Bank"),
+        ]));
+        let session = pageon::Session::new(env);
+        let options = LoadOptions::default();
+        let mut tab = session.open("https://a.test/", options).unwrap();
+        let refused = tab.act("click \"go\"".parse().unwrap()).unwrap_err();
+        assert!(refused.to_string().contains("to a data"), "{by}: {refused}");
+        assert!(!tab.url().starts_with("data:"), "{by}");
+        assert_ne!(tab.document().dump(Dump::Text).trim(), "Bank", "{by}");
+    }
 }
