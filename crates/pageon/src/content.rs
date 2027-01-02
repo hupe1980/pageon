@@ -538,7 +538,7 @@ fn serve_on(input: Box<dyn BufRead>, output: Box<dyn Write>) -> Result<(), Strin
                 Err(e) => Err(e),
             },
             Op::Probe { home } => Ok(json(&probe(&home))),
-            Op::CdpIdle { elapsed_ms } => Ok(json(
+            Op::CdpIdle { elapsed_ms, .. } => Ok(json(
                 &cdp.as_mut().map(|c| c.idle(elapsed_ms)).unwrap_or_default(),
             )),
             Op::Lookahead { tab, actions } => match tabs.get_mut(&tab) {
@@ -564,7 +564,7 @@ fn serve_on(input: Box<dyn BufRead>, output: Box<dyn Write>) -> Result<(), Strin
                 };
                 Ok(json(&b.handle(&message)))
             }
-            Op::BidiIdle { elapsed_ms } => Ok(json(
+            Op::BidiIdle { elapsed_ms, .. } => Ok(json(
                 &bidi
                     .as_mut()
                     .map(|b| b.idle(elapsed_ms))

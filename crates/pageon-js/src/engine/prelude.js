@@ -140,13 +140,11 @@
       Object.defineProperty(PublicKeyCredential, name, { value: statics[name], writable: true, configurable: true });
     }
   }
-  // The bytes in this realm's caches, for `navigator.storage.estimate()`.
-  const cached = { bytes: 0, most: 64 << 20 };
-  // Web Animations, text tracks, the scheduler, caches and sendBeacon: loaded on first use (see platform.js).
+  // Web Animations, text tracks, the scheduler and sendBeacon: loaded on first use (see platform.js).
   {
     const fetch0 = globalThis.fetch;
     let loaded = false;
-    const load = () => { if (!loaded) { loaded = true; host.platform()(fetch0, svg, cached, host.animated, host.beacon, host.clip); } };
+    const load = () => { if (!loaded) { loaded = true; host.platform()(fetch0, svg, host.animated, host.beacon, host.clip); } };
     const box = ['x', 'y', 'width', 'height'];
     // The animated attributes of SVG elements.
     const svg = {
@@ -200,8 +198,6 @@
     if (globalThis.setTimeout && globalThis.AbortController) {
       lazy(globalThis, ['scheduler', 'Scheduler', 'TaskController', 'TaskSignal', 'TaskPriorityChangeEvent']);
     }
-    // [SecureContext]: other contexts lose them after this ran.
-    if (globalThis.Response && fetch0) lazy(globalThis, ['caches', 'Cache', 'CacheStorage']);
     if (globalThis.Navigator && fetch0) lazy(Navigator.prototype, ['sendBeacon']);
   }
   // Web Locks, Cookie Store and the storage manager: loaded on first use (see dom/services.rs).
@@ -213,7 +209,7 @@
     let all = null;
     const load = () => {
       if (all) return all;
-      all = host.services(cached);
+      all = host.services();
       for (const n of names) keep(n, all[n]);
       return all;
     };
@@ -225,6 +221,29 @@
     }
     for (const n of ['locks', 'storage']) {
       Object.defineProperty(nav, n, { get() { return load()[n]; }, enumerable: true, configurable: true });
+    }
+  }
+  // Caches and service workers: loaded on first use (see dom/service_workers).
+  // [SecureContext]: other contexts lose them after this ran.
+  if (globalThis.Response && globalThis.fetch) {
+    const fetch0 = globalThis.fetch;
+    const names = ['caches', 'Cache', 'CacheStorage', 'ServiceWorker', 'ServiceWorkerRegistration', 'PushManager',
+      'SyncManager', 'PeriodicSyncManager', ...(globalThis.Document ? ['ServiceWorkerContainer'] : [])];
+    const keep = (n, value) => Object.defineProperty(globalThis, n, n === 'caches'
+      ? { get: () => value, set: undefined, enumerable: true, configurable: true }
+      : { value, writable: true, configurable: true });
+    let all = null;
+    const load = () => {
+      if (all) return all;
+      all = host.workers(fetch0);
+      for (const n of Object.keys(all)) if (n !== 'serviceWorker') keep(n, all[n]);
+      return all;
+    };
+    for (const n of names) {
+      Object.defineProperty(globalThis, n, { get: () => load()[n], set: n === 'caches' ? undefined : (v) => { load(); globalThis[n] = v; }, configurable: true });
+    }
+    if (globalThis.Navigator) {
+      Object.defineProperty(Navigator.prototype, 'serviceWorker', { get() { return load().serviceWorker; }, enumerable: true, configurable: true });
     }
   }
   // The Navigation API: loaded on first use (see dom/navigation.rs).

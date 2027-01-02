@@ -746,7 +746,7 @@ members = ["body", "bodyUsed", "arrayBuffer", "bytes", "json", "text", "blob", "
 [Request]
 members = [
   "constructor", "method", "url", "headers", "destination", "referrer", "referrerPolicy", "mode", "credentials",
-  "redirect", "signal", "clone",
+  "cache", "redirect", "integrity", "keepalive", "isReloadNavigation", "isHistoryNavigation", "signal", "clone",
 ]
 
 [Response]
@@ -764,9 +764,12 @@ members = ["abort", "timeout", "any", "aborted", "reason", "throwIfAborted"]
 [XMLHttpRequestEventTarget]
 members = []
 
+[XMLHttpRequestUpload]
+members = []
+
 [XMLHttpRequest]
 members = [
-  "constructor", "readyState", "open", "setRequestHeader", "timeout", "withCredentials", "send",
+  "constructor", "readyState", "open", "setRequestHeader", "timeout", "withCredentials", "upload", "send",
   "abort", "responseURL", "status", "statusText", "getResponseHeader", "getAllResponseHeaders",
   "overrideMimeType", "responseType", "response", "responseText", "responseXML",
 ]

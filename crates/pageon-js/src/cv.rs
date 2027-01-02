@@ -848,19 +848,13 @@ pub(crate) fn script_running() -> bool {
     HOST_DEPTH.with(|d| d.get() > 0)
 }
 
-/// HTML's "clean up after running script": with no script on the stack, the microtasks run
-/// and mutation observers hear of changes (between the listeners of an event the engine
-/// dispatches, as between a person's keystrokes).
+/// HTML's "clean up after running script": with no script of the page on the stack, the
+/// microtasks run and mutation observers hear of changes (between the listeners of an event the
+/// engine or its script dispatches, as between a person's keystrokes).
 pub(crate) fn clean_up(cx: &mut Cx<'_, '_, '_>) {
-    if !script_running() {
-        run_microtasks(cx);
-    }
-}
-
-/// The same for a listener that script of the engine called, itself called by the engine: no
-/// script of the page is on the stack.
-pub(crate) fn clean_up_after_listener(cx: &mut Cx<'_, '_, '_>) {
-    if HOST_DEPTH.with(|d| d.get() == 1) && ENGINE_SCRIPT.with(std::cell::Cell::get) {
+    let by_engine =
+        || HOST_DEPTH.with(|d| d.get() == 1) && ENGINE_SCRIPT.with(std::cell::Cell::get);
+    if !script_running() || by_engine() {
         run_microtasks(cx);
     }
 }

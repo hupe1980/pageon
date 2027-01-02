@@ -32,6 +32,7 @@
 //! ```
 
 pub mod aipref;
+pub mod caches;
 pub mod code;
 pub mod cookie;
 pub mod csp;
@@ -41,6 +42,7 @@ pub mod idb;
 mod referrer;
 pub mod refusal;
 pub mod robots;
+pub mod service_workers;
 pub mod site;
 pub mod state;
 pub mod storage;
@@ -49,7 +51,7 @@ use std::collections::{BTreeMap, HashMap};
 use std::fmt;
 
 pub use cookie::{Cookie, SameSite};
-pub use fetch::{forbidden_request_header, no_cors_header};
+pub use fetch::{accept, forbidden_request_header, no_cors_header};
 pub use referrer::ReferrerPolicy;
 pub use refusal::{Refusal, RefusalKind};
 pub use robots::Robots;
@@ -97,6 +99,8 @@ pub enum Dest {
     EventSource,
     /// A worker's script.
     Worker,
+    /// A service worker's script.
+    ServiceWorker,
 }
 
 impl Dest {
@@ -115,8 +119,22 @@ impl Dest {
             Self::WebSocket => "websocket",
             Self::EventSource => "eventsource",
             Self::Worker => "worker",
+            Self::ServiceWorker => "serviceworker",
         }
     }
+}
+
+/// What service workers do for pages.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum ServiceWorkers {
+    /// None is installed: the site is not visited again.
+    Off,
+    /// They are installed, and the requests of pages do not go through them.
+    Bypassed,
+    /// As in a browser.
+    #[default]
+    On,
 }
 
 /// Request mode.
@@ -152,6 +170,58 @@ pub enum Redirect {
     Error,
     /// Return an opaque-redirect response.
     Manual,
+}
+
+/// How a request uses the HTTP cache (`fetch(…, {cache})`).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum CacheMode {
+    /// As HTTP says.
+    #[default]
+    Default,
+    /// Neither read nor kept.
+    NoStore,
+    /// Not read.
+    Reload,
+    /// The server is asked whether what is kept still holds.
+    NoCache,
+    /// What is kept is used, however old.
+    ForceCache,
+    /// Nothing is asked of the network.
+    OnlyIfCached,
+}
+
+impl CacheMode {
+    const ALL: [(Self, &str); 6] = [
+        (Self::Default, "default"),
+        (Self::NoStore, "no-store"),
+        (Self::Reload, "reload"),
+        (Self::NoCache, "no-cache"),
+        (Self::ForceCache, "force-cache"),
+        (Self::OnlyIfCached, "only-if-cached"),
+    ];
+
+    /// The mode called `name`.
+    pub fn parse(name: &str) -> Option<Self> {
+        let mut all = Self::ALL.iter();
+        all.find(|(_, n)| *n == name).map(|(m, _)| *m)
+    }
+
+    /// Its name.
+    pub fn as_str(self) -> &'static str {
+        let mut all = Self::ALL.iter();
+        all.find(|(m, _)| *m == self).map_or("default", |(_, n)| n)
+    }
+
+    /// What is sent with it.
+    pub(crate) fn headers(self) -> &'static [(&'static str, &'static str)] {
+        match self {
+            Self::NoStore | Self::Reload => {
+                &[("pragma", "no-cache"), ("cache-control", "no-cache")]
+            }
+            Self::NoCache => &[("cache-control", "max-age=0")],
+            _ => &[],
+        }
+    }
 }
 
 /// The page that makes a request.
@@ -295,6 +365,13 @@ impl Client {
         self
     }
 
+    /// This client in the sandboxes its policies ask for.
+    #[must_use]
+    pub fn confined(self) -> Self {
+        let all = self.policies.sandboxes();
+        all.iter().fold(self, |c, s| c.sandboxed(Some(s)))
+    }
+
     /// A frame at `url` inside this document; `delegated` when its `<iframe>` allows "tools".
     pub fn frame(&self, url: &Url) -> Self {
         let own = (!self.opaque()).then(|| self.url.clone());
@@ -378,6 +455,11 @@ pub struct FetchRequest {
     pub referrer: Option<Url>,
     /// A navigation that a person or an agent caused, not a script alone.
     pub by_user: bool,
+    /// A service worker sends it again for its page: what the page could load but no script may
+    /// read is opaque ([`Fetched::hidden`]).
+    pub again: bool,
+    /// How it uses the HTTP cache.
+    pub cache: CacheMode,
 }
 
 impl FetchRequest {
@@ -398,6 +480,8 @@ impl FetchRequest {
             form: None,
             referrer: None,
             by_user: true,
+            again: false,
+            cache: CacheMode::Default,
         }
     }
 
@@ -428,6 +512,8 @@ pub enum Kind {
     Opaque,
     /// `redirect: "manual"`.
     OpaqueRedirect,
+    /// Made by a script (a service worker's answer).
+    Made,
 }
 
 impl Kind {
@@ -438,6 +524,7 @@ impl Kind {
             Self::Cors => "cors",
             Self::Opaque => "opaque",
             Self::OpaqueRedirect => "opaqueredirect",
+            Self::Made => "default",
         }
     }
 }
@@ -463,9 +550,35 @@ pub struct Fetched {
     pub chain: Vec<String>,
     /// The `Referer` of the last request; empty for none.
     pub referrer: String,
+    /// What no script sees of an opaque response.
+    pub hidden: Option<std::rc::Rc<Hidden>>,
+    /// It was kept since then (ms since the Unix epoch) in a cache of the site.
+    pub kept: Option<u64>,
+}
+
+/// What an opaque response holds: a cache keeps it and a service worker answers with it, but
+/// no script reads it.
+#[derive(Debug)]
+pub struct Hidden {
+    /// Status.
+    pub status: u16,
+    /// Headers.
+    pub headers: Vec<(String, String)>,
+    /// Body.
+    pub body: Vec<u8>,
+    /// It answered a navigation, and is a document of its own address.
+    pub document: bool,
 }
 
 impl Fetched {
+    /// Where an answer that is a redirect leads.
+    pub fn sends_to(&self) -> Option<Url> {
+        if !matches!(self.status, 301 | 302 | 303 | 307 | 308) {
+            return None;
+        }
+        self.url.join(self.header("location")?).ok()
+    }
+
     /// The first header with this (lower-case) name.
     pub fn header(&self, name: &str) -> Option<&str> {
         self.headers
@@ -737,6 +850,12 @@ pub struct Net {
     log: Vec<RequestEntry>,
     /// The databases of IndexedDB, by storage key.
     idb: BTreeMap<String, idb::turns::Site>,
+    /// What sites keep with the Cache API, by storage key.
+    caches: BTreeMap<String, caches::Caches>,
+    /// The service workers of the sites.
+    pub workers: service_workers::Workers,
+    /// What service workers do for pages.
+    pub service_workers: ServiceWorkers,
     /// Answers that came before their fetch asked (sent ahead by [`Net::preload`], begun
     /// by [`Net::fetch_or_wait`]), each kept for the one identical request.
     pub(crate) preloaded: Vec<(
@@ -769,6 +888,16 @@ impl Net {
     /// Makes `url` (`blob:`) stand for `object` while its owner keeps it.
     pub fn name_object(&mut self, url: String, object: &std::rc::Rc<Object>) {
         self.objects.insert(url, std::rc::Rc::downgrade(object));
+    }
+
+    /// The number [`Net::bind_document`] gives to the next document.
+    pub fn next_generation(&self) -> u64 {
+        self.generation + 1
+    }
+
+    /// What the site with this storage key keeps with the Cache API.
+    pub fn caches(&mut self, key: &str) -> &mut caches::Caches {
+        self.caches.entry(key.to_string()).or_default()
     }
 
     /// What a `blob:` address stands for, with its fragment left out.

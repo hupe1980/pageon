@@ -324,7 +324,8 @@ A page's `Content-Security-Policy`, from the header or a `<meta>`, applies as in
 
 - **Code.** Inline and external scripts, `on…` handlers, `javascript:` addresses, `eval`, string timers and WebAssembly need what `script-src` asks for: a nonce, a hash, a host or `'strict-dynamic'`.
 - **Requests.** `connect-src`, `img-src`, `frame-src`, `worker-src`, `form-action` and `base-uri` decide before a request leaves, and again at every redirect. `upgrade-insecure-requests` sends subresources over HTTPS.
-- **Heirs.** `srcdoc` and empty frames, `about:blank` tabs and workers from `blob:` or `data:` have the policy of the page that made them.
+- **Sandbox.** `sandbox` in the header holds a page as `<iframe sandbox>` holds a frame: no scripts, forms or storage of its site unless it allows them.
+- **Heirs.** `srcdoc` and empty frames, `about:blank` tabs and workers from `blob:` or `data:` have the policy of the page that made them. A worker from an address has the policy its script came with.
 - **Errors.** `pageon view errors` shows what was refused, in Chrome's words, and the page gets `securitypolicyviolation`.
 - **Integrity.** A script that is not what its `integrity` attribute says does not run.
 - **The client's code** is not held: evaluations and init scripts of CDP and BiDi clients work on every page. Only a CDP client can turn the policy off (`Page.setBypassCSP`), for the documents it loads afterwards.

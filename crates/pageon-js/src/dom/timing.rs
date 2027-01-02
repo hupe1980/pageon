@@ -46,9 +46,9 @@ fn entry<T>(cx: &Cx<'_, '_, '_>, this: Obj, f: impl FnOnce(&Entry) -> T) -> R<T>
 
 fn clone_detail(cx: &mut Cx<'_, '_, '_>, detail: Option<Value>) -> R<Option<Value>> {
     match detail {
-        Some(d) if !cx.local(&d).is_null_or_undefined() => {
-            Ok(Some(crate::dom::session::structured_clone(cx, &d, &[])?))
-        }
+        Some(d) if !cx.local(&d).is_null_or_undefined() => Ok(Some(
+            crate::dom::session::structured_clone(cx, &d, Vec::new())?,
+        )),
         _ => Ok(None),
     }
 }

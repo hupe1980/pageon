@@ -117,11 +117,7 @@ impl<'s, E: Env> Tab<'s, E> {
         let net = self.session.net().clone();
         {
             let mut n = net.borrow_mut();
-            n.allow_private = self.options.allow_private_network;
-            n.loopback.clone_from(&self.options.loopback);
-            n.robots = self.options.robots;
-            n.prefer_markdown = self.options.prefer_markdown;
-            n.take_log();
+            crate::load::prepare(&mut n, &self.options);
             // What every request this action causes carries to the broker's guard:
             // the action, and its target as the agent last saw it.
             self.cause = Some(pageon_env::Cause {

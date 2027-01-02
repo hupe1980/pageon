@@ -185,6 +185,8 @@ impl HistoryState {
 
 /// The serializer's delegate: records why a value cannot be cloned.
 struct Delegate {
+    /// The ports that move with the value: each is written as its place in the list.
+    ports: Vec<Value>,
     error: Rc<RefCell<Option<String>>>,
 }
 
@@ -216,6 +218,12 @@ impl v8::ValueSerializerImpl for Delegate {
         object: v8::Local<'s, v8::Object>,
         out: &dyn v8::ValueSerializerHelper,
     ) -> Option<bool> {
+        let moves = |p: &Value| v8::Local::new(scope, p).strict_equals(object.into());
+        if let Some(i) = self.ports.iter().position(moves) {
+            out.write_uint32(PORT);
+            out.write_uint32(u32::try_from(i).ok()?);
+            return Some(true);
+        }
         let slot = crate::realm::current(scope).and_then(|(realm, world)| {
             let mut cx = Cx {
                 scope,
@@ -305,7 +313,12 @@ impl v8::ValueSerializerImpl for Delegate {
             }
             _ => {}
         }
-        let message = "a platform object could not be cloned";
+        let message = match iface {
+            Some(Iface::MessagePort) => {
+                "a MessagePort could not be cloned because it was not transferred"
+            }
+            _ => "a platform object could not be cloned",
+        };
         *self.error.borrow_mut() = Some(message.into());
         let m = v8::String::new(scope, message)?;
         let e = v8::Exception::error(scope, m);
@@ -324,8 +337,13 @@ const IMAGE_DATA: u32 = 6;
 const RECT: u32 = 7;
 const FIXED_RECT: u32 = 8;
 const CRYPTO_KEY: u32 = 9;
+const PORT: u32 = 10;
 
-struct Reader;
+/// The deserializer's delegate, with the ports that came with the value.
+#[derive(Default)]
+struct Reader {
+    ports: Vec<v8::Global<v8::Object>>,
+}
 
 impl v8::ValueDeserializerImpl for Reader {
     fn read_host_object<'s>(
@@ -348,6 +366,12 @@ impl v8::ValueDeserializerImpl for Reader {
         let text = || bytes().map(|b| String::from_utf8_lossy(b).into_owned());
         let mut kind = 0;
         let slot = match (from.read_uint32(&mut kind), kind) {
+            (true, PORT) => {
+                let mut i = 0;
+                from.read_uint32(&mut i);
+                let port = self.ports.get(i as usize)?;
+                return Some(v8::Local::new(cx.scope, port));
+            }
             (true, BLOB | FILE) => {
                 let content_type = text()?;
                 let content = bytes()?;
@@ -425,13 +449,14 @@ impl v8::ValueDeserializerImpl for Reader {
 /// objects; exceptions of getters are rethrown).
 pub(crate) fn serialize(cx: &mut Cx<'_, '_, '_>, v: &Value) -> R<Vec<u8>> {
     let local = cx.local(v);
-    serialize_in(cx.scope, local)
+    serialize_in(cx.scope, local, Vec::new())
 }
 
-/// The same for a value of the current context.
+/// The same for a value of the current context; `ports` move with it.
 pub(crate) fn serialize_in(
     scope: &mut v8::PinScope<'_, '_>,
     local: v8::Local<'_, v8::Value>,
+    ports: Vec<Value>,
 ) -> R<Vec<u8>> {
     let error = Rc::new(RefCell::new(None));
     v8::tc_scope!(let tc, scope);
@@ -440,6 +465,7 @@ pub(crate) fn serialize_in(
         tc,
         Box::new(Delegate {
             error: error.clone(),
+            ports,
         }),
     );
     ser.write_header();
@@ -468,14 +494,27 @@ pub(crate) fn serialize_in(
 
 /// Deserializes a value in the current context.
 pub(crate) fn deserialize(cx: &mut Cx<'_, '_, '_>, bytes: &[u8]) -> R<Value> {
-    deserialize_in(cx.scope, bytes)
+    deserialize_in(cx.scope, bytes, Vec::new())
+}
+
+/// The same for a value that came with `ports`.
+pub(crate) fn deserialize_with(
+    cx: &mut Cx<'_, '_, '_>,
+    bytes: &[u8],
+    ports: Vec<v8::Global<v8::Object>>,
+) -> R<Value> {
+    deserialize_in(cx.scope, bytes, ports)
 }
 
 /// The same for any context.
-pub(crate) fn deserialize_in(scope: &mut v8::PinScope<'_, '_>, bytes: &[u8]) -> R<Value> {
+pub(crate) fn deserialize_in(
+    scope: &mut v8::PinScope<'_, '_>,
+    bytes: &[u8],
+    ports: Vec<v8::Global<v8::Object>>,
+) -> R<Value> {
     v8::tc_scope!(let tc, scope);
     let context = tc.get_current_context();
-    let de = v8::ValueDeserializer::new(tc, Box::new(Reader), bytes);
+    let de = v8::ValueDeserializer::new(tc, Box::new(Reader { ports }), bytes);
     let v = de
         .read_header(context)
         .filter(|ok| *ok)
@@ -854,19 +893,21 @@ pub mod pop_state_event {
 pub(crate) fn structured_clone(
     cx: &mut Cx<'_, '_, '_>,
     value: &Value,
-    transfer: &[Value],
+    transfer: Vec<Value>,
 ) -> R<Value> {
-    let bytes = serialize_transfer(cx, value, transfer)?;
-    deserialize(cx, &bytes)
+    let (data, ports) = crate::dom::basics::send(cx, value, transfer, None)?;
+    crate::dom::basics::receive(cx, &data, &ports).map(|(v, _)| v)
 }
 
 /// Serializes `value` for another context, moving the `ArrayBuffer`s and `ImageBitmap`s in
 /// `transfer`: their bytes travel with the message and the sender's objects are left empty.
-/// Anything else in the list is a `DataCloneError`.
+/// Anything else in the list is a `DataCloneError`. `ports` move with the value too; the
+/// caller sees to that.
 pub(crate) fn serialize_transfer(
     cx: &mut Cx<'_, '_, '_>,
     value: &Value,
     transfer: &[Value],
+    ports: Vec<Value>,
 ) -> R<Vec<u8>> {
     let mut buffers: Vec<v8::Local<'_, v8::ArrayBuffer>> = Vec::with_capacity(transfer.len());
     let mut pictures: Vec<u32> = Vec::new();
@@ -886,7 +927,7 @@ pub(crate) fn serialize_transfer(
         let Ok(b) = v8::Local::<v8::ArrayBuffer>::try_from(v) else {
             return Err(Error::dom(
                 "DataCloneError",
-                "Failed to execute 'postMessage': pageon transfers only ArrayBuffers and ImageBitmaps.",
+                "Failed to execute 'postMessage': pageon transfers only ArrayBuffers, ImageBitmaps and MessagePorts.",
             ));
         };
         if !b.is_detachable() || buffers.iter().any(|o| o.strict_equals(b.into())) {
@@ -897,7 +938,8 @@ pub(crate) fn serialize_transfer(
         }
         buffers.push(b);
     }
-    let bytes = serialize(cx, value)?;
+    let local = cx.local(value);
+    let bytes = serialize_in(cx.scope, local, ports)?;
     for b in buffers {
         let _ = b.detach(None);
     }

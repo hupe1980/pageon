@@ -113,12 +113,11 @@
       own(this);
       // Databases are kept by a task after their transactions.
       await new Promise((resolve) => setTimeout(resolve, 0));
-      const [indexedDB, databases] = await allowed(host.usage);
-      const caches = host.caches.bytes;
+      const [indexedDB, caches, quota] = await allowed(host.usage);
       const usageDetails = {};
       if (indexedDB) usageDetails.indexedDB = indexedDB;
       if (caches) usageDetails.caches = caches;
-      return { quota: databases + host.caches.most, usage: indexedDB + caches, usageDetails };
+      return { quota, usage: indexedDB + caches, usageDetails };
     }
     // What a site stores ends with the session: nothing is persistent.
     async persisted() {

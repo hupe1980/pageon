@@ -121,6 +121,22 @@ impl Policies {
         self.0.borrow_mut().off = true;
     }
 
+    /// Whether the client asked for none.
+    pub fn bypassed(&self) -> bool {
+        self.0.borrow().off
+    }
+
+    /// What the `sandbox` directives of the response allow, as in an `<iframe sandbox>`: one
+    /// value for each policy that has one.
+    pub fn sandboxes(&self) -> Vec<String> {
+        let st = self.0.borrow();
+        let headers = st.list.iter().filter(|p| !p.meta);
+        let all = headers.flat_map(|p| &p.directives);
+        all.filter(|(n, _)| n == "sandbox")
+            .map(|(_, words)| words.join(" "))
+            .collect()
+    }
+
     /// The document's HTTP status.
     pub fn status(&self) -> u16 {
         self.0.borrow().status
@@ -280,7 +296,7 @@ impl Policies {
     pub fn request(&self, dest: Dest, url: &Url, asked: &Url, pass: &Pass) -> Vec<Violation> {
         let (about, what) = match dest {
             Dest::Script => (About::Script, "Loading the script"),
-            Dest::Worker => (About::Worker, "Creating a worker from"),
+            Dest::Worker | Dest::ServiceWorker => (About::Worker, "Creating a worker from"),
             Dest::Fetch | Dest::Xhr | Dest::Beacon | Dest::WebSocket | Dest::EventSource => {
                 (About::Connect, "Connecting to")
             }

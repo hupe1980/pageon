@@ -591,6 +591,10 @@ pub fn header(
         h.push_str(" usage:");
         h.push_str(&quote(&clip(u, MAX_NAME)));
     }
+    // The site's service worker gave a copy it had kept.
+    if let Some(age) = capture.extras.get("copy") {
+        h.push_str(&format!(" offline-copy:\"{age}, reload asks the site\""));
+    }
     // What the structured data of the page describes: `view data` has it.
     if let Some(t) = capture.extras.get("data") {
         h.push_str(" data:");

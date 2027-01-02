@@ -127,7 +127,8 @@ pub(crate) fn status_text(status: u16) -> &'static str {
     }
 }
 
-fn accept(dest: Dest) -> &'static str {
+/// The `Accept` header of a request for `dest`.
+pub fn accept(dest: Dest) -> &'static str {
     match dest {
         Dest::Document | Dest::Frame => {
             "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8"
@@ -136,6 +137,7 @@ fn accept(dest: Dest) -> &'static str {
         Dest::Image => "image/jxl,image/avif,image/webp,image/apng,image/svg+xml,image/*,*/*;q=0.8",
         Dest::Script
         | Dest::Worker
+        | Dest::ServiceWorker
         | Dest::Fetch
         | Dest::Xhr
         | Dest::Beacon
@@ -151,6 +153,7 @@ fn sec_dest(dest: Dest) -> &'static str {
         Dest::Frame => "iframe",
         Dest::Script => "script",
         Dest::Worker => "worker",
+        Dest::ServiceWorker => "serviceworker",
         Dest::Style => "style",
         Dest::Image => "image",
         Dest::Fetch | Dest::Xhr | Dest::Beacon | Dest::Robots | Dest::EventSource => "empty",
@@ -191,7 +194,7 @@ fn relation(client: Option<&Client>, url: &Url) -> Relation {
 /// A module's type is checked where the module is read, more strictly.
 fn wrong_type(req: &FetchRequest, headers: &[(String, String)]) -> Option<Block> {
     let wanted = match req.dest {
-        Dest::Script | Dest::Worker if req.mode != Mode::Cors => "script",
+        Dest::Script | Dest::Worker | Dest::ServiceWorker if req.mode != Mode::Cors => "script",
         Dest::Style => "style",
         _ => return None,
     };
@@ -609,7 +612,9 @@ impl Env for Probe<'_> {
 }
 
 /// The same request, cookies aside: as in Chrome, a speculative fetch sent with the cookies
-/// of its time answers the parser's request even when a script set a cookie in between.
+/// of its time answers the parser's request even when a script set a cookie in between. Nor do
+/// the action it was sent for and what that allowed count: a request that outlives its action
+/// is still the same one, and is not sent again.
 fn same_but_cookies(a: &Request, b: &Request) -> bool {
     let rest = |r: &Request| {
         r.headers
@@ -622,11 +627,7 @@ fn same_but_cookies(a: &Request, b: &Request) -> bool {
         && a.method == b.method
         && a.body == b.body
         && a.source == b.source
-        && a.labels == b.labels
-        && a.cause == b.cause
         && a.cookie_scope == b.cookie_scope
-        && a.allow_private == b.allow_private
-        && a.loopback_only == b.loopback_only
         && rest(a) == rest(b)
 }
 
@@ -861,6 +862,11 @@ impl Run<'_> {
                 headers.push(("cookie".into(), cookies));
             }
         }
+        for (k, v) in req.cache.headers() {
+            if !headers.iter().any(|(n, _)| n == k) {
+                headers.push(((*k).into(), (*v).into()));
+            }
+        }
         // The HTTP cache sits below Fetch: policy and robots already ran for this hop.
         // Chrome's cache partition: the frame site (the new document's, for a navigation) and
         // whether a page of another site started this top-level navigation.
@@ -974,7 +980,9 @@ impl Run<'_> {
                     cache: CacheUse::Revalidated,
                 });
             }
-            if r.status != 304 && r.status != 206 {
+            if req.cache == crate::CacheMode::NoStore {
+                // Nor is what was kept before any newer.
+            } else if r.status != 304 && r.status != 206 {
                 self.net
                     .cache
                     .store(k.clone(), &plain, r.status, &r.headers, &r.body, self.now);
@@ -1030,6 +1038,8 @@ pub(crate) fn inline(net: &Net, req: &FetchRequest) -> Option<Result<Fetched, Fe
         redirected: false,
         chain: vec![req.url.to_string()],
         referrer: String::new(),
+        hidden: None,
+        kept: None,
     }))
 }
 
@@ -1299,6 +1309,8 @@ fn main(
                         redirected: false,
                         chain,
                         referrer: String::new(),
+                        hidden: None,
+                        kept: None,
                     });
                 }
                 Redirect::Follow => {}
@@ -1360,7 +1372,13 @@ fn main(
         if cors {
             cors_check(&resp.headers, &origin, include)?;
         }
-        let kind = if same_origin || !matches!(req.dest, Dest::Fetch | Dest::Xhr | Dest::Beacon) {
+        let read = req.again || matches!(req.dest, Dest::Fetch | Dest::Xhr | Dest::Beacon);
+        // A service worker may read a document of its own origin only.
+        let own = match req.mode {
+            Mode::Navigate if req.again => req.url.origin() == url.origin(),
+            _ => same_origin,
+        };
+        let kind = if own || !read {
             Kind::Basic
         } else if cors {
             Kind::Cors
@@ -1397,7 +1415,7 @@ fn main(
                     .cloned()
                     .collect()
             }
-            Kind::Opaque | Kind::OpaqueRedirect => Vec::new(),
+            Kind::Opaque | Kind::OpaqueRedirect | Kind::Made => Vec::new(),
         };
         if !run.probe
             && let Some(reason) = wrong_type(req, &resp.headers)
@@ -1407,13 +1425,35 @@ fn main(
                 reason,
             });
         }
-        if req.dest == Dest::Script && !run.probe && !req.pass.holds(&resp.body) {
+        let whole = match req.dest {
+            Dest::Script => req.pass.holds(&resp.body),
+            // What a script may not read, it may not compare either.
+            Dest::Fetch => {
+                req.pass.integrity.is_none() || (kind != Kind::Opaque && req.pass.holds(&resp.body))
+            }
+            _ => true,
+        };
+        if !run.probe && !whole {
             return Err(FetchError::Blocked {
                 url: url.to_string(),
                 reason: Block::Integrity,
             });
         }
         let opaque = kind == Kind::Opaque;
+        let (body, hidden) = if opaque {
+            let sent = resp.headers.into_iter();
+            let hidden = crate::Hidden {
+                status: resp.status,
+                headers: sent
+                    .filter(|(k, _)| k != "set-cookie" && k != "set-cookie2")
+                    .collect(),
+                body: resp.body,
+                document: req.mode == crate::Mode::Navigate,
+            };
+            (Vec::new(), Some(std::rc::Rc::new(hidden)))
+        } else {
+            (resp.body, None)
+        };
         return Ok(Fetched {
             kind,
             status: if opaque { 0 } else { resp.status },
@@ -1423,7 +1463,9 @@ fn main(
                 status_text(resp.status).into()
             },
             headers,
-            body: if opaque { Vec::new() } else { resp.body },
+            body,
+            hidden,
+            kept: None,
             redirected: chain.len() > 1,
             url,
             chain,

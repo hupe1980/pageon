@@ -962,8 +962,15 @@ impl<E: Env> Sandbox<E> {
 
     /// Tells the CDP session the client has been idle `elapsed_ms` (real time); returns the
     /// messages to send.
-    pub fn cdp_idle(&mut self, elapsed_ms: u64) -> Result<Vec<String>, SandboxError> {
-        self.call(Op::CdpIdle { elapsed_ms })
+    pub fn cdp_idle(
+        &mut self,
+        elapsed_ms: u64,
+        options: LoadOptions,
+    ) -> Result<Vec<String>, SandboxError> {
+        self.call(Op::CdpIdle {
+            elapsed_ms,
+            options,
+        })
     }
 
     /// One WebDriver BiDi client message; returns the messages to send.
@@ -1017,8 +1024,15 @@ impl<E: Env> Sandbox<E> {
     }
 
     /// Tells the BiDi session the client has been idle `elapsed_ms` (real time).
-    pub fn bidi_idle(&mut self, elapsed_ms: u64) -> Result<Vec<String>, SandboxError> {
-        self.call(Op::BidiIdle { elapsed_ms })
+    pub fn bidi_idle(
+        &mut self,
+        elapsed_ms: u64,
+        options: LoadOptions,
+    ) -> Result<Vec<String>, SandboxError> {
+        self.call(Op::BidiIdle {
+            elapsed_ms,
+            options,
+        })
     }
 
     /// The session's cookies, `localStorage` and databases (Playwright `storageState`).

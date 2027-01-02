@@ -43,6 +43,8 @@ pub enum News {
     Lock(u64, &'static str),
     /// Cookies it sees changed: names and values set, names deleted.
     Cookies(Vec<(String, String)>, Vec<String>),
+    /// What its service workers do.
+    Service(Box<super::service_workers::Tell>),
 }
 
 impl Locks {
@@ -216,18 +218,17 @@ fn watch_cookies(
     });
 }
 
-/// `usage()`: the bytes this site's databases take, and the most they may.
+/// `usage()`: the bytes this site's databases and caches take, and the most they may.
 fn usage(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue) {
     cv::call(scope, &args, &mut rv, |cx, _| {
         crate::dom::opaque_storage(cx, "storage")?;
         let key = storage_key(&cx.realm);
         let net = cx.st().net.clone();
         let used: usize = net.borrow_mut().idb(&key).data().bytes();
-        let most = crate::indexeddb::MAX_BYTES;
-        Ok(Out::List(vec![
-            Out::Num(used as f64),
-            Out::Num(most as f64),
-        ]))
+        let caches = net.borrow_mut().caches(&key).bytes();
+        let most = crate::indexeddb::MAX_BYTES + pageon_net::caches::MAX_BYTES;
+        let all = [used, caches, most].map(|n| Out::Num(n as f64));
+        Ok(Out::List(all.into()))
     });
 }
 
@@ -247,13 +248,13 @@ fn news(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v
     });
 }
 
-/// `host.services(caches)`: evaluates the script side and returns what makes its objects.
+/// `host.services()`: evaluates the script side and returns what makes its objects.
 pub(crate) fn load(
     scope: &mut v8::PinScope,
     args: v8::FunctionCallbackArguments,
     mut rv: v8::ReturnValue,
 ) {
-    cv::call(scope, &args, &mut rv, |cx, args| {
+    cv::call(scope, &args, &mut rv, |cx, _| {
         let failed = || Error::Type("the platform services failed to load".into());
         let scope = &mut *cx.scope;
         let host = v8::Object::new(scope);
@@ -272,9 +273,6 @@ pub(crate) fn load(
                 host.set(scope, k.into(), f.into());
             }
         }
-        if let Some(k) = v8::String::new(scope, "caches") {
-            host.set(scope, k.into(), args.get(0));
-        }
         let made = crate::engine::evaluate(scope, SOURCE)
             .and_then(|f| v8::Local::<v8::Function>::try_from(f).ok())
             .and_then(|f| {
@@ -288,6 +286,10 @@ pub(crate) fn load(
 
 /// Hands news to the script side.
 pub(crate) fn deliver(cx: &mut Cx<'_, '_, '_>, news: News) -> R<()> {
+    let news = match news {
+        News::Service(what) => return super::service_workers::deliver(cx, *what),
+        other => other,
+    };
     let Some(f) = cx.st().news.clone() else {
         return Ok(());
     };
@@ -298,6 +300,7 @@ pub(crate) fn deliver(cx: &mut Cx<'_, '_, '_>, news: News) -> R<()> {
             [pairs.collect(), deleted]
                 .map(|l: Vec<String>| Out::List(l.into_iter().map(Out::Str).collect()))
         }
+        News::Service(_) => return Ok(()),
     };
     let args = args.map(|a| cx.js_value(a));
     let this = v8::undefined(cx.scope).into();

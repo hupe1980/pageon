@@ -115,8 +115,7 @@ pub(crate) fn post(
             "nothing can be transferred to a window in another tab",
         ));
     }
-    let (ports, rest) = crate::dom::basics::take_ports(cx, transfer, None)?;
-    let data = crate::dom::session::serialize_transfer(cx, message, &rest)?;
+    let (data, ports) = crate::dom::basics::send(cx, message, transfer, None)?;
     if data.len() > crate::dom::session::MAX_STATE {
         return Err(Error::dom(
             "DataCloneError",
@@ -239,10 +238,9 @@ pub(super) fn deliver(cx: &mut Cx<'_, '_, '_>, m: &Message) {
         crate::dom::webmcp::deliver(cx, m);
         return;
     }
-    let Ok(data) = crate::dom::session::deserialize(cx, &m.data) else {
+    let Ok((data, ports)) = crate::dom::basics::receive(cx, &m.data, &m.ports) else {
         return;
     };
-    let ports = crate::dom::basics::adopt_ports(cx, &m.ports);
     let own = frame_of(cx).1;
     let source = if m.from == own {
         Obj::Window

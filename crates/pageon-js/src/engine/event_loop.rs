@@ -395,6 +395,9 @@ impl Engine {
                     continue;
                 }
             }
+            if self.unanswered() {
+                continue;
+            }
             let ahead = {
                 let sh = self.shared.borrow();
                 sh.next_task()
@@ -425,51 +428,58 @@ impl Engine {
                     self.mail(key);
                     continue;
                 }
-                sh.timers.remove(&key)
+                key
             };
-            let Some(mut timer) = next else { break };
             tasks += 1;
-            let realm = timer.realm;
-            if let Some(w) = self.watch.as_mut() {
-                w.others |= !timer.caused;
-            }
-            timer.nesting = (timer.nesting + 1).min(crate::realm::MAX_NESTING);
-            {
-                let mut sh = self.shared.borrow_mut();
-                sh.uncaused = !timer.caused;
-                sh.nesting = timer.nesting;
-            }
-            let (_, fired) = self.guarded(|e| {
-                e.with_cx(realm, |cx| run_timer(cx, &timer));
-            });
-            {
-                let mut sh = self.shared.borrow_mut();
-                sh.uncaused = false;
-                sh.nesting = 0;
-            }
-            self.terminated(fired, "timer");
-            self.shared.borrow_mut().tag_errors(realm);
-            if let Some(every) = timer.interval {
-                let mut sh = self.shared.borrow_mut();
-                if !fired && !sh.cancelled.contains(&timer.id) {
-                    // Rescheduling keeps the same callback; the timer is moved, not cloned
-                    // (cloning a handle needs the isolate's lock).
-                    let least = if timer.nesting >= crate::realm::MAX_NESTING {
-                        4.0
-                    } else {
-                        1.0
-                    };
-                    sh.schedule(timer, every.max(least));
-                }
-            }
+            self.timer(next);
         }
-        let inflight = self.in_flight();
+        let inflight = self.wanted();
         let sh = self.shared.borrow();
         Settled {
             tasks,
             pending: sh.timers.len() + sh.mail.len() - sh.answers(),
             pending_requests: sh.requests.len() + sh.answers() + inflight,
             virtual_ms: (sh.now - start).max(0.0) as u64,
+        }
+    }
+
+    /// Runs the timer `key`.
+    pub(crate) fn timer(&mut self, key: crate::realm::Due) {
+        let Some(mut timer) = self.shared.borrow_mut().timers.remove(&key) else {
+            return;
+        };
+        let realm = timer.realm;
+        if let Some(w) = self.watch.as_mut() {
+            w.others |= !timer.caused;
+        }
+        timer.nesting = (timer.nesting + 1).min(crate::realm::MAX_NESTING);
+        {
+            let mut sh = self.shared.borrow_mut();
+            sh.uncaused = !timer.caused;
+            sh.nesting = timer.nesting;
+        }
+        let (_, fired) = self.guarded(|e| {
+            e.with_cx(realm, |cx| run_timer(cx, &timer));
+        });
+        {
+            let mut sh = self.shared.borrow_mut();
+            sh.uncaused = false;
+            sh.nesting = 0;
+        }
+        self.terminated(fired, "timer");
+        self.shared.borrow_mut().tag_errors(realm);
+        if let Some(every) = timer.interval {
+            let mut sh = self.shared.borrow_mut();
+            if !fired && !sh.cancelled.contains(&timer.id) {
+                // Rescheduling keeps the same callback; the timer is moved, not cloned
+                // (cloning a handle needs the isolate's lock).
+                let least = if timer.nesting >= crate::realm::MAX_NESTING {
+                    4.0
+                } else {
+                    1.0
+                };
+                sh.schedule(timer, every.max(least));
+            }
         }
     }
 
@@ -552,6 +562,14 @@ impl Engine {
         self.shared.borrow().waiting.len()
     }
 
+    /// Those of them that the page waits for.
+    fn wanted(&self) -> usize {
+        let sh = self.shared.borrow();
+        let all = sh.waiting.values();
+        all.filter(|jobs| !jobs.iter().all(|j| sh.behind(j)))
+            .count()
+    }
+
     /// When the last request that another engine of the page waits for was sent.
     fn others_since(&self) -> Option<f64> {
         let frames = self.frame_tree()?;
@@ -572,14 +590,17 @@ impl Engine {
         };
         let (net, sh) = (net.borrow(), self.shared.borrow());
         net.in_flight()
-            .filter(|(ticket, ..)| sh.waiting.contains_key(ticket))
+            .filter(|(ticket, ..)| {
+                let jobs = sh.waiting.get(ticket);
+                jobs.is_some_and(|jobs| !jobs.iter().all(|j| sh.behind(j)))
+            })
             .map(|(_, url, since)| of(url, since))
             .collect()
     }
 
     /// Collects the answers that came (waiting up to `wait_ms` for the first, this engine's or
     /// another's) and takes its own. How long it waited, and whether any came.
-    pub(super) fn arrivals(&mut self, env: &dyn pageon_env::Env, wait_ms: u64) -> (u64, bool) {
+    pub(crate) fn arrivals(&mut self, env: &dyn pageon_env::Env, wait_ms: u64) -> (u64, bool) {
         let Some(net) = self.net() else {
             return (0, false);
         };
@@ -596,7 +617,10 @@ impl Engine {
             return false;
         };
         let mut sh = self.shared.borrow_mut();
-        let landed = net.borrow().landed(sh.waiting.keys().copied());
+        let (asked, sent): (Vec<u64>, Vec<u64>) =
+            (sh.waiting.keys()).partition(|t| crate::dom::service_workers::asked(**t));
+        let mut landed = net.borrow().landed(sent);
+        landed.extend(asked.into_iter().filter(|t| sh.service.answered(*t)));
         for t in &landed {
             for job in sh.waiting.remove(t).unwrap_or_default() {
                 match job {
@@ -619,7 +643,7 @@ impl Engine {
     /// Sends one script request, or takes the answer that came for it. An answer is a task: an
     /// immediate one is due in 1 ms, as none is faster in a browser; one more failure of the same
     /// address takes longer.
-    pub(super) fn send(&mut self, mut p: crate::realm::Pending, env: &dyn pageon_env::Env) {
+    pub(crate) fn send(&mut self, mut p: crate::realm::Pending, env: &dyn pageon_env::Env) {
         let Some(realm) = self.realm(p.realm).cloned() else {
             return;
         };
@@ -627,10 +651,8 @@ impl Engine {
             return;
         }
         if p.answer.is_none() {
-            let now = self.shared.borrow().now as u64;
             let net = realm.st.borrow().net.clone();
-            let waited = net.borrow_mut().fetch_or_wait(env, p.req.clone(), now);
-            match waited {
+            match self.request(&net, p.req.clone(), env) {
                 Ok(r) => p.answer = Some(r),
                 Err(ticket) => {
                     self.park(ticket, crate::realm::Parked::Request(Box::new(p)));
@@ -646,7 +668,7 @@ impl Engine {
     }
 
     /// Runs the task `key` of the mail queue.
-    pub(super) fn mail(&mut self, key: crate::realm::Due) {
+    pub(crate) fn mail(&mut self, key: crate::realm::Due) {
         use crate::realm::Mail;
         let mail = {
             let mut sh = self.shared.borrow_mut();

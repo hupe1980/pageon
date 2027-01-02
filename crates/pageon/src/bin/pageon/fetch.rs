@@ -189,6 +189,7 @@ impl FetchArgs {
         let task = self.task(output)?;
         let mut prepared = self.session.prepare(Some(output))?;
         prepared.options.prefer_markdown = self.prefer_markdown;
+        prepared.options.service_workers = pageon::ServiceWorkers::Off;
         prepared.run(self.approve, |env| self.load(env, &prepared, task, output))
     }
 

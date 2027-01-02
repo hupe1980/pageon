@@ -110,7 +110,9 @@ impl Run<'_> {
             let node = self.dom.borrow();
             req.pass.referrer = node.get(id).and_then(pageon_js::policy::referrer_of);
             drop(node);
-            let res = self.net.borrow_mut().fetch(self.env, req, self.now);
+            let mut engine = self.engine.borrow_mut();
+            let res = engine.get(&self.net, req, self.env, self.now);
+            drop(engine);
             match res {
                 Ok(r) if (200..300).contains(&r.status) => {
                     let charset = r
@@ -136,6 +138,7 @@ impl Run<'_> {
             self.env,
             &self.net,
             self.now,
+            Some(&self.engine),
         );
         if self.stylesheets.len() == loaded && !imported {
             return;
@@ -151,7 +154,9 @@ impl Run<'_> {
     fn fetch_script(&mut self, url: &Url, node: NodeId) -> Option<String> {
         let mut req = FetchRequest::subresource(url.clone(), Dest::Script, self.client.clone());
         req.pass = pass_of(&self.dom.borrow(), node, true);
-        let res = self.net.borrow_mut().fetch(self.env, req, self.now);
+        let mut engine = self.engine.borrow_mut();
+        let res = engine.get(&self.net, req, self.env, self.now);
+        drop(engine);
         match res {
             Err(e) if e.by_policy() => None,
             Ok(r) if (200..300).contains(&r.status) => {
@@ -334,8 +339,52 @@ fn config(
     })
 }
 
-/// Adds a document's realm: to the engine its origin has in the page, or to a new engine
-/// (which the page then keeps for that origin). Places it in the page's frame tree. `started`:
+/// The settings of a service worker that serves the document of `client`.
+pub(crate) fn worker(
+    client: &Client,
+    v: &pageon_net::service_workers::Version,
+    env: &dyn Env,
+    net: &Rc<RefCell<Net>>,
+    options: &crate::LoadOptions,
+) -> Result<RealmConfig, pageon_env::NetError> {
+    let client = pageon_js::worker_client(client, v);
+    let origin = v.url.origin().ascii_serialization();
+    config(&client, env, net, (v.url.as_str(), &origin), options)
+}
+
+/// The engine `origin` has in the page, or a new one, which the page then keeps for that
+/// origin, and the time since `started` if it was made now.
+pub(crate) fn engine(
+    page: Option<&crate::frames::Page>,
+    origin: &str,
+    env: &dyn Env,
+    started: u64,
+) -> Result<(Rc<RefCell<Engine>>, u64), pageon_env::NetError> {
+    if let Some(e) = page
+        .filter(|_| origin != "null")
+        .and_then(|p| p.engine(origin))
+    {
+        return Ok((e, 0));
+    }
+    let now = env.now_ms()?;
+    let seed = env.random_u64()?;
+    startup_snapshot();
+    let e = Rc::new(RefCell::new(Engine::new(now, seed, Limits::default())));
+    if let Some(p) = page {
+        let top = p.frames.borrow().entries[0].origin.clone();
+        e.borrow_mut().share_code(&top, origin);
+        // Every opaque origin is its own: its engine is never shared.
+        let key = if origin == "null" {
+            format!("null#{}", p.engines.borrow().len())
+        } else {
+            origin.to_string()
+        };
+        p.engines.borrow_mut().insert(key, e.clone());
+    }
+    Ok((e, now.saturating_sub(started)))
+}
+
+/// Adds a document's realm to the engine of its origin. Places it in the page's frame tree. `started`:
 /// when the navigation began.
 fn realm(
     dom: &Rc<RefCell<Dom>>,
@@ -346,33 +395,7 @@ fn realm(
     start: &crate::load::Start<'_>,
     (url, origin, started): (&str, &str, u64),
 ) -> Result<(Rc<RefCell<Engine>>, usize), pageon_env::NetError> {
-    let mut took = 0;
-    let engine = match start
-        .page
-        .filter(|_| origin != "null")
-        .and_then(|(p, _)| p.engine(origin))
-    {
-        Some(e) => e,
-        None => {
-            let now = env.now_ms()?;
-            took = now.saturating_sub(started);
-            let seed = env.random_u64()?;
-            startup_snapshot();
-            let e = Rc::new(RefCell::new(Engine::new(now, seed, Limits::default())));
-            if let Some((p, _)) = start.page {
-                let top = p.frames.borrow().entries[0].origin.clone();
-                e.borrow_mut().share_code(&top, origin);
-                // Every opaque origin is its own: its engine is never shared.
-                let key = if origin == "null" {
-                    format!("null#{}", p.engines.borrow().len())
-                } else {
-                    origin.to_string()
-                };
-                p.engines.borrow_mut().insert(key, e.clone());
-            }
-            e
-        }
-    };
+    let (engine, took) = self::engine(start.page.map(|(p, _)| p), origin, env, started)?;
     let cfg = config(client, env, net, (url, origin), options)?;
     // The document whose place it takes, if this engine ran it: it gets its window object.
     let before = start.page.and_then(|(p, context)| {
@@ -634,6 +657,8 @@ pub(crate) fn run(
         e.set_ready_state(realm, "complete");
         e.fire(realm, Target::Window, "load", false);
     }
+    // A service worker that controls the page may have a new version.
+    e.renew(realm);
     // A URL with a fragment opens scrolled to its target.
     if let Some(f) = url.fragment() {
         e.scroll_to_fragment(realm, f);

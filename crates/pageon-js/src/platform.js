@@ -4,7 +4,7 @@
 // guard and recording see it like any write), clipboard items, and names that scripts use without
 // asking (touch events, `MediaError`). Evaluated on first use: the prelude installs
 // stubs that call it with the page's original fetch.
-((fetch, svg, cached, animated, beacon, clip) => {
+((fetch, svg, animated, beacon, clip) => {
   const define = (o, name, value) =>
     Object.defineProperty(o, name, { value, writable: true, configurable: true, enumerable: false });
   const hidden = (o, values) => {
@@ -921,114 +921,6 @@
       pen.font = `${font('font-style')} ${font('font-weight')} ${/[a-z%]$/i.test(size) ? size : `${size}px`} ${font('font-family')}`;
       return pen.measureText(this.textContent.replace(/\s+/g, ' ').trim()).width;
     });
-  }
-
-  // ----- Cache Storage -----
-  // In memory, for as long as the document or worker lives: a browser may empty a cache at any
-  // time too, so pages ask before they rely on it.
-  if (fetch && globalThis.Response) {
-    const inner = new WeakMap();
-    const key = Symbol();
-    const fail = (what, why) => new TypeError(`Failed to execute '${what}': ${why}`);
-    const request = (r) => (r instanceof Request ? r : new Request(r));
-    const bare = (url, search) => {
-      const u = new URL(url);
-      u.hash = '';
-      if (search) u.search = '';
-      return u.href;
-    };
-    const varying = (response) => (response.headers.get('vary') || '').split(',').map((n) => n.trim()).filter(Boolean);
-    const matches = (asked, entry, { ignoreSearch, ignoreMethod, ignoreVary } = {}) =>
-      (ignoreMethod || asked.method === 'GET')
-      && bare(asked.url, ignoreSearch) === bare(entry.request.url, ignoreSearch)
-      && (ignoreVary || varying(entry.response).every((n) => asked.headers.get(n) === entry.request.headers.get(n)));
-    const drop = (list, entry) => {
-      list.splice(list.indexOf(entry), 1);
-      cached.bytes -= entry.size;
-    };
-    const store = async (list, asked, response, what) => {
-      if (!/^https?:/.test(asked.url)) throw fail(what, 'Request scheme is unsupported');
-      if (asked.method !== 'GET') throw fail(what, 'Request method is unsupported');
-      if (response.status === 206) throw fail(what, 'Partial response (status code 206) is unsupported');
-      if (varying(response).includes('*')) throw fail(what, 'Vary header contains *');
-      if (response.bodyUsed) throw fail(what, 'Response body is already used');
-      const entry = { request: asked.clone(), response: response.clone(), size: 0 };
-      entry.size = (await response.arrayBuffer()).byteLength + asked.url.length;
-      const old = list.filter((e) => matches(asked, e));
-      if (cached.bytes + entry.size - old.reduce((n, e) => n + e.size, 0) > cached.most) {
-        throw new QuotaExceededError(`Failed to execute '${what}': Quota exceeded.`);
-      }
-      for (const e of old) drop(list, e);
-      cached.bytes += entry.size;
-      list.push(entry);
-    };
-    const Cache = class Cache {
-      constructor(k, list) {
-        if (k !== key) throw new TypeError('Illegal constructor');
-        inner.set(this, list);
-      }
-      async match(r, options) { return (await this.matchAll(r, options))[0]; }
-      async matchAll(r, options) {
-        const list = inner.get(this);
-        const found = r === undefined ? list : (r = request(r), list.filter((e) => matches(r, e, options)));
-        return found.map((e) => e.response.clone());
-      }
-      async add(r) { await this.addAll([r]); }
-      async addAll(rs) {
-        const asked = Array.from(rs, request);
-        const got = await Promise.all(asked.map((r) => fetch(r.clone())));
-        if (got.some((r) => !r.ok)) throw fail("addAll' on 'Cache", 'Request failed');
-        for (const [i, r] of got.entries()) await store(inner.get(this), asked[i], r, "addAll' on 'Cache");
-      }
-      async put(r, response) {
-        if (!(response instanceof Response)) throw fail("put' on 'Cache", "parameter 2 is not of type 'Response'.");
-        await store(inner.get(this), request(r), response, "put' on 'Cache");
-      }
-      async delete(r, options) {
-        const list = inner.get(this);
-        r = request(r);
-        const found = list.filter((e) => matches(r, e, options));
-        for (const e of found) drop(list, e);
-        return found.length > 0;
-      }
-      async keys(r, options) {
-        const list = inner.get(this);
-        const found = r === undefined ? list : (r = request(r), list.filter((e) => matches(r, e, options)));
-        return found.map((e) => e.request.clone());
-      }
-    };
-    const CacheStorage = class CacheStorage {
-      constructor(k) {
-        if (k !== key) throw new TypeError('Illegal constructor');
-        inner.set(this, new Map());
-      }
-      async open(name) {
-        const all = inner.get(this);
-        name = String(name);
-        if (!all.has(name)) all.set(name, []);
-        return new Cache(key, all.get(name));
-      }
-      async has(name) { return inner.get(this).has(String(name)); }
-      async delete(name) {
-        const all = inner.get(this);
-        for (const e of all.get(String(name)) || []) cached.bytes -= e.size;
-        return all.delete(String(name));
-      }
-      async keys() { return [...inner.get(this).keys()]; }
-      async match(r, options = {}) {
-        r = request(r);
-        for (const [name, list] of inner.get(this)) {
-          if (options.cacheName !== undefined && String(options.cacheName) !== name) continue;
-          const e = list.find((e) => matches(r, e, options));
-          if (e) return e.response.clone();
-        }
-        return undefined;
-      }
-    };
-    for (const c of [Cache, CacheStorage]) {
-      Object.defineProperty(c.prototype, Symbol.toStringTag, { value: c.name, configurable: true });
-    }
-    hidden(globalThis, { Cache, CacheStorage, caches: new CacheStorage(key) });
   }
 
   // ----- Beacons -----

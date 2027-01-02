@@ -87,11 +87,8 @@ impl<E: Env> Session<E> {
     pub fn load(&self, input: &str, options: LoadOptions) -> Result<Document, LoadError> {
         {
             let mut net = self.net.borrow_mut();
-            net.allow_private = options.allow_private_network;
-            net.loopback.clone_from(&options.loopback);
-            net.robots = options.robots;
-            net.prefer_markdown = options.prefer_markdown;
-            net.take_log();
+            crate::load::prepare(&mut net, &options);
+            net.service_workers = pageon_net::ServiceWorkers::Off;
         }
         let result = crate::load::open(input, &self.env, &self.net, options, Default::default());
         let mut doc = match result {

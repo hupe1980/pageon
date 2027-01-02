@@ -11,8 +11,11 @@ use std::time::{Duration, Instant};
 /// `/n?` requests being answered at once, and the most there were.
 static ACTIVE: AtomicUsize = AtomicUsize::new(0);
 static MOST: AtomicUsize = AtomicUsize::new(0);
-/// `POST`s the servers of this file received.
+/// `POST /w?` requests the servers of this file received.
 static WRITES: AtomicUsize = AtomicUsize::new(0);
+
+/// `POST /sent-once` requests received.
+static ONCE: AtomicUsize = AtomicUsize::new(0);
 
 /// Paths answered this late; the rest at once.
 fn delay(path: &str) -> Duration {
@@ -20,6 +23,7 @@ fn delay(path: &str) -> Duration {
         "/slow.js" | "/slow-data" => Duration::from_millis(1500),
         "/never" => Duration::from_secs(20),
         "/late" => Duration::from_secs(7),
+        "/sent-once" => Duration::from_millis(5_600),
         p if p.starts_with("/n?") => Duration::from_millis(50),
         p if p.starts_with("/w?") => Duration::from_millis(600),
         p if p.starts_with("/frame?") => Duration::from_millis(600),
@@ -72,8 +76,11 @@ fn serve(page: &'static str) -> String {
                 let n = s.read(&mut buf).unwrap_or(0);
                 let head = String::from_utf8_lossy(&buf[..n]);
                 let path = head.split(' ').nth(1).unwrap_or("/").to_string();
-                if head.starts_with("POST") {
+                if head.starts_with("POST /w?") {
                     WRITES.fetch_add(1, Ordering::SeqCst);
+                }
+                if head.starts_with("POST /sent-once") {
+                    ONCE.fetch_add(1, Ordering::SeqCst);
                 }
                 // Only the reads of the one test that asks: tests run side by side.
                 let counted = path.starts_with("/n?");
@@ -376,4 +383,29 @@ fn a_page_that_retries_a_refused_request_tries_a_few_times() {
     assert!((8..=16).contains(&tried), "tried {tried} times");
     assert!(text.contains("gave up"), "{text}");
     assert!(text.contains("others at once"), "{text}");
+}
+
+/// What one action sent is still on its way when the next one starts: it is waited for, not
+/// sent again.
+#[test]
+fn a_write_outlives_the_action_that_sent_it_and_is_sent_once() {
+    const PAGE: &str = concat!(
+        "<title>t</title><p id=out></p><button id=send>Send</button><button id=other>Other</button><script>",
+        "const out = (s) => document.getElementById('out').append(' ' + s);",
+        "document.getElementById('send').onclick = () => fetch('/sent-once', {method: 'POST', body: 'x'}).then(() => out('sent'));",
+        "document.getElementById('other').onclick = () => fetch('/slow-data').then(() => out('other'));</script>"
+    );
+    let origin = serve(PAGE);
+    let out = Command::new(env!("CARGO_BIN_EXE_pageon"))
+        .args(["fetch", &origin, "--local", "--allow-writes", &origin])
+        .args(["--act", "click e1", "--act", "click e2"])
+        .args(["--act", "click e2"])
+        .output()
+        .unwrap_or_else(|e| panic!("{e}"));
+    let text = String::from_utf8_lossy(&out.stdout);
+    assert!(
+        out.status.success() && text.contains("sent other"),
+        "{text}"
+    );
+    assert_eq!(ONCE.load(Ordering::SeqCst), 1, "{text}");
 }

@@ -794,6 +794,8 @@ fn send_ahead(doc: &Document, owners: &[NodeId], around: &Around, loading: Loadi
             Some((u, pageon_js::policy::referrer_of(n)))
         })
         .filter(|(u, _)| matches!(u.scheme(), "http" | "https"))
+        // A service worker may have an answer of its own.
+        .filter(|(u, _)| crate::load::served_by(loading.net, &client.frame(u), u).is_none())
         .filter(|(u, _)| !around.chain.iter().any(|c| c == u.as_str()))
         .take(MAX_FRAMES)
         .map(|(u, referrer)| {

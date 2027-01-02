@@ -74,10 +74,11 @@ pub fn script_kind(node: &pageon_dom::Node) -> ScriptKind {
     }
 }
 
-fn is_js_mime(t: &str) -> bool {
+/// Whether `t` is one of the types of JavaScript.
+pub(crate) fn is_js_mime(t: &str) -> bool {
     let essence = t.split(';').next().unwrap_or_default().trim();
     matches!(
-        essence,
+        essence.to_ascii_lowercase().as_str(),
         "text/javascript"
             | "application/javascript"
             | "application/ecmascript"
@@ -87,6 +88,7 @@ fn is_js_mime(t: &str) -> bool {
             | "text/x-javascript"
             | "text/livescript"
             | "application/x-ecmascript"
+            | "text/x-ecmascript"
             | "text/javascript1.0"
             | "text/javascript1.1"
             | "text/javascript1.2"
@@ -137,6 +139,8 @@ pub enum ScriptJob {
         /// Realm.
         realm: usize,
     },
+    /// Something to do for a service worker.
+    Service(Box<crate::dom::service_workers::Work>),
     /// A `Worker` to start: its handle in the owner realm.
     Worker {
         /// The realm that created it.
@@ -475,7 +479,9 @@ pub(crate) fn dynamic_import_hook<'s>(
     let promise = resolver.get_promise(scope);
     let spec = specifier.to_rust_string_lossy(scope);
     let resource = resource.to_rust_string_lossy(scope);
+    let service = realm.st.borrow().service.is_some();
     let resolved = match attr_type(scope, attrs, 2) {
+        _ if service => Err("import() is disallowed on ServiceWorkerGlobalScope by the HTML specification. See https://github.com/w3c/ServiceWorker/issues/1356.".into()),
         Err(e) => Err(e),
         Ok(t) => {
             let st = realm.st.borrow();
@@ -779,13 +785,31 @@ impl Engine {
         // A worker's own module is a worker to the policy (`worker-src`), what it imports a script.
         let own = r.worker.is_some() && r.st.borrow().modules_loaded == 1 && client.url == *url;
         let dest = if own { Dest::Worker } else { Dest::Script };
+        let policies = client.policies.clone();
         let mut req = FetchRequest::subresource(url.clone(), dest, client);
         req.pass = pass.clone();
         req.mode = Mode::Cors;
         req.credentials = Credentials::SameOrigin;
+        // A service worker runs the scripts it was installed with.
+        let service = r.st.borrow().service.clone();
+        let kept = service.as_ref().and_then(|v| v.kept(url));
+        if let Some((from, text)) = kept {
+            return Ok(Body {
+                text,
+                content_type: "text/javascript".into(),
+                url: from,
+            });
+        }
         let now = self.shared.borrow().now as u64;
-        let res = net.borrow_mut().fetch(env, req, now);
-        body_of(res)
+        let got = self.get(&net, req, env, now);
+        if let (true, None, Ok(f)) = (own, &service, &got) {
+            policies.add_headers(&f.headers, &f.url, f.status);
+        }
+        let body = body_of(got)?;
+        if let Some(v) = service {
+            v.keep(url, &body.url, &body.text);
+        }
+        Ok(body)
     }
 
     /// A classic script's body, or `Err(ticket)` while it is on its way.
@@ -805,8 +829,7 @@ impl Engine {
         };
         let mut req = FetchRequest::subresource(url.clone(), Dest::Script, client);
         req.pass = pass;
-        let now = self.shared.borrow().now as u64;
-        let res = net.borrow_mut().fetch_or_wait(env, req, now)?;
+        let res = self.request(&net, req, env)?;
         Ok(body_of(res))
     }
 
@@ -1008,7 +1031,7 @@ impl Engine {
 
     /// Sends a module's static imports side by side before the graph walks them one by one.
     fn send_imports(
-        &self,
+        &mut self,
         realm: usize,
         level: &[(String, String, Result<bool, String>)],
         pass: &Pass,
@@ -1036,6 +1059,7 @@ impl Engine {
                 .collect()
         };
         if reqs.len() > 1 {
+            let reqs = self.ahead(reqs, env);
             let now = self.shared.borrow().now as u64;
             let net = r.st.borrow().net.clone();
             net.borrow_mut().preload(env, reqs, now);
@@ -1203,6 +1227,7 @@ impl Engine {
                 } => self.run_import(realm, &url, json, resolver, env),
                 ScriptJob::Written { realm } => self.run_written(realm),
                 ScriptJob::Worker { owner, handle } => self.start_worker(owner, handle, env),
+                ScriptJob::Service(work) => self.service(*work, env),
                 ScriptJob::Link { realm, node } => self.run_link(realm, node, env),
                 ScriptJob::Sheet { realm, url } => self.run_import_rule(realm, url, env),
             }
@@ -1223,8 +1248,7 @@ impl Engine {
                 (st.net.clone(), st.client.clone())
             };
             let req = FetchRequest::subresource(u, Dest::Style, client);
-            let now = self.shared.borrow().now as u64;
-            let res = net.borrow_mut().fetch_or_wait(env, req, now);
+            let res = self.request(&net, req, env);
             res.map(|f| f.ok().and_then(|f| style_text(&f)))
         });
         let css = match css {
@@ -1286,8 +1310,7 @@ impl Engine {
             req.mode = Mode::Cors;
             req.credentials = Credentials::SameOrigin;
         }
-        let now = self.shared.borrow().now as u64;
-        let res = match net.borrow_mut().fetch_or_wait(env, req, now) {
+        let res = match self.request(&net, req, env) {
             Ok(res) => res,
             Err(ticket) => {
                 self.park(ticket, Parked::Script(ScriptJob::Link { realm, node }));
@@ -1368,8 +1391,9 @@ impl Engine {
         if let Some(url) = url {
             let mut req = FetchRequest::subresource(url, Dest::Script, client);
             req.pass = pass;
+            let reqs = self.ahead(vec![req], env);
             let now = self.shared.borrow().now as u64;
-            net.borrow_mut().preload(env, vec![req], now);
+            net.borrow_mut().preload(env, reqs, now);
         }
     }
 

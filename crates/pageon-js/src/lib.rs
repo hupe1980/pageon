@@ -43,6 +43,7 @@ pub use dom::input::{
 };
 pub use dom::navigation_timing::Milestones;
 pub use dom::scroll::{Amount, Scroller, Wheeled, fragment_target};
+pub use dom::service_workers::worker_client;
 pub use dom::session::{Arrival, HistoryAt, HistoryOp, Place, State};
 pub use dom::validation::Blocked;
 pub use dom::webmcp::{Api as ToolApi, READY_TIMEOUT_MS, ToolInfo};

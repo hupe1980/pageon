@@ -818,9 +818,11 @@ impl<'s, E: Env> Session<'s, E> {
                     continue;
                 }
                 moved.push(id);
-                if live.engine.borrow().next_due_ms().is_none() {
+                let e = live.engine.borrow();
+                if e.next_due_ms().is_none() && e.pending_requests() == 0 {
                     continue;
                 }
+                drop(e);
                 let step = elapsed_ms.min(AWAIT_BUDGET_MS);
                 if let Ok((_, out)) = self.targets[ti]
                     .tab
