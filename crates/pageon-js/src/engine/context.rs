@@ -564,6 +564,7 @@ pub(crate) fn new_realm(
             sel_obj: None,
             column: None,
             control_sel: Vec::new(),
+            edits: Default::default(),
             vault_values: Vec::new(),
             button: Default::default(),
             click_count: 0,

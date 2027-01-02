@@ -359,6 +359,7 @@ pub fn fill_secret(cx: &mut Cx<'_, '_, '_>, el: NodeId, value: &str) -> R<()> {
     fill(cx, el, value)?;
     let host = crate::dom::editing::editing_host(&cx.dom(), el).unwrap_or(el);
     cx.dom_mut().control_mut(host).from_vault = true;
+    cx.st().edits.forget(host);
     Ok(())
 }
 
@@ -643,6 +644,16 @@ pub(super) fn press_key(cx: &mut Cx<'_, '_, '_>, key: &str) -> R<()> {
             "c" | "C" if command => crate::dom::editing::copy(cx, false)?,
             "x" | "X" if command => crate::dom::editing::copy(cx, true)?,
             "v" | "V" if command => crate::dom::editing::paste(cx)?,
+            "z" | "Z" | "y" if command => {
+                let back = key != "y" && !mods.shift;
+                crate::dom::editing::history::travel(cx, back, false)?;
+            }
+            "b" | "B" | "i" | "I" | "u" | "U" if command && editable(cx, t) == Some(false) => {
+                let named = crate::dom::editing::format::named(&key.to_ascii_lowercase());
+                if let Some(kind) = named {
+                    crate::dom::editing::format::format(cx, t, kind, false)?;
+                }
+            }
             _ if command && printable => {}
             "Tab" => {
                 let to = crate::dom::tab_order::next(cx, t, mods.shift);

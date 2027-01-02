@@ -937,6 +937,8 @@ pub struct State {
     pub column: Option<(pageon_dom::Boundary, f32)>,
     /// Text controls whose selection changed (`selectionchange` at them).
     pub control_sel: Vec<NodeId>,
+    /// What was edited, to be taken back.
+    pub(crate) edits: crate::dom::editing::history::History,
     /// Values the vault filled into this page: never put on the clipboard.
     pub vault_values: Vec<String>,
     /// The modifier keys held during the current input action.

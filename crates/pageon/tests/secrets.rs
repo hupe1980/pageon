@@ -464,3 +464,43 @@ fn a_secret_is_hidden_before_a_text_is_cut() {
         }
     }
 }
+
+/// 255: what the vault typed is in no step of the history, and no step leads back to it.
+#[test]
+fn undo_never_brings_a_secret_back() {
+    let env = vault(Replay::new(site(vec![html(
+        "https://shop.test/login",
+        "<input id=pw type=password aria-label=Password><div id=ed contenteditable aria-label=Editor>\
+         <p>x</p></div><button onclick=\"pw.value='';pw.type='text'\">Show</button><pre id=seen></pre>\
+         <script>document.addEventListener('input', () => seen.textContent += \
+         '[' + pw.value.length + ':' + ed.textContent.length + ']')</script>",
+    )])));
+    let session = Session::new(&env);
+    let mut tab = session
+        .open("https://shop.test/login", LoadOptions::default())
+        .unwrap_or_else(|e| panic!("{e}"));
+    tab.observe();
+    let mut act = |step: &str| {
+        let step = step.parse().unwrap_or_else(|e| panic!("{e}"));
+        tab.act(step).unwrap_or_else(|e| panic!("{e}")).to_string()
+    };
+    let mut seen = vec![
+        act("type \"Password\" secret://shop"),
+        act("press a"),
+        act("press Backspace"),
+        // The page empties the field and makes it readable.
+        act("click \"Show\""),
+        act("click \"Password\""),
+    ];
+    for key in ["Ctrl+z", "Ctrl+z", "Ctrl+Shift+z", "Ctrl+Shift+z"] {
+        seen.push(act(&format!("press {key}")));
+    }
+    let view = tab.observe_full();
+    assert!(view.contains("\"Password\""), "{view}");
+    let length = PASSWORD.len();
+    let after = view.rsplit_once(&format!("[{length}:1]")).map(|(_, a)| a);
+    assert!(after.is_some_and(|a| !a.contains('[')), "{view}");
+    for shown in seen.iter().chain([&view]) {
+        assert!(!shown.contains(PASSWORD), "{shown}");
+    }
+}

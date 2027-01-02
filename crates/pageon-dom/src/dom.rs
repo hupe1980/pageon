@@ -428,6 +428,10 @@ pub enum Notice {
     },
 }
 
+/// Where a log of changes begins (see [`Dom::watch`]).
+#[derive(Debug)]
+pub struct Watch(usize);
+
 /// A change to the tree, logged for `MutationObserver` while [`Dom::set_observing`] is on.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Mutation {
@@ -1294,6 +1298,26 @@ impl Dom {
         self.observing = on;
         if !on {
             self.mutations.clear();
+        }
+    }
+
+    /// Logs every change from here to [`Dom::watched`], whether or not it is observed.
+    pub fn watch(&mut self) -> Watch {
+        self.observing = true;
+        Watch(self.mutations.len())
+    }
+
+    /// The changes since [`Dom::watch`], which observers still get; `None` when somebody took
+    /// them before. Whoever watched says again whether changes are observed.
+    pub fn watched(&self, since: Watch) -> Option<Vec<Mutation>> {
+        self.mutations.get(since.0..).map(<[Mutation]>::to_vec)
+    }
+
+    /// The data of a text or comment node.
+    pub fn character_data(&self, id: NodeId) -> Option<&str> {
+        match &self.get(id)?.data {
+            NodeData::Text(t) | NodeData::Comment(t) => Some(t),
+            _ => None,
         }
     }
 

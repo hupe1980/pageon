@@ -406,3 +406,198 @@ fn editing_is_fast() {
     assert!(typing.as_secs_f64() < 3.0, "{typing:?}");
     assert!(removal.as_millis() < 50, "{removal:?}");
 }
+
+const UNDO: &str = r#"<input id=i aria-label=Field value=old><textarea id=t aria-label=Notes></textarea>
+<div id=e contenteditable aria-label=Editor role=textbox><p>Hello my world</p><p>two <b>bold</b> x</p></div>
+<button onclick="i.value='set by script'">Set</button><pre id=log></pre>
+<script>
+let stop = null;
+for (const t of ['beforeinput', 'input']) addEventListener(t, (e) => {
+  if (!/^(history|format)/.test(e.inputType)) return;
+  log.textContent += `${t} ${e.inputType}${e.cancelable ? ' c' : ''}|`;
+  if (e.inputType === stop) e.preventDefault();
+}, true);
+addEventListener('run', () => { const d = document.documentElement.dataset; d.out = eval(d.code) });
+const pick = (a, o, b, p) => { e.focus(); getSelection().setBaseAndExtent(a, o, b, p) };
+</script>"#;
+
+/// What the page's own script gives for `code`.
+fn page_js(tab: &mut pageon::Tab<'_, &Replay>, code: &str) -> String {
+    let run = format!(
+        "(() => {{ const d = document.documentElement.dataset; d.code = {}; \
+         window.dispatchEvent(new Event('run')); return d.out }})()",
+        serde_json::json!(code)
+    );
+    let out = tab
+        .act(pageon::Action::Eval(run))
+        .unwrap_or_else(|e| panic!("{code}: {e}"));
+    let value = out.value.unwrap_or_default();
+    serde_json::from_str(&value).unwrap_or(value)
+}
+
+/// Steps in fields and editors as Chromium 150 takes them back: the events, the text and the
+/// selection were read from it.
+#[test]
+fn edits_are_taken_back_and_done_again() {
+    let env = Replay::new(site(vec![html("https://undo.test/", UNDO)]));
+    let session = Session::new(&env);
+    let mut tab = session
+        .open("https://undo.test/", LoadOptions::default())
+        .unwrap_or_else(|e| panic!("{e}"));
+    let view = tab.observe();
+    let (field, notes) = (
+        find(&view, "textbox", "Field"),
+        find(&view, "textbox", "Notes"),
+    );
+    let set = find(&view, "button", "Set");
+    let events = |tab: &mut pageon::Tab<'_, &Replay>| {
+        page_js(
+            tab,
+            "(() => { const l = log.textContent; log.textContent = ''; return l })()",
+        )
+    };
+    const VALUE: &str = "i.value + ' ' + i.selectionStart + ',' + i.selectionEnd";
+    act(&mut tab, &format!("type {field} first"));
+    assert_eq!(page_js(&mut tab, VALUE), "first 5,5");
+    act(&mut tab, "press Meta+z");
+    assert_eq!(page_js(&mut tab, VALUE), "old 0,3");
+    assert_eq!(
+        events(&mut tab),
+        "beforeinput historyUndo c|input historyUndo|"
+    );
+    let out = act(&mut tab, "press Ctrl+z");
+    assert!(out.to_string().contains("no effect"), "{out}");
+    assert_eq!(events(&mut tab), "");
+    act(&mut tab, "press Ctrl+Shift+z");
+    assert_eq!(page_js(&mut tab, VALUE), "first 5,5");
+    assert_eq!(
+        events(&mut tab),
+        "beforeinput historyRedo c|input historyRedo|"
+    );
+    // One `type` is one step.
+    act(&mut tab, &format!("type {field} second"));
+    act(&mut tab, "press Ctrl+z");
+    assert_eq!(page_js(&mut tab, VALUE), "first 0,5");
+    act(&mut tab, "press Ctrl+y");
+    assert_eq!(page_js(&mut tab, VALUE), "second 6,6");
+    // A value of a script ends the history of its field, not that of others.
+    act(&mut tab, &format!("type {notes} kept"));
+    act(&mut tab, &format!("click {set}"));
+    act(&mut tab, &format!("click {field}"));
+    act(&mut tab, "press Ctrl+z");
+    assert_eq!(
+        page_js(&mut tab, "i.value + '|' + t.value"),
+        "set by script|"
+    );
+    act(&mut tab, "press Ctrl+z");
+    assert_eq!(page_js(&mut tab, "i.value"), "set by script");
+    // A page that cancels it keeps its text.
+    act(&mut tab, &format!("type {notes} stays"));
+    page_js(&mut tab, "stop = 'historyUndo'");
+    events(&mut tab);
+    act(&mut tab, "press Ctrl+z");
+    assert_eq!(page_js(&mut tab, "t.value"), "stays");
+    assert_eq!(events(&mut tab), "beforeinput historyUndo c|");
+    page_js(&mut tab, "stop = null");
+    act(&mut tab, "press Ctrl+z");
+    assert_eq!(page_js(&mut tab, "t.value"), "");
+}
+
+#[test]
+fn an_editor_formats_and_takes_back() {
+    let env = Replay::new(site(vec![html("https://undo.test/", UNDO)]));
+    let session = Session::new(&env);
+    let mut tab = session
+        .open("https://undo.test/", LoadOptions::default())
+        .unwrap_or_else(|e| panic!("{e}"));
+    const WHOLE: &str = "<p>Hello my world</p><p>two <b>bold</b> x</p>";
+    const TEXT: &str = "e.innerHTML";
+    page_js(
+        &mut tab,
+        "window.p = e.firstChild, pick(p.firstChild, 6, p.firstChild, 8)",
+    );
+    for (key, want) in [
+        ("b", "<b>my</b>"),
+        ("i", "<b><i>my</i></b>"),
+        ("u", "<b><i><u>my</u></i></b>"),
+    ] {
+        act(&mut tab, &format!("press Ctrl+{key}"));
+        assert!(page_js(&mut tab, TEXT).starts_with(&format!("<p>Hello {want} world</p>")));
+    }
+    assert_eq!(
+        page_js(&mut tab, "log.textContent"),
+        "beforeinput formatBold c|input formatBold|beforeinput formatItalic c|input formatItalic|\
+         beforeinput formatUnderline c|input formatUnderline|"
+    );
+    let states = "['bold', 'italic', 'underline', 'insertOrderedList'].map((c) => \
+                  document.queryCommandState(c)).join()";
+    assert_eq!(page_js(&mut tab, states), "true,true,true,false");
+    // Off again, and back step by step to the same nodes.
+    act(&mut tab, "press Ctrl+b");
+    assert!(page_js(&mut tab, TEXT).starts_with("<p>Hello <i><u>my</u></i> world</p>"));
+    for _ in 0..4 {
+        act(&mut tab, "press Ctrl+z");
+    }
+    assert_eq!(page_js(&mut tab, TEXT), WHOLE);
+    assert_eq!(
+        page_js(
+            &mut tab,
+            "[e.firstChild === p, getSelection().toString()].join()"
+        ),
+        "true,my"
+    );
+    // Across paragraphs; a part of what is bold becomes plain.
+    page_js(&mut tab, "pick(p.firstChild, 6, e.lastChild.lastChild, 2)");
+    act(&mut tab, "press Ctrl+b");
+    assert_eq!(
+        page_js(&mut tab, TEXT),
+        "<p>Hello <b>my world</b></p><p><b>two bold x</b></p>"
+    );
+    page_js(
+        &mut tab,
+        "window.b = e.lastChild.firstChild, b.normalize(), pick(b.firstChild, 0, b.firstChild, 3)",
+    );
+    assert_eq!(page_js(&mut tab, "document.execCommand('bold')"), "true");
+    assert!(page_js(&mut tab, TEXT).ends_with("<p>two<b> bold x</b></p>"));
+    assert_eq!(page_js(&mut tab, "document.execCommand('undo')"), "true");
+    assert!(page_js(&mut tab, TEXT).ends_with("<p><b>two bold x</b></p>"));
+    // Typed text with a new paragraph is one step.
+    page_js(
+        &mut tab,
+        "e.innerHTML = '<p>Hi</p>', pick(e.firstChild.firstChild, 2, e.firstChild.firstChild, 2)",
+    );
+    act(&mut tab, "press !");
+    act(&mut tab, "press Enter");
+    act(&mut tab, "press a");
+    assert_eq!(page_js(&mut tab, TEXT), "<p>Hi!</p><p>a</p>");
+    act(&mut tab, "press Ctrl+z");
+    assert_eq!(page_js(&mut tab, TEXT), "<p>Hi</p>");
+    act(&mut tab, "press Ctrl+Shift+z");
+    assert_eq!(page_js(&mut tab, TEXT), "<p>Hi!</p><p>a</p>");
+    act(&mut tab, "press Ctrl+z");
+    // An editor that handles the format itself is left alone.
+    page_js(
+        &mut tab,
+        "stop = 'formatItalic', pick(e.firstChild.firstChild, 0, e.firstChild.firstChild, 2)",
+    );
+    let before = page_js(&mut tab, TEXT);
+    act(&mut tab, "press Ctrl+i");
+    assert_eq!(page_js(&mut tab, TEXT), before);
+    assert_eq!(
+        page_js(&mut tab, "document.execCommand('insertOrderedList')"),
+        "false"
+    );
+    // A script that changed the editor: nothing is half undone.
+    page_js(
+        &mut tab,
+        "stop = null, pick(e.firstChild.firstChild, 0, e.firstChild.firstChild, 2)",
+    );
+    act(&mut tab, "press Ctrl+b");
+    page_js(
+        &mut tab,
+        "e.querySelector('b').firstChild.data = 'changed', e.querySelector('b').remove()",
+    );
+    let before = page_js(&mut tab, TEXT);
+    act(&mut tab, "press Ctrl+z");
+    assert_eq!(page_js(&mut tab, TEXT), before);
+}

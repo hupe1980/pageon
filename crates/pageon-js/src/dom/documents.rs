@@ -134,8 +134,8 @@ pub mod document {
         Ok(crate::dom::editing::supported(&command))
     }
 
-    pub fn query_command_state(_cx: &mut Cx<'_, '_, '_>, _this: Obj, _command: String) -> R<bool> {
-        Ok(false)
+    pub fn query_command_state(cx: &mut Cx<'_, '_, '_>, _this: Obj, command: String) -> R<bool> {
+        Ok(crate::dom::editing::state(cx, &command))
     }
 
     pub fn query_command_indeterm(

@@ -31,7 +31,7 @@ pub use pointed::Pointed;
 
 pub use dom::{
     Attribute, Children, ControlState, Dom, DomError, Edge, Mutation, Namespace, Node, NodeData,
-    NodeId, Notice, QuirksMode, StyleChange, Traverse,
+    NodeId, Notice, QuirksMode, StyleChange, Traverse, Watch,
 };
 pub use parser::{Parser, Step};
 pub use ranges::{Boundary, Direction, Position, RangeId};

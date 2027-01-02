@@ -2,6 +2,9 @@
 //! `beforeinput`/`input` (Input Events), caret movement, the session clipboard with
 //! `copy`/`cut`/`paste`, `execCommand`, and selection by pointer.
 
+pub(crate) mod format;
+pub(crate) mod history;
+
 use super::events::now;
 use html5ever::ns;
 use pageon_dom::{Boundary, Direction, Dom, NodeData, NodeId};
@@ -601,6 +604,16 @@ pub enum Kind {
     InsertFromPaste,
     /// A cut.
     DeleteByCut,
+    /// Ctrl+Z.
+    HistoryUndo,
+    /// Ctrl+Shift+Z.
+    HistoryRedo,
+    /// Ctrl+B.
+    FormatBold,
+    /// Ctrl+I.
+    FormatItalic,
+    /// Ctrl+U.
+    FormatUnderline,
 }
 
 impl Kind {
@@ -616,7 +629,26 @@ impl Kind {
             Self::DeleteWordForward => "deleteWordForward",
             Self::InsertFromPaste => "insertFromPaste",
             Self::DeleteByCut => "deleteByCut",
+            Self::HistoryUndo => "historyUndo",
+            Self::HistoryRedo => "historyRedo",
+            Self::FormatBold => "formatBold",
+            Self::FormatItalic => "formatItalic",
+            Self::FormatUnderline => "formatUnderline",
         }
+    }
+
+    /// Whether it is typing, which is one step of the history until something else is done.
+    fn types(self) -> bool {
+        matches!(
+            self,
+            Self::InsertText
+                | Self::InsertLineBreak
+                | Self::InsertParagraph
+                | Self::DeleteBackward
+                | Self::DeleteForward
+                | Self::DeleteWordBackward
+                | Self::DeleteWordForward
+        )
     }
 
     fn inserts(self) -> bool {
@@ -780,6 +812,8 @@ fn edit_control(
     if cx.dom().get(el).is_none() {
         return Ok(false);
     }
+    let vault = cx.dom().control(el).is_some_and(|c| c.from_vault);
+    let before = history::held(cx, el)?;
     let mut out: Vec<u16> = u[..from].to_vec();
     let ins = utf16(&insert);
     out.extend_from_slice(&ins);
@@ -787,6 +821,12 @@ fn edit_control(
     set_control_value(cx, el, String::from_utf16_lossy(&out));
     let caret = (from + ins.len()) as u32;
     set_control_sel(cx, el, caret, caret, Direction::None)?;
+    if vault {
+        cx.st().edits.forget(el);
+    } else {
+        let after = history::held(cx, el)?;
+        history::field(cx, el, before, after, kind);
+    }
     input_event(
         cx,
         el,
@@ -973,6 +1013,11 @@ fn insert_paragraph(cx: &Cx<'_, '_, '_>, host: NodeId, p: Boundary) -> R<Boundar
         crate::dom::insert(cx, parent, new, next)?;
     }
     crate::dom::insert(cx, new, tail, None)?;
+    // Split at the end of a text, an empty one is left: the new line has none.
+    let rest = cx.dom().first_child(new);
+    if let Some(rest) = rest.filter(|&t| is_text(&cx.dom(), t) && cx.dom().node_length(t) == 0) {
+        crate::dom::detach(cx, rest)?;
+    }
     if block != host {
         keep_line(cx, block)?;
     }
@@ -1074,6 +1119,7 @@ fn edit_host(
     }
     // A listener may have moved the selection: the edit applies to where it is now.
     let (s, e) = host_selection(cx, host);
+    let watch = history::watch(cx, host);
     let caret = match kind {
         Kind::InsertText | Kind::InsertReplacementText | Kind::InsertFromPaste => {
             let mut p = if s == e {
@@ -1125,6 +1171,7 @@ fn edit_host(
     if cx.dom().get(caret.node).is_some() {
         collapse_at(cx, caret);
     }
+    history::editor(cx, host, watch, (s, e), (caret, caret), kind);
     input_event(
         cx,
         host,
@@ -1641,6 +1688,7 @@ pub(crate) fn paste(cx: &mut Cx<'_, '_, '_>) -> R<()> {
 // ----- execCommand -----
 
 const COMMANDS: &[&str] = &[
+    "bold",
     "copy",
     "cut",
     "delete",
@@ -1648,12 +1696,32 @@ const COMMANDS: &[&str] = &[
     "insertlinebreak",
     "insertparagraph",
     "inserttext",
+    "italic",
+    "redo",
     "selectall",
+    "underline",
+    "undo",
 ];
 
 fn focused_editable(cx: &Cx<'_, '_, '_>) -> Option<NodeId> {
     let f = cx.dom().focused().filter(|&f| cx.dom().get(f).is_some())?;
     place(cx, f).map(|_| f)
+}
+
+/// The editor that has the focus.
+fn focused_host(cx: &Cx<'_, '_, '_>) -> Option<NodeId> {
+    let f = focused_editable(cx)?;
+    (!text_control(&cx.dom(), f)).then_some(f)
+}
+
+/// `queryCommandState`.
+pub(crate) fn state(cx: &Cx<'_, '_, '_>, command: &str) -> bool {
+    match command.to_ascii_lowercase().as_str() {
+        c @ ("bold" | "italic" | "underline") => {
+            format::named(c).is_some_and(|kind| format::state(cx, kind))
+        }
+        _ => false,
+    }
 }
 
 /// `document.execCommand`.
@@ -1670,6 +1738,14 @@ pub(crate) fn exec(cx: &mut Cx<'_, '_, '_>, command: &str, value: &str) -> R<boo
         "selectall" => {
             let f = cx.dom().focused();
             select_all(cx, f)?;
+            Ok(true)
+        }
+        "undo" | "redo" => history::travel(cx, c == "undo", true),
+        "bold" | "italic" | "underline" => {
+            let (Some(f), Some(kind)) = (focused_host(cx), format::named(&c)) else {
+                return Ok(false);
+            };
+            format::format(cx, f, kind, true)?;
             Ok(true)
         }
         _ => {
@@ -1698,7 +1774,12 @@ pub(crate) fn supported(command: &str) -> bool {
 /// `queryCommandEnabled`.
 pub(crate) fn enabled(cx: &Cx<'_, '_, '_>, command: &str) -> bool {
     let c = command.to_ascii_lowercase();
-    supported(&c) && (matches!(c.as_str(), "selectall" | "copy") || focused_editable(cx).is_some())
+    match c.as_str() {
+        "selectall" | "copy" => true,
+        "undo" | "redo" => cx.st().edits.holds(c == "undo"),
+        "bold" | "italic" | "underline" => focused_host(cx).is_some(),
+        _ => supported(&c) && focused_editable(cx).is_some(),
+    }
 }
 
 /// The DataTransfer of a clipboard or input event (slab id).
